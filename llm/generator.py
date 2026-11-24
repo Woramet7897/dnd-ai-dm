@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from llm.prompts import (
     DEFAULT_ACTION_SUGGESTIONS,
@@ -14,13 +14,85 @@ from llm.prompts import (
     EXTRACTION_INSTRUCTION,
     SINGLE_PASS_DIRECTIVE,
     SUGGESTIONS_DIRECTIVE,
+    SUGGESTIONS_EMPTY_NOTICE,
     assemble_system_prompt,
     extract_and_strip_single_pass,
     extract_and_strip_suggestions,
     format_llm_history,
+    parse_single_pass_with_status,
+    parse_suggestions_with_status,
 )
 
 logger = logging.getLogger("llm_handler")
+
+
+def _classify_exception(exc: Exception) -> str:
+    """Classify runtime exception into 'timeout', 'auth', 'quota', 'not_found', 'network', or 'other'."""
+    err_type = getattr(exc, "error_type", None)
+    if isinstance(err_type, str) and err_type:
+        return err_type
+    status_code = getattr(exc, "status_code", None)
+    msg = str(exc).lower()
+    if status_code == 404 or "not found" in msg or "404" in msg:
+        return "not_found"
+    if isinstance(exc, TimeoutError) or "timeout" in msg or "timed out" in msg:
+        return "timeout"
+    if status_code in (401, 403) or "401" in msg or "403" in msg or "api key" in msg or "unauthorized" in msg:
+        return "auth"
+    if status_code == 429 or "429" in msg or "quota" in msg or "rate limit" in msg:
+        return "quota"
+    if isinstance(exc, ConnectionError) or "connection" in msg or "refused" in msg or "network" in msg or "failed to connect" in msg:
+        return "network"
+    return "other"
+
+
+class NarrativeStreamFilter:
+    """
+    Incremental prose stream filter that withholds trailing markdown JSON fences (` ``` ` or `{"suggestions"`)
+    so streamed prose never leaks raw JSON tokens to the UI.
+    """
+
+    _FENCE_RE = re.compile(
+        r"(?:```|\{\s*\"(?:suggestions|state_updates)\")",
+        flags=re.IGNORECASE,
+    )
+    _HOLDBACK_CHARS = 28
+
+    def __init__(self) -> None:
+        self._pending = ""
+        self._fence_hit = False
+        self.full_raw_text = ""
+
+    def feed(self, text_delta: str) -> str:
+        if not text_delta:
+            return ""
+        self.full_raw_text += text_delta
+        if self._fence_hit:
+            return ""
+
+        self._pending += text_delta
+        m = self._FENCE_RE.search(self._pending)
+        if m:
+            self._fence_hit = True
+            safe_prefix = self._pending[:m.start()]
+            self._pending = ""
+            return safe_prefix
+
+        if len(self._pending) > self._HOLDBACK_CHARS:
+            emit_len = len(self._pending) - self._HOLDBACK_CHARS
+            out = self._pending[:emit_len]
+            self._pending = self._pending[emit_len:]
+            return out
+        return ""
+
+    def flush(self) -> str:
+        if self._fence_hit or not self._pending:
+            self._pending = ""
+            return ""
+        m = self._FENCE_RE.search(self._pending)
+        out = self._pending[:m.start()] if m else self._pending
+        self._pending = ""
+        return re.sub(r"`+\s*$", "", out)
 
 
 def generate_narrative_response(
@@ -38,6 +110,7 @@ def generate_narrative_response(
     num_ctx: int = DEFAULT_NUM_CTX,
     client: Optional[Any] = None,
     ollama_model: Optional[str] = None,
+    allow_fallback_narrative: bool = True,
 ) -> Dict[str, Any]:
     """
     Generate narrative response from Cloud engines (Groq/Gemini) or local Ollama.
@@ -76,6 +149,8 @@ def generate_narrative_response(
     effective_fallback_model = llm_handler.resolve_model(ollama_model, client=client) if ollama_model else llm_handler.resolve_model(None, client=client)
     logger.debug(f"Calling LLM narrative model='{effective_model}', num_ctx={num_ctx}, msg_count={len(messages)}.")
     start_t = time.time()
+    primary_cloud_error: Optional[Dict[str, Any]] = None
+    attempted_engine = "mock" if client is not None else llm_handler.get_active_engine()
 
     try:
         if client is not None:
@@ -109,7 +184,13 @@ def generate_narrative_response(
                 raw_text = g_text
                 metrics = g_metrics
             else:
+                primary_cloud_error = {
+                    "engine": "groq",
+                    "type": g_metrics.get("error_type", "other"),
+                    "message": g_metrics.get("error", "Groq API failed"),
+                }
                 logger.warning(f"Groq API call failed ({g_metrics.get('error')}). Attempting fallback...")
+                attempted_engine = "ollama"
                 import ollama  # type: ignore
                 response = ollama.chat(model=effective_fallback_model, messages=messages, options=options)
                 raw_text = response.get("message", {}).get("content", "")
@@ -136,7 +217,13 @@ def generate_narrative_response(
                 raw_text = g_text
                 metrics = g_metrics
             else:
+                primary_cloud_error = {
+                    "engine": "gemini",
+                    "type": g_metrics.get("error_type", "other"),
+                    "message": g_metrics.get("error", "Gemini API failed"),
+                }
                 logger.warning("Gemini API call failed or timed out. Attempting fallback...")
+                attempted_engine = "ollama"
                 import ollama  # type: ignore
                 response = ollama.chat(model=effective_fallback_model, messages=messages, options=options)
                 raw_text = response.get("message", {}).get("content", "")
@@ -148,6 +235,7 @@ def generate_narrative_response(
                     "elapsed_seconds": time.time() - start_t,
                 }
         else:
+            attempted_engine = "ollama"
             import ollama  # type: ignore
             ollama_target = effective_fallback_model if (ollama_model or effective_model in llm_handler.KNOWN_SHUTDOWN_MODELS or "gemini" in effective_model or "qwen/" in effective_model) else effective_model
             response = ollama.chat(model=ollama_target, messages=messages, options=options)
@@ -162,12 +250,22 @@ def generate_narrative_response(
 
         elapsed = time.time() - start_t
         if single_pass:
-            clean_narrative, suggestions, single_pass_updates = extract_and_strip_single_pass(
+            clean_narrative, suggestions, raw_suggestions, suggestions_status, single_pass_updates = parse_single_pass_with_status(
                 raw_text, world_state=world_state, player_state=player_state
             )
-        else:
-            clean_narrative, suggestions = extract_and_strip_suggestions(raw_text)
+        elif include_suggestions:
+            clean_narrative, suggestions, raw_suggestions, suggestions_status = parse_suggestions_with_status(raw_text)
             single_pass_updates = None
+        else:
+            clean_narrative = raw_text.strip()
+            suggestions = list(DEFAULT_ACTION_SUGGESTIONS)
+            raw_suggestions = []
+            suggestions_status = "disabled"
+            single_pass_updates = None
+
+        suggestions_notice = (
+            SUGGESTIONS_EMPTY_NOTICE if suggestions_status in ("missing", "malformed") else None
+        )
 
         logger.info(
             f"Narrative response complete in {elapsed:.2f}s "
@@ -176,28 +274,255 @@ def generate_narrative_response(
         )
 
         return {
+            "ok": True,
+            "is_fallback": False,
+            "error_info": None,
             "narrative": clean_narrative,
             "metrics": metrics,
             "token_costs": tier_costs,
             "dropped_tiers": dropped_logs,
             "suggestions": suggestions,
+            "raw_suggestions": raw_suggestions,
+            "suggestions_status": suggestions_status,
+            "suggestions_notice": suggestions_notice,
             "single_pass_updates": single_pass_updates,
         }
 
     except Exception as e:
         elapsed = time.time() - start_t
-        logger.error(f"Narrative LLM call failed after {elapsed:.2f}s: {e}")
+        err_msg = llm_handler._redact(str(e))
+        err_type = _classify_exception(e)
+        logger.error(f"Narrative LLM call failed after {elapsed:.2f}s ({err_type}): {err_msg}")
+        fallback_text = (
+            f"The Dungeon Master pauses for a moment, pondering the turn... (Ollama error: {err_msg})\n\n"
+            f"💡 *คำแนะนำ: หากไม่ได้ติดตั้ง Ollama ในเครื่อง กรุณาเปิดแถบเมนูด้านซ้าย **🤖 Dungeon Master AI** "
+            f"แล้วใส่ API Key ของ **🚀 Groq Cloud** หรือ **⚡ Google Gemini** เพื่อใช้งาน AI ผ่าน Cloud*"
+        )
+        error_info = {
+            "type": err_type,
+            "message": err_msg,
+            "engine": attempted_engine,
+            "retryable": err_type != "auth",
+            "primary_error": primary_cloud_error,
+        }
         return {
-            "narrative": (
-                f"The Dungeon Master pauses for a moment, pondering the turn... (Ollama error: {e})\n\n"
-                f"💡 *คำแนะนำ: หากไม่ได้ติดตั้ง Ollama ในเครื่อง กรุณาเปิดแถบเมนูด้านซ้าย **🤖 Dungeon Master AI** "
-                f"แล้วใส่ API Key ของ **🚀 Groq Cloud** หรือ **⚡ Google Gemini** เพื่อใช้งาน AI ผ่าน Cloud*"
-            ),
+            "ok": False,
+            "is_fallback": True,
+            "error_info": error_info,
+            "fallback_message": fallback_text,
+            "narrative": fallback_text if allow_fallback_narrative else "",
             "metrics": {"eval_count": 0, "prompt_eval_count": 0, "eval_duration": 0, "elapsed_seconds": elapsed},
             "token_costs": tier_costs,
             "dropped_tiers": dropped_logs,
             "suggestions": list(DEFAULT_ACTION_SUGGESTIONS),
-            "error": str(e),
+            "raw_suggestions": [],
+            "suggestions_status": "missing",
+            "suggestions_notice": SUGGESTIONS_EMPTY_NOTICE,
+            "error": err_msg,
+        }
+
+
+def stream_narrative_response(
+    user_input: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    history: Optional[List[Dict[str, str]]] = None,
+    lore_entries: Optional[List[Any]] = None,
+    companions_present: Optional[List[Dict[str, Any]]] = None,
+    roll_result: Optional[str] = None,
+    round_result: Optional[str] = None,
+    include_suggestions: bool = True,
+    single_pass: bool = False,
+    model: str = "llama3",
+    num_ctx: int = DEFAULT_NUM_CTX,
+    client: Optional[Any] = None,
+    ollama_model: Optional[str] = None,
+    stop_event: Optional[Any] = None,
+    engine_override: Optional[str] = None,
+) -> Iterator[Dict[str, Any]]:
+    """
+    Stream DM narrative chunks incrementally without leaking trailing JSON blocks,
+    preserving Thai multi-byte UTF-8 integrity and supporting mid-stream cancellation via stop_event.
+    """
+    import llm_handler
+
+    system_prompt, tier_costs, dropped_logs = assemble_system_prompt(
+        player_state=player_state,
+        world_state=world_state,
+        lore_entries=lore_entries,
+        companions_present=companions_present,
+        num_ctx=num_ctx,
+    )
+
+    content_parts = []
+    if roll_result:
+        content_parts.append(roll_result.strip())
+    if round_result:
+        content_parts.append(round_result.strip())
+    if user_input and user_input.strip():
+        content_parts.append(user_input.strip())
+
+    user_content = "\n\n".join(content_parts) if content_parts else "The scene continues."
+    if single_pass:
+        user_content += SINGLE_PASS_DIRECTIVE
+    elif include_suggestions:
+        user_content += SUGGESTIONS_DIRECTIVE
+
+    messages = [{"role": "system", "content": system_prompt}]
+    messages.extend(format_llm_history(history, max_turns=6))
+    messages.append({"role": "user", "content": user_content})
+
+    options = {"num_ctx": num_ctx, "temperature": 0.7}
+    effective_model = llm_handler.resolve_model(model, client=client)
+    effective_fallback_model = (
+        llm_handler.resolve_model(ollama_model, client=client)
+        if ollama_model
+        else llm_handler.resolve_model(None, client=client)
+    )
+
+    start_t = time.time()
+    ttft_seconds: Optional[float] = None
+    stream_filter = NarrativeStreamFilter()
+    emitted_parts: List[str] = []
+    chosen_eng = (engine_override or "").strip().lower() or llm_handler.get_active_engine()
+    attempted_engine = "mock" if client is not None else chosen_eng
+
+    def _iter_raw_deltas() -> Iterator[str]:
+        nonlocal attempted_engine
+        if client is not None:
+            resp_or_iter = client.chat(model=effective_model, messages=messages, options=options)
+            if isinstance(resp_or_iter, dict):
+                yield str(resp_or_iter.get("message", {}).get("content", ""))
+            else:
+                for item in resp_or_iter:
+                    if isinstance(item, dict):
+                        yield str(item.get("message", {}).get("content", ""))
+                    else:
+                        msg_obj = getattr(item, "message", None)
+                        yield str(getattr(msg_obj, "content", "") or "")
+            return
+
+        active_eng = chosen_eng
+        if active_eng == "groq" and llm_handler.get_groq_api_key():
+            attempted_engine = "groq"
+            groq_msgs = [{"role": "system", "content": system_prompt}]
+            for h in format_llm_history(history, max_turns=12):
+                groq_msgs.append({"role": h.get("role", "user"), "content": h.get("content", "")})
+            groq_msgs.append({"role": "user", "content": user_content})
+            groq_cfg = llm_handler.load_groq_config()
+            groq_m = groq_cfg.get("model") or llm_handler.DEFAULT_GROQ_MODEL
+            yield from llm_handler.stream_groq_api(
+                messages=groq_msgs, model=groq_m, temperature=0.7, stop_event=stop_event
+            )
+            return
+
+        if active_eng == "gemini" and llm_handler.get_gemini_api_key():
+            attempted_engine = "gemini"
+            gem_contents = []
+            for h in format_llm_history(history, max_turns=12):
+                g_role = "model" if h.get("role") == "assistant" else "user"
+                gem_contents.append({"role": g_role, "parts": [{"text": h.get("content", "")}]})
+            gem_contents.append({"role": "user", "parts": [{"text": user_content}]})
+            yield from llm_handler.stream_gemini_api(
+                contents=gem_contents, system_instruction=system_prompt, temperature=0.7, stop_event=stop_event
+            )
+            return
+
+        attempted_engine = "ollama"
+        import ollama  # type: ignore
+        ollama_target = (
+            effective_fallback_model
+            if (ollama_model or effective_model in llm_handler.KNOWN_SHUTDOWN_MODELS or "gemini" in effective_model or "qwen/" in effective_model)
+            else effective_model
+        )
+        for chunk in ollama.chat(model=ollama_target, messages=messages, options=options, stream=True):
+            if stop_event is not None and stop_event.is_set():
+                return
+            if isinstance(chunk, dict):
+                txt = chunk.get("message", {}).get("content", "")
+            else:
+                msg_obj = getattr(chunk, "message", None)
+                txt = getattr(msg_obj, "content", "") if msg_obj is not None else ""
+            if txt:
+                yield str(txt)
+
+    try:
+        for delta in _iter_raw_deltas():
+            if stop_event is not None and stop_event.is_set():
+                yield {
+                    "type": "stopped",
+                    "ok": False,
+                    "partial_narrative": "".join(emitted_parts).strip(),
+                }
+                return
+            safe_chunk = stream_filter.feed(delta)
+            if safe_chunk:
+                if ttft_seconds is None:
+                    ttft_seconds = time.time() - start_t
+                emitted_parts.append(safe_chunk)
+                yield {"type": "chunk", "text": safe_chunk}
+
+        if stop_event is not None and stop_event.is_set():
+            yield {
+                "type": "stopped",
+                "ok": False,
+                "partial_narrative": "".join(emitted_parts).strip(),
+            }
+            return
+
+        tail_chunk = stream_filter.flush()
+        if tail_chunk:
+            if ttft_seconds is None:
+                ttft_seconds = time.time() - start_t
+            emitted_parts.append(tail_chunk)
+            yield {"type": "chunk", "text": tail_chunk}
+
+        raw_text = stream_filter.full_raw_text
+        if single_pass:
+            clean_narrative, padded_suggs, raw_suggs, sugg_status, sp_updates = parse_single_pass_with_status(
+                raw_text, world_state=world_state, player_state=player_state
+            )
+        elif include_suggestions:
+            clean_narrative, padded_suggs, raw_suggs, sugg_status = parse_suggestions_with_status(raw_text)
+            sp_updates = None
+        else:
+            clean_narrative = raw_text.strip()
+            padded_suggs = list(DEFAULT_ACTION_SUGGESTIONS)
+            raw_suggs = []
+            sugg_status = "disabled"
+            sp_updates = None
+
+        notice = SUGGESTIONS_EMPTY_NOTICE if sugg_status in ("missing", "malformed") else None
+        yield {
+            "type": "done",
+            "ok": True,
+            "narrative": clean_narrative,
+            "suggestions": padded_suggs,
+            "raw_suggestions": raw_suggs,
+            "suggestions_status": sugg_status,
+            "suggestions_notice": notice,
+            "single_pass_updates": sp_updates,
+            "token_costs": tier_costs,
+            "dropped_tiers": dropped_logs,
+            "metrics": {
+                "elapsed_seconds": time.time() - start_t,
+                "ttft_seconds": ttft_seconds,
+                "engine": attempted_engine,
+            },
+        }
+    except Exception as exc:
+        err_msg = llm_handler._redact(str(exc))
+        err_type = _classify_exception(exc)
+        err_engine = getattr(exc, "engine", attempted_engine)
+        yield {
+            "type": "error",
+            "ok": False,
+            "error_info": {
+                "type": err_type,
+                "message": err_msg,
+                "engine": err_engine,
+                "retryable": err_type != "auth",
+            },
         }
 
 

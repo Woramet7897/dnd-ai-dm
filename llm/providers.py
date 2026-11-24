@@ -3,6 +3,7 @@ llm/providers.py — Cloud (Groq LPU, Google Gemini Flash) and Local (Ollama) LL
 credential redaction, rate-limit cooldown management, and model resolution.
 """
 
+import codecs
 import datetime
 import json
 import logging
@@ -10,7 +11,7 @@ import os
 import re
 import time
 import zoneinfo
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 logger = logging.getLogger("llm_handler")
 
@@ -866,3 +867,224 @@ def resolve_model(model: Optional[str] = None, client: Optional[Any] = None) -> 
         return installed[0]
 
     return model if model else llm_handler.DEFAULT_MODEL
+
+
+class LLMProviderError(RuntimeError):
+    """Structured LLM provider error preserving error_type and engine name."""
+
+    def __init__(self, message: str, error_type: str = "other", engine: str = "ollama"):
+        super().__init__(message)
+        self.error_type = error_type
+        self.engine = engine
+
+
+def decode_utf8_byte_stream(byte_chunks: Iterable[bytes]) -> Iterator[str]:
+    """
+    Decode raw UTF-8 byte chunks incrementally using Python's incremental UTF-8 decoder.
+    Prevents 3-byte Thai UTF-8 sequences (e.g. 0xE0 0xB8 ...) from splitting mid-character across TCP frames.
+    """
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    for chunk in byte_chunks:
+        if not chunk:
+            continue
+        text = decoder.decode(chunk, final=False)
+        if text:
+            yield text
+    tail = decoder.decode(b"", final=True)
+    if tail:
+        yield tail
+
+
+def iter_sse_data_lines(byte_chunks: Iterable[bytes]) -> Iterator[str]:
+    """Yield decoded SSE 'data:' payload strings from raw byte chunks safely using incremental UTF-8 decoding."""
+    buf = ""
+    for piece in decode_utf8_byte_stream(byte_chunks):
+        buf += piece
+        while "\n" in buf:
+            line, buf = buf.split("\n", 1)
+            line = line.rstrip("\r")
+            if line.startswith("data:"):
+                payload = line[5:].strip()
+                if payload and payload != "[DONE]":
+                    yield payload
+    rem = buf.strip()
+    if rem.startswith("data:"):
+        payload = rem[5:].strip()
+        if payload and payload != "[DONE]":
+            yield payload
+
+
+def stream_groq_api(
+    messages: List[Dict[str, str]],
+    model: Optional[str] = None,
+    temperature: float = 0.7,
+    api_key: Optional[str] = None,
+    stop_event: Optional[Any] = None,
+) -> Iterator[str]:
+    """Stream text deltas from Groq Chat Completions SSE API with incremental UTF-8 decoding."""
+    import llm_handler
+    import requests
+
+    now = time.time()
+    if llm_handler._groq_session_disabled:
+        raise LLMProviderError(
+            _redact(f"Groq is disabled for this session: {llm_handler._groq_disabled_reason}", api_key),
+            error_type=llm_handler._groq_last_error_type or "other",
+            engine="groq",
+        )
+    if now < llm_handler._groq_cooldown_until:
+        rem = int(llm_handler._groq_cooldown_until - now)
+        raise LLMProviderError(f"Groq rate-limit cooldown active ({rem}s remaining)", error_type="quota", engine="groq")
+
+    key = api_key or llm_handler.get_groq_api_key()
+    if not key:
+        raise LLMProviderError("Missing Groq API Key", error_type="auth", engine="groq")
+
+    cfg = llm_handler.load_groq_config()
+    chosen_model = model or cfg.get("model") or llm_handler.DEFAULT_GROQ_MODEL
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {key}",
+    }
+    payload = {
+        "model": chosen_model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": 2048,
+        "stream": True,
+    }
+
+    try:
+        with requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            json=payload,
+            headers=headers,
+            stream=True,
+            timeout=(10, 30),
+        ) as resp:
+            if resp.status_code != 200:
+                body = _redact(resp.text or "", key)[:300]
+                if resp.status_code == 429:
+                    err_t = "quota"
+                    llm_handler._groq_cooldown_until = time.time() + 60
+                elif resp.status_code in (401, 403):
+                    err_t = "auth"
+                    llm_handler._groq_session_disabled = True
+                    llm_handler._groq_disabled_reason = "Authentication failed (Invalid Groq API key)"
+                elif resp.status_code == 404:
+                    err_t = "not_found"
+                else:
+                    err_t = "other"
+                llm_handler._groq_last_error_type = err_t
+                raise LLMProviderError(f"HTTP {resp.status_code}: {body}", error_type=err_t, engine="groq")
+
+            raw_iter = resp.raw.stream(256, decode_content=True)
+            for data_str in iter_sse_data_lines(raw_iter):
+                if stop_event is not None and stop_event.is_set():
+                    resp.close()
+                    return
+                try:
+                    obj = json.loads(data_str)
+                    choices = obj.get("choices") or []
+                    if choices:
+                        delta = choices[0].get("delta", {}).get("content")
+                        if delta:
+                            yield str(delta)
+                except Exception:
+                    continue
+    except LLMProviderError:
+        raise
+    except Exception as ex:
+        redacted = _redact(str(ex), key)
+        if isinstance(ex, requests.exceptions.Timeout):
+            raise LLMProviderError(redacted, error_type="timeout", engine="groq") from ex
+        if isinstance(ex, requests.exceptions.RequestException):
+            raise LLMProviderError(redacted, error_type="network", engine="groq") from ex
+        raise LLMProviderError(redacted, error_type="other", engine="groq") from ex
+
+
+def stream_gemini_api(
+    contents: List[Dict[str, Any]],
+    system_instruction: Optional[str] = None,
+    temperature: float = 0.7,
+    api_key: Optional[str] = None,
+    model: Optional[str] = None,
+    stop_event: Optional[Any] = None,
+) -> Iterator[str]:
+    """Stream text deltas from Google Gemini SSE endpoint with incremental UTF-8 decoding."""
+    import llm_handler
+    import requests
+
+    now = time.time()
+    if llm_handler._gemini_session_disabled:
+        raise LLMProviderError(
+            _redact(f"Gemini is disabled for this session: {llm_handler._gemini_disabled_reason}", api_key),
+            error_type=llm_handler._gemini_last_error_type or "other",
+            engine="gemini",
+        )
+    if now < llm_handler._gemini_cooldown_until:
+        rem = int(llm_handler._gemini_cooldown_until - now)
+        raise LLMProviderError(f"Gemini quota cooldown active ({rem}s remaining)", error_type="quota", engine="gemini")
+
+    key = api_key or llm_handler.get_gemini_api_key()
+    if not key:
+        raise LLMProviderError("Missing Gemini API Key", error_type="auth", engine="gemini")
+
+    cfg = llm_handler.load_gemini_config()
+    chosen_model = model or cfg.get("model") or llm_handler.DEFAULT_GEMINI_MODEL
+    if chosen_model in llm_handler.KNOWN_SHUTDOWN_MODELS:
+        chosen_model = llm_handler.DEFAULT_GEMINI_MODEL
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen_model}:streamGenerateContent?alt=sse"
+    payload: Dict[str, Any] = {
+        "contents": contents,
+        "generationConfig": {"temperature": temperature, "maxOutputTokens": 4096},
+    }
+    if system_instruction:
+        payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
+    headers = {"Content-Type": "application/json", "x-goog-api-key": key}
+
+    try:
+        with requests.post(url, json=payload, headers=headers, stream=True, timeout=(10, 30)) as resp:
+            if resp.status_code != 200:
+                body = _redact(resp.text or "", key)[:300]
+                if resp.status_code == 429 or "RESOURCE_EXHAUSTED" in body:
+                    err_t = "quota"
+                    llm_handler._gemini_cooldown_until = time.time() + llm_handler.GEMINI_COOLDOWN_SECONDS
+                elif resp.status_code in (401, 403) or "API_KEY_INVALID" in body:
+                    err_t = "auth"
+                    llm_handler._gemini_session_disabled = True
+                    llm_handler._gemini_disabled_reason = "Authentication failed (Invalid API key)"
+                elif resp.status_code == 404:
+                    err_t = "not_found"
+                else:
+                    err_t = "other"
+                llm_handler._gemini_last_error_type = err_t
+                raise LLMProviderError(f"HTTP {resp.status_code}: {body}", error_type=err_t, engine="gemini")
+
+            llm_handler.increment_gemini_daily_calls()
+            raw_iter = resp.raw.stream(256, decode_content=True)
+            for data_str in iter_sse_data_lines(raw_iter):
+                if stop_event is not None and stop_event.is_set():
+                    resp.close()
+                    return
+                try:
+                    obj = json.loads(data_str)
+                    cands = obj.get("candidates") or []
+                    if cands:
+                        parts = cands[0].get("content", {}).get("parts") or []
+                        for p in parts:
+                            txt = p.get("text")
+                            if txt:
+                                yield str(txt)
+                except Exception:
+                    continue
+    except LLMProviderError:
+        raise
+    except Exception as ex:
+        redacted = _redact(str(ex), key)
+        if isinstance(ex, requests.Timeout):
+            raise LLMProviderError(redacted, error_type="timeout", engine="gemini") from ex
+        if isinstance(ex, (requests.ConnectionError, requests.RequestException)):
+            raise LLMProviderError(redacted, error_type="network", engine="gemini") from ex
+        raise LLMProviderError(redacted, error_type="other", engine="gemini") from ex

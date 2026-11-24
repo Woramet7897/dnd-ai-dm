@@ -361,8 +361,77 @@ def pay_cleric_remove_curse(
     return False, msg
 
 
-def use_consumable(item_id: str, character_state: Dict[str, Any]) -> Tuple[bool, str, Dict[str, Any]]:
+def can_use_item_in_drawer(
+    character_state: Optional[Dict[str, Any]],
+    world_state: Optional[Dict[str, Any]] = None,
+) -> Tuple[bool, str]:
+    """
+    Check whether items may be used from the Inventory Drawer.
+    During active combat, items/potions may ONLY be used via the combat action panel (Rule #6).
+    """
+    if isinstance(world_state, dict):
+        cs = world_state.get("combat_state")
+        if isinstance(cs, dict) and cs.get("status") == "active":
+            return False, "ไม่สามารถใช้ไอเทมจากกระเป๋าระหว่างต่อสู้ได้ กรุณาใช้ผ่านแผงเวทมนตร์/ไอเทมในหน้าต่อสู้"
+    return True, ""
+
+
+def drop_item(
+    item_id: str,
+    character_state: Dict[str, Any],
+    quantity: int = 1,
+) -> Tuple[bool, str]:
+    """
+    Discard/drop an item from character inventory.
+    Cursed bound items (cannot_unequip == True) cannot be dropped. Recomputes AC if equipped.
+    """
+    if quantity <= 0:
+        return False, "จำนวนที่ต้องการทิ้งต้องมากกว่า 0"
+
+    inventory = character_state.get("inventory", [])
+    target_item = None
+    for item in inventory:
+        if isinstance(item, dict) and item.get("item_id") == item_id:
+            target_item = item
+            break
+
+    if target_item is None:
+        return False, f"Item '{item_id}' not found in inventory."
+
+    if target_item.get("cannot_unequip") is True:
+        return False, f"Cannot drop '{item_id}': item is cursed and bound to the wearer."
+
+    was_equipped = bool(target_item.get("equipped"))
+    cur_qty = int(target_item.get("quantity", 1) or 1)
+    drop_qty = min(cur_qty, int(quantity))
+
+    if cur_qty > drop_qty:
+        target_item["quantity"] = cur_qty - drop_qty
+    else:
+        inventory.remove(target_item)
+
+    if was_equipped:
+        character_state["ac"] = _compute_ac(character_state)
+
+    catalog = _get_item_catalog()
+    item_info = _inventory_item_info(target_item, catalog)
+    disp_name = item_info.get("name", item_id)
+    logger.debug(f"drop_item: dropped {drop_qty}x '{item_id}'. AC now: {character_state.get('ac')}.")
+    return True, f"ทิ้ง {disp_name} จำนวน {drop_qty} ชิ้นแล้ว"
+
+
+def use_consumable(
+    item_id: str,
+    character_state: Dict[str, Any],
+    world_state: Optional[Dict[str, Any]] = None,
+    from_drawer: bool = False,
+) -> Tuple[bool, str, Dict[str, Any]]:
     """Use a consumable item (e.g. healing potion) from inventory."""
+    if from_drawer:
+        allowed, reason = can_use_item_in_drawer(character_state, world_state)
+        if not allowed:
+            return False, reason, {}
+
     inventory = character_state.get("inventory", [])
     target_item = None
     for item in inventory:

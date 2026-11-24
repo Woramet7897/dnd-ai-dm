@@ -576,3 +576,175 @@ def apply_quest_updates(
                 break
         if not found:
             logger.debug(f"apply_quest_updates: quest_id '{qid}' not found in quest_log — no-op.")
+
+
+def calculate_check_success_chance(
+    total_modifier: int,
+    dc: int,
+    has_advantage: bool = False,
+) -> int:
+    """
+    Calculate D&D 5e / BG3 percentage chance (5% to 99%) of passing a d20 check
+    given total_modifier and dc (accounting for Nat 20 auto-success and Nat 1 auto-fail).
+    """
+    success_faces = 0
+    for die in range(1, 21):
+        if die == 20:
+            success_faces += 1
+        elif die == 1:
+            continue
+        elif (die + total_modifier) >= dc:
+            success_faces += 1
+    p = success_faces / 20.0
+    if has_advantage:
+        p = 1.0 - ((1.0 - p) ** 2)
+    return int(round(p * 100))
+
+
+def format_roll_result_tag(check_res: Dict[str, Any]) -> str:
+    """Format a check result dictionary into the deterministic system tag passed to the DM LLM."""
+    label = check_res.get("skill") or check_res.get("stat", "Ability")
+    outcome = "CRITICAL SUCCESS" if check_res.get("critical") else (
+        "CRITICAL FAILURE" if check_res.get("fumble") else (
+            "SUCCESS" if check_res.get("success") else "FAILURE"
+        )
+    )
+    return (
+        f"[System: {label} Check ({check_res.get('stat')}) — "
+        f"Rolled {check_res.get('roll')} (total {check_res.get('total')}) vs DC {check_res.get('dc')} -> {outcome}]"
+    )
+
+
+def begin_pending_check(
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    action_text: str,
+    stat: str,
+    difficulty: str,
+    advantage: bool = False,
+    disadvantage: bool = False,
+    proficient: bool = False,
+    bonus_dice: Optional[str] = None,
+    skill: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Step 1 of Turn Check Flow (Rule #2):
+    Roll d20 -> show result -> open Heroic Inspiration reroll window BEFORE committing pending_narration.
+    """
+    res = resolve_check(
+        stat=stat,
+        difficulty=difficulty,
+        state=player_state,
+        advantage=advantage,
+        disadvantage=disadvantage,
+        proficient=proficient,
+        bonus_dice=bonus_dice,
+        skill=skill,
+        use_inspiration=False,
+    )
+    can_reroll = (get_inspiration(player_state) > 0) and (not res.get("success", False))
+    pending_obj = {
+        "action": action_text,
+        "result": copy.deepcopy(res),
+        "rerolled": False,
+    }
+    world_state["pending_check"] = pending_obj
+    return {
+        "action": action_text,
+        "result": res,
+        "can_reroll": can_reroll,
+        "rerolled": False,
+    }
+
+
+def reroll_pending_check(
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Step 2 of Turn Check Flow (Rule #2):
+    Spend 1 Heroic Inspiration to reroll ONLY while pending_check is open (before confirm_pending_action).
+    """
+    pending = world_state.get("pending_check")
+    if not isinstance(pending, dict) or not isinstance(pending.get("result"), dict):
+        return {"rerolled": False, "can_reroll": False, "reason": "ไม่มีการทอยเต๋าที่รอยืนยันอยู่ในขณะนี้"}
+    if pending.get("rerolled"):
+        return {
+            "rerolled": False,
+            "can_reroll": False,
+            "result": pending["result"],
+            "reason": "ใช้สิทธิ์ทอยซ้ำสำหรับการทอยนี้ไปแล้ว",
+        }
+
+    new_res = reroll_check(pending["result"], player_state)
+    if not new_res.get("rerolled"):
+        return {
+            "rerolled": False,
+            "can_reroll": False,
+            "result": pending["result"],
+            "reason": new_res.get("reason", "ไม่มีแต้ม Inspiration เพียงพอ"),
+        }
+
+    pending["result"] = copy.deepcopy(new_res)
+    pending["rerolled"] = True
+    return {
+        "action": pending.get("action", ""),
+        "result": new_res,
+        "rerolled": True,
+        "can_reroll": False,
+    }
+
+
+def confirm_pending_action(
+    character_name: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    action_text: Optional[str] = None,
+    roll_result_str: Optional[str] = None,
+    round_result_str: Optional[str] = None,
+    save: bool = True,
+) -> Dict[str, Any]:
+    """
+    Step 3 of Turn Check Flow (Rule #2):
+    Close the reroll window permanently, commit pending_narration into world_state,
+    and atomically save character + world BEFORE calling the LLM narrator.
+    """
+    import state_manager
+
+    pending_chk = world_state.pop("pending_check", None)
+    check_data = None
+    if isinstance(pending_chk, dict):
+        if not action_text:
+            action_text = pending_chk.get("action", "")
+        check_data = pending_chk.get("result")
+        if isinstance(check_data, dict) and not roll_result_str:
+            roll_result_str = format_roll_result_tag(check_data)
+
+    pending_narration = {
+        "user_input": action_text or "",
+        "roll_result": roll_result_str,
+        "round_result": round_result_str,
+        "check_data": check_data,
+    }
+    world_state["pending_narration"] = pending_narration
+
+    if save and character_name:
+        state_manager.save_character(character_name, player_state)
+        state_manager.save_world(character_name, world_state)
+
+    return {"confirmed": True, "pending_narration": pending_narration}
+
+
+def clear_pending_narration(
+    character_name: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    save: bool = True,
+) -> None:
+    """Clear pending_narration once LLM narration completes and optionally persist state."""
+    import state_manager
+
+    world_state.pop("pending_narration", None)
+    if save and character_name:
+        state_manager.save_character(character_name, player_state)
+        state_manager.save_world(character_name, world_state)

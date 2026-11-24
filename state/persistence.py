@@ -104,3 +104,72 @@ def save_character(character_name: str, state: Dict[str, Any]):
 def save_world(character_name: str, world: Dict[str, Any]):
     """Atomic world save (no backup rotation — backup covers char sheet only)."""
     _atomic_write(_world_save_path(character_name), world)
+
+
+PENDING_NARRATION_STATUS_TEXT = "การกระทำล่าสุดยังไม่ได้เล่า"
+
+
+def load_game_session(character_name: str) -> Dict[str, Any]:
+    """
+    Load character + world state for the FastAPI/React game session without calling any LLM.
+
+    Guarantees (Bug #2, Bug #4, Rule #5):
+    - Backfills/normalizes player['background'] so it is never None or 'None'.
+    - Ensures currency dict exists on player.
+    - Never calls LLM on load and never injects 'Loaded save for ...' as DM prose.
+    - When narrative_log is empty (or contains only legacy 'Loaded save for ...' entries),
+      seeds initial scene text from the current room's description in dungeon_data / dynamic_rooms.
+    - Surfaces pending_narration status ('การกระทำล่าสุดยังไม่ได้เล่า') if present.
+    """
+    import character_creator
+    import dungeon_manager
+    import state_manager
+
+    player = load_character(character_name)
+    world = load_world(character_name)
+
+    state_manager._ensure_currency(player)
+    player["background"] = character_creator.resolve_character_background(player)
+
+    room = dungeon_manager.get_current_room(world) or {}
+    room_name = room.get("name", world.get("current_location", ""))
+    room_desc = str(room.get("description") or "").strip()
+
+    raw_log = world.get("narrative_log")
+    cleaned_log = []
+    if isinstance(raw_log, list):
+        for entry in raw_log:
+            if not isinstance(entry, dict):
+                continue
+            content = str(entry.get("content") or "").strip()
+            if content.startswith("Loaded save for "):
+                continue
+            cleaned_log.append(dict(entry))
+
+    if not cleaned_log and room_desc:
+        cleaned_log.append({
+            "role": "assistant",
+            "kind": "room_description",
+            "content": room_desc,
+        })
+
+    world["narrative_log"] = cleaned_log
+
+    pending = world.get("pending_narration")
+    has_pending = isinstance(pending, dict) and bool(
+        pending.get("user_input") or pending.get("roll_result") or pending.get("round_result")
+    )
+
+    return {
+        "character_name": character_name,
+        "player": player,
+        "world": world,
+        "room": room,
+        "room_name": room_name,
+        "room_description": room_desc,
+        "narrative_log": cleaned_log,
+        "action_suggestions": list(world.get("action_suggestions") or []),
+        "has_pending_narration": has_pending,
+        "pending_narration": pending if has_pending else None,
+        "pending_narration_status": PENDING_NARRATION_STATUS_TEXT if has_pending else None,
+    }

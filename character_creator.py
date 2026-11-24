@@ -204,6 +204,219 @@ def build_initial_class_resources(class_id: str, stats: Dict[str, int], level: i
     return resources
 
 
+ALL_5E_SKILLS: List[str] = [
+    "Acrobatics", "Animal Handling", "Arcana", "Athletics",
+    "Deception", "History", "Insight", "Intimidation",
+    "Investigation", "Medicine", "Nature", "Perception",
+    "Performance", "Persuasion", "Religion", "Sleight of Hand",
+    "Stealth", "Survival",
+]
+
+
+def _normalize_id(val: Optional[str]) -> str:
+    """Normalize display name or slug to snake_case catalog ID."""
+    if not val or not isinstance(val, str):
+        return ""
+    return val.strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def get_available_backgrounds() -> List[Dict[str, Any]]:
+    """Return all backgrounds from backgrounds_catalog.json (including Entertainer)."""
+    backgrounds = _load_catalog("backgrounds_catalog.json")
+    result: List[Dict[str, Any]] = []
+    for bg_id, bg_data in backgrounds.items():
+        if isinstance(bg_data, dict):
+            result.append({
+                "id": bg_id,
+                "name": bg_data.get("name", bg_id.replace("_", " ").title()),
+                "skill_proficiencies": list(bg_data.get("skill_proficiencies", [])),
+                "background_hook": bg_data.get("background_hook", ""),
+                "starting_gold": bg_data.get("starting_gold", 10),
+                "equipment_note": bg_data.get("equipment_note", ""),
+            })
+    return result
+
+
+def resolve_character_background(player_state: Optional[Dict[str, Any]]) -> str:
+    """
+    Resolve a clean display name for character background (Bug #2 fix).
+    Never returns None or raw string 'None'. Backfills legacy saves via background_id,
+    background_hook, or exact background skill pair when unambiguous.
+    """
+    if not player_state or not isinstance(player_state, dict):
+        return ""
+
+    backgrounds = _load_catalog("backgrounds_catalog.json")
+
+    raw_bg = player_state.get("background")
+    if isinstance(raw_bg, str) and raw_bg.strip() and raw_bg.strip().lower() != "none":
+        norm = _normalize_id(raw_bg)
+        if norm in backgrounds:
+            return backgrounds[norm].get("name", raw_bg.strip())
+        return raw_bg.strip()
+
+    raw_bg_id = player_state.get("background_id")
+    if isinstance(raw_bg_id, str) and raw_bg_id.strip():
+        norm_id = _normalize_id(raw_bg_id)
+        if norm_id in backgrounds:
+            return backgrounds[norm_id].get("name", raw_bg_id.strip())
+
+    hook = str(player_state.get("background_hook") or "").strip()
+    if hook:
+        for bg_data in backgrounds.values():
+            if isinstance(bg_data, dict) and bg_data.get("background_hook", "").strip() == hook:
+                return bg_data.get("name", "")
+
+    prof_skills = {
+        str(s).strip().lower()
+        for s in (player_state.get("proficient_skills") or [])
+        if isinstance(s, str) and s.strip()
+    }
+    if prof_skills:
+        matches: List[str] = []
+        for bg_data in backgrounds.values():
+            if not isinstance(bg_data, dict):
+                continue
+            bg_skills = {str(s).strip().lower() for s in bg_data.get("skill_proficiencies", [])}
+            if bg_skills and bg_skills.issubset(prof_skills):
+                matches.append(bg_data.get("name", ""))
+        if len(matches) == 1:
+            return matches[0]
+
+    return ""
+
+
+def get_class_fighting_styles(class_name: str) -> List[Dict[str, str]]:
+    """
+    Return formatted fighting style options for a class (Bug #1 fix).
+    Each entry has keys: id, name, description, label (never raw dict representation).
+    """
+    classes = _load_catalog("classes_catalog.json")
+    cls_id = _normalize_id(class_name)
+    styles_dict = classes.get(cls_id, {}).get("fighting_styles", {})
+    out: List[Dict[str, str]] = []
+    if not isinstance(styles_dict, dict):
+        return out
+    for style_id, raw_val in styles_dict.items():
+        if isinstance(raw_val, dict):
+            name = str(raw_val.get("name") or style_id.replace("_", " ").title())
+            desc = str(raw_val.get("description") or "")
+        else:
+            name = style_id.replace("_", " ").title()
+            desc = str(raw_val or "")
+        label = f"{name} — {desc}" if desc else name
+        out.append({
+            "id": style_id,
+            "name": name,
+            "description": desc,
+            "label": label,
+        })
+    return out
+
+
+def get_fighting_style_info(class_name: str, style_id: Optional[str]) -> Optional[Dict[str, str]]:
+    """Lookup structured display metadata for a single fighting style."""
+    if not style_id or not isinstance(style_id, str):
+        return None
+    norm_style = _normalize_id(style_id)
+    for item in get_class_fighting_styles(class_name):
+        if _normalize_id(item["id"]) == norm_style or _normalize_id(item["name"]) == norm_style:
+            return item
+    # Fallback across any class catalog if class_name was omitted or custom
+    classes = _load_catalog("classes_catalog.json")
+    for c_key in classes:
+        for item in get_class_fighting_styles(c_key):
+            if _normalize_id(item["id"]) == norm_style:
+                return item
+    clean_name = style_id.replace("_", " ").title()
+    return {"id": norm_style, "name": clean_name, "description": "", "label": clean_name}
+
+
+def get_skill_selection_options(class_name: str, background: str) -> Dict[str, Any]:
+    """
+    Return class skill pool annotated with background-locked skills (Bug #6 fix).
+    Skills granted by background are marked locked_by_background=True and selectable=False.
+    """
+    classes = _load_catalog("classes_catalog.json")
+    backgrounds = _load_catalog("backgrounds_catalog.json")
+
+    cls_id = _normalize_id(class_name)
+    bg_id = _normalize_id(background)
+    cls = classes.get(cls_id, {})
+    bg = backgrounds.get(bg_id, {})
+
+    choose_count = int(cls.get("proficient_skills_choose", 2))
+    raw_pool = list(cls.get("proficient_skills_options", []))
+    if raw_pool and raw_pool[0] == "Any":
+        pool = list(ALL_5E_SKILLS)
+    else:
+        pool = raw_pool
+
+    bg_skills = list(bg.get("skill_proficiencies", []))
+    bg_skill_low = {s.strip().lower() for s in bg_skills}
+    bg_name = bg.get("name", background or "")
+
+    options: List[Dict[str, Any]] = []
+    default_chosen: List[str] = []
+    for sk in pool:
+        locked = sk.strip().lower() in bg_skill_low
+        options.append({
+            "skill": sk,
+            "locked_by_background": locked,
+            "selectable": not locked,
+            "granted_by": bg_name if locked else None,
+        })
+        if not locked and len(default_chosen) < choose_count:
+            default_chosen.append(sk)
+
+    return {
+        "choose_count": choose_count,
+        "background_name": bg_name,
+        "background_skills": bg_skills,
+        "options": options,
+        "default_chosen_skills": default_chosen,
+    }
+
+
+def validate_skill_selection(
+    class_name: str,
+    background: str,
+    chosen_skills: List[str],
+) -> Tuple[bool, Optional[str]]:
+    """
+    Validate class skill choices against 5e overlap and pool rules (Bug #6 fix).
+    Rejects duplicates, skills outside class pool, wrong count, or skills already granted by background.
+    """
+    meta = get_skill_selection_options(class_name, background)
+    choose_count = meta["choose_count"]
+    bg_name = meta["background_name"] or background
+    bg_low_map = {s.strip().lower(): s for s in meta["background_skills"]}
+    allowed_low_map = {o["skill"].strip().lower(): o["skill"] for o in meta["options"]}
+
+    if not isinstance(chosen_skills, list):
+        return False, "รายการทักษะที่เลือกไม่ถูกต้อง"
+
+    seen: set = set()
+    for raw_sk in chosen_skills:
+        sk_norm = str(raw_sk).strip().lower()
+        if sk_norm in seen:
+            return False, f"เลือกทักษะ '{raw_sk}' ซ้ำกันไม่ได้"
+        seen.add(sk_norm)
+        if sk_norm in bg_low_map:
+            canonical_bg_sk = bg_low_map[sk_norm]
+            return (
+                False,
+                f"ทักษะ '{canonical_bg_sk}' ได้รับจากภูมิหลัง {bg_name} อยู่แล้ว กรุณาเลือกทักษะอื่นตามกฎ 5e",
+            )
+        if allowed_low_map and sk_norm not in allowed_low_map:
+            return False, f"ทักษะ '{raw_sk}' ไม่อยู่ในรายการทักษะประจำคลาส {class_name}"
+
+    if len(chosen_skills) != choose_count:
+        return False, f"กรุณาเลือกทักษะประจำคลาสให้ครบ {choose_count} ทักษะ (เลือกไว้ {len(chosen_skills)})"
+
+    return True, None
+
+
 def derive_stats(
     name: str,
     race_id: str,
@@ -215,6 +428,7 @@ def derive_stats(
     fighting_style: Optional[str] = None,
     chosen_skills: Optional[List[str]] = None,
     chosen_spells: Optional[List[str]] = None,
+    strict_skills: bool = False,
 ) -> Dict[str, Any]:
     """
     Derive a complete character sheet from the character creation choices.
@@ -224,6 +438,10 @@ def derive_stats(
     races = _load_catalog("races_catalog.json")
     classes = _load_catalog("classes_catalog.json")
     backgrounds = _load_catalog("backgrounds_catalog.json")
+
+    race_id = _normalize_id(race_id)
+    class_id = _normalize_id(class_id)
+    background_id = _normalize_id(background_id)
 
     race = races.get(race_id, {})
     cls = classes.get(class_id, {})
@@ -240,10 +458,14 @@ def derive_stats(
     subclass_info = subclasses_dict.get(resolved_subclass, {}) if resolved_subclass else {}
     subclass_name = subclass_info.get("name", resolved_subclass or "")
 
-    resolved_fighting_style = fighting_style
-    if not resolved_fighting_style and class_id in ("fighter", "paladin"):
-        # Default to 'dueling' so Fighter's base AC remains 18 for existing tests unless 'defence' is chosen
-        resolved_fighting_style = "dueling"
+    resolved_fighting_style = _normalize_id(fighting_style) if fighting_style else None
+    if not resolved_fighting_style:
+        if class_id in ("fighter", "paladin"):
+            # Default to 'dueling' so Fighter's base AC remains 18 for existing tests unless 'defence' is chosen
+            resolved_fighting_style = "dueling"
+        elif class_id == "ranger":
+            resolved_fighting_style = "archery"
+    fs_meta = get_fighting_style_info(class_id, resolved_fighting_style) if resolved_fighting_style else None
 
     # 3. Derived values
     con_score = final_stats.get("CON", 10)
@@ -251,18 +473,27 @@ def derive_stats(
     ac = compute_ac(class_id, final_stats, fighting_style=resolved_fighting_style)
     prof_bonus = PROFICIENCY_BY_LEVEL[1]
 
-    # 4. Proficient skills: user-chosen or class defaults + background
+    # 4. Proficient skills: user-chosen or non-overlapping class defaults + background
+    background_skills = list(background.get("skill_proficiencies", []))
+    bg_skill_low = {s.strip().lower() for s in background_skills}
+
     if chosen_skills and len(chosen_skills) > 0:
+        if strict_skills:
+            ok_sk, err_sk = validate_skill_selection(class_id, background_id, chosen_skills)
+            if not ok_sk:
+                raise ValueError(err_sk)
         class_skills = list(chosen_skills)
     else:
         class_skill_pool = cls.get("proficient_skills_options", [])
         num_class_skills = cls.get("proficient_skills_choose", 2)
         if class_skill_pool and class_skill_pool[0] != "Any":
-            class_skills = class_skill_pool[:num_class_skills]
+            non_overlapping = [s for s in class_skill_pool if s.strip().lower() not in bg_skill_low]
+            class_skills = non_overlapping[:num_class_skills]
         else:
-            class_skills = ["Persuasion", "Performance"]
+            fallback_any = ["Persuasion", "Performance", "Insight", "Deception", "Acrobatics"]
+            non_overlapping = [s for s in fallback_any if s.strip().lower() not in bg_skill_low]
+            class_skills = non_overlapping[:num_class_skills]
 
-    background_skills = background.get("skill_proficiencies", [])
     all_skills = list(dict.fromkeys(class_skills + background_skills))
 
     # 5. Starting gold
@@ -345,7 +576,9 @@ def derive_stats(
         "subclass": resolved_subclass,
         "subclass_name": subclass_name,
         "fighting_style": resolved_fighting_style,
-        "background": background.get("name", background_id),
+        "fighting_style_name": fs_meta["name"] if fs_meta else "",
+        "fighting_style_description": fs_meta["description"] if fs_meta else "",
+        "background": background.get("name") or (background_id.replace("_", " ").title() if background_id else ""),
         "background_hook": background_hook,
         "level": 1,
         "xp_current": 0,
@@ -390,14 +623,15 @@ def create_character(
     fighting_style: Optional[str] = None,
     chosen_skills: Optional[List[str]] = None,
     chosen_spells: Optional[List[str]] = None,
+    strict_skills: bool = False,
 ) -> Dict[str, Any]:
     """
     Convenience wrapper for UI / callers. Normalizes display names to catalog IDs
     and delegates to derive_stats().
     """
-    race_id = race.strip().lower().replace(" ", "_").replace("-", "_")
-    class_id = class_name.strip().lower().replace(" ", "_")
-    background_id = background.strip().lower().replace(" ", "_")
+    race_id = _normalize_id(race)
+    class_id = _normalize_id(class_name)
+    background_id = _normalize_id(background)
     return derive_stats(
         name=name.strip(),
         race_id=race_id,
@@ -409,4 +643,5 @@ def create_character(
         fighting_style=fighting_style,
         chosen_skills=chosen_skills,
         chosen_spells=chosen_spells,
+        strict_skills=strict_skills,
     )

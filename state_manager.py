@@ -88,12 +88,14 @@ from state.currency import (
 )
 
 from state.persistence import (
+    PENDING_NARRATION_STATUS_TEXT,
     _atomic_write,
     _backup_dir,
     _rotate_backup,
     _save_path,
     _world_save_path,
     load_character,
+    load_game_session,
     load_world,
     save_character,
     save_world,
@@ -106,6 +108,8 @@ from state.equipment import (
     apply_condition_to_state,
     attempt_shop_haggle,
     buy_item,
+    can_use_item_in_drawer,
+    drop_item,
     equip_item,
     generate_item,
     get_active_effects,
@@ -124,10 +128,16 @@ from state.checks import (
     apply_quest_updates,
     apply_state_updates,
     award_inspiration,
+    begin_pending_check,
+    calculate_check_success_chance,
     check_inspiration_trigger,
+    clear_pending_narration,
+    confirm_pending_action,
+    format_roll_result_tag,
     get_inspiration,
     log_roll,
     reroll_check,
+    reroll_pending_check,
     resolve_check,
     resolve_concentration_check,
     resolve_death_save,
@@ -137,6 +147,7 @@ from state.checks import (
 from state.progression import (
     BG3_FEATS,
     LEVEL_THRESHOLDS,
+    PERIOD_LABELS_TH,
     SIGNATURE_LEVEL_UP_SPELLS,
     apply_feat_or_asi,
     apply_level_up,
@@ -145,11 +156,13 @@ from state.progression import (
     handle_period_change,
     long_rest,
     perform_short_rest,
+    preview_rest_time,
     resolve_downed_outcome,
 )
 
 from state.magic import (
     cast_spell,
+    has_spells,
     learn_spell,
     resolve_spell_attack,
     resolve_spell_save,

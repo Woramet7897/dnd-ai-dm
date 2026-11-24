@@ -47,6 +47,7 @@ ORDERED_TEST_FILES = [
     "test_groq_integration.py",
     "test_lingering_bugfixes.py",
     "test_bg3_classes_and_spells.py",
+    "test_phase1a_backend_fixes.py",
 ]
 
 

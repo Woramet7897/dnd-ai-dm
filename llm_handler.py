@@ -64,11 +64,13 @@ _groq_models_cache: Dict[str, Any] = {"models": [], "expires_at": 0.0, "key": No
 # ── Re-export from llm/ submodules ────────────────────────────────────────────
 
 from llm.providers import (
+    LLMProviderError,
     MODEL_NAME_PATTERN,
     _redact,
     _update_gemini_config_fields,
     call_gemini_api,
     call_groq_api,
+    decode_utf8_byte_stream,
     get_active_engine,
     get_gemini_api_key,
     get_gemini_daily_calls,
@@ -82,6 +84,7 @@ from llm.providers import (
     increment_gemini_daily_calls,
     is_saved_gemini_pair,
     is_saved_groq_pair,
+    iter_sse_data_lines,
     load_gemini_config,
     load_groq_config,
     reset_gemini_state,
@@ -91,6 +94,8 @@ from llm.providers import (
     save_groq_config,
     set_active_engine,
     set_gemini_user_daily_limit,
+    stream_gemini_api,
+    stream_groq_api,
     test_gemini_connection,
     test_groq_connection,
 )
@@ -101,6 +106,7 @@ from llm.prompts import (
     EXTRACTION_INSTRUCTION,
     SINGLE_PASS_DIRECTIVE,
     SUGGESTIONS_DIRECTIVE,
+    SUGGESTIONS_EMPTY_NOTICE,
     assemble_system_prompt,
     build_system_prompt_tiers,
     count_tokens,
@@ -109,11 +115,15 @@ from llm.prompts import (
     extract_and_strip_suggestions,
     format_llm_history,
     is_passive_exploration_turn,
+    parse_single_pass_with_status,
+    parse_suggestions_with_status,
 )
 
 from llm.generator import (
+    NarrativeStreamFilter,
     extract_state_updates,
     generate_camp_dialogue,
     generate_narrative_response,
     is_combat_active,
+    stream_narrative_response,
 )

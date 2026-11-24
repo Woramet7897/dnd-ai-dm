@@ -29,6 +29,8 @@ DEFAULT_ACTION_SUGGESTIONS: List[str] = [
     "สำรวจหาจุดได้เปรียบ",
 ]
 
+SUGGESTIONS_EMPTY_NOTICE: str = "ไม่มีตัวเลือกแนะนำ พิมพ์เองได้"
+
 SUGGESTIONS_DIRECTIVE: str = (
     "\n\n[Action Suggestions Directive]\n"
     "In exploration scenes (out of combat), guide the player by concluding with clear points of interest or questions about their next move.\n"
@@ -348,9 +350,16 @@ def format_llm_history(history: Optional[List[Dict[str, str]]], max_turns: int =
     return valid_msgs[-max_msgs:]
 
 
-def extract_and_strip_suggestions(raw_text: str) -> Tuple[str, List[str]]:
-    """Extract trailing action suggestions JSON block and strip all JSON leakage from narrative."""
+def parse_suggestions_with_status(raw_text: str) -> Tuple[str, List[str], List[str], str]:
+    """
+    Parse trailing action suggestions JSON block and strip JSON leakage from narrative.
+
+    Returns:
+        (clean_narrative, padded_suggestions, raw_suggestions, suggestions_status)
+        where suggestions_status is one of: 'ok', 'missing', 'malformed'.
+    """
     suggestions: List[str] = []
+    suggestions_status = "missing"
 
     fence_pattern = r"```(?:json)?\s*(\{[\s\S]*?\"suggestions\"[\s\S]*?\})\s*```"
     match = re.search(fence_pattern, raw_text, flags=re.DOTALL | re.IGNORECASE)
@@ -364,25 +373,34 @@ def extract_and_strip_suggestions(raw_text: str) -> Tuple[str, List[str]]:
         if match_raw:
             json_candidate = match_raw.group(1).strip()
 
+    has_broken_marker = bool(
+        re.search(r"```(?:json)?[\s\S]*$|\"suggestions\"", raw_text, flags=re.DOTALL | re.IGNORECASE)
+    )
+
     if json_candidate:
         try:
             sanitized = re.sub(r",\s*([\]}])", r"\1", json_candidate)
             data = json.loads(sanitized)
-            if isinstance(data, dict) and "suggestions" in data:
-                raw_list = data["suggestions"]
-                if isinstance(raw_list, list):
-                    for item in raw_list:
-                        s = str(item).strip()
-                        if s:
-                            suggestions.append(s)
+            if isinstance(data, dict) and "suggestions" in data and isinstance(data["suggestions"], list):
+                for item in data["suggestions"]:
+                    s = str(item).strip()
+                    if s:
+                        suggestions.append(s)
+                suggestions_status = "ok" if suggestions else "malformed"
+            else:
+                suggestions_status = "malformed"
         except Exception as parse_err:
             logger.debug(f"Action suggestions parse failed: {parse_err}")
+            suggestions_status = "malformed"
+    elif has_broken_marker:
+        suggestions_status = "malformed"
 
-    cleaned_suggestions: List[str] = []
+    raw_suggestions: List[str] = []
     for s in suggestions:
-        if len(cleaned_suggestions) < 3 and s not in cleaned_suggestions:
-            cleaned_suggestions.append(s)
+        if len(raw_suggestions) < 3 and s not in raw_suggestions:
+            raw_suggestions.append(s)
 
+    cleaned_suggestions = list(raw_suggestions)
     for default_s in DEFAULT_ACTION_SUGGESTIONS:
         if len(cleaned_suggestions) >= 3:
             break
@@ -398,19 +416,26 @@ def extract_and_strip_suggestions(raw_text: str) -> Tuple[str, List[str]]:
     raw_sug_pattern = r"\{[\s\r\n]*\"suggestions\"[\s\S]*?\}"
     clean_narrative = re.sub(raw_sug_pattern, "", clean_narrative, flags=re.DOTALL | re.IGNORECASE).strip()
     clean_narrative = re.sub(r"(?:```(?:json)?\s*)?\{[\s\r\n]*\"suggestions\"[\s\S]*$", "", clean_narrative, flags=re.DOTALL | re.IGNORECASE).strip()
-    clean_narrative = re.sub(r"```(?:json)?\s*$", "", clean_narrative, flags=re.DOTALL).strip()
+    clean_narrative = re.sub(r"```(?:json)?[\s\S]*$", "", clean_narrative, flags=re.DOTALL).strip()
 
+    return clean_narrative, cleaned_suggestions, raw_suggestions, suggestions_status
+
+
+def extract_and_strip_suggestions(raw_text: str) -> Tuple[str, List[str]]:
+    """Extract trailing action suggestions JSON block and strip all JSON leakage from narrative."""
+    clean_narrative, cleaned_suggestions, _, _ = parse_suggestions_with_status(raw_text)
     return clean_narrative, cleaned_suggestions
 
 
-def extract_and_strip_single_pass(
+def parse_single_pass_with_status(
     raw_text: str,
     world_state: Optional[Dict[str, Any]] = None,
     player_state: Optional[Dict[str, Any]] = None,
-) -> Tuple[str, List[str], Optional[Dict[str, Any]]]:
-    """Extract single-pass trailing JSON block, strip all JSON from narrative, and validate extracted state updates."""
+) -> Tuple[str, List[str], List[str], str, Optional[Dict[str, Any]]]:
+    """Parse single-pass trailing JSON with explicit suggestions_status ('ok' | 'missing' | 'malformed')."""
     suggestions: List[str] = []
     state_updates_res: Optional[Dict[str, Any]] = None
+    suggestions_status = "missing"
 
     fence_pattern = r"```(?:json)?\s*(\{[\s\S]*?\})\s*```"
     matches = list(re.finditer(fence_pattern, raw_text, flags=re.DOTALL))
@@ -424,6 +449,10 @@ def extract_and_strip_single_pass(
         if m_raw:
             json_candidate = m_raw.group(1).strip()
 
+    has_broken_marker = bool(
+        re.search(r"```(?:json)?[\s\S]*$|\"(?:suggestions|state_updates)\"", raw_text, flags=re.DOTALL | re.IGNORECASE)
+    )
+
     if json_candidate:
         try:
             sanitized = re.sub(r",\s*([\]}])", r"\1", json_candidate)
@@ -434,6 +463,9 @@ def extract_and_strip_single_pass(
                         s = str(item).strip()
                         if s:
                             suggestions.append(s)
+                    suggestions_status = "ok" if suggestions else "malformed"
+                else:
+                    suggestions_status = "missing"
                 try:
                     import validation
                     state_updates_res = validation.validate_extraction_output(
@@ -442,13 +474,20 @@ def extract_and_strip_single_pass(
                 except Exception as val_err:
                     logger.debug(f"Single-pass validation failed: {val_err}")
                     state_updates_res = {}
+            else:
+                suggestions_status = "malformed"
         except Exception as parse_err:
             logger.debug(f"Single-pass json parse failed: {parse_err}")
+            suggestions_status = "malformed"
+    elif has_broken_marker:
+        suggestions_status = "malformed"
 
-    cleaned_suggestions: List[str] = []
+    raw_suggestions: List[str] = []
     for s in suggestions:
-        if len(cleaned_suggestions) < 3 and s not in cleaned_suggestions:
-            cleaned_suggestions.append(s)
+        if len(raw_suggestions) < 3 and s not in raw_suggestions:
+            raw_suggestions.append(s)
+
+    cleaned_suggestions = list(raw_suggestions)
     for default_s in DEFAULT_ACTION_SUGGESTIONS:
         if len(cleaned_suggestions) >= 3:
             break
@@ -461,8 +500,20 @@ def extract_and_strip_single_pass(
     clean_narrative = re.sub(r"```json\s*[\s\S]*?```", "", clean_narrative, flags=re.DOTALL).strip()
     clean_narrative = re.sub(r"```\s*\{[\s\S]*?\}\s*```", "", clean_narrative, flags=re.DOTALL).strip()
     clean_narrative = re.sub(r"\{[\s\r\n]*\"(?:suggestions|state_updates)\"[\s\S]*$", "", clean_narrative, flags=re.DOTALL | re.IGNORECASE).strip()
-    clean_narrative = re.sub(r"```(?:json)?\s*$", "", clean_narrative, flags=re.DOTALL).strip()
+    clean_narrative = re.sub(r"```(?:json)?[\s\S]*$", "", clean_narrative, flags=re.DOTALL).strip()
 
+    return clean_narrative, cleaned_suggestions, raw_suggestions, suggestions_status, state_updates_res
+
+
+def extract_and_strip_single_pass(
+    raw_text: str,
+    world_state: Optional[Dict[str, Any]] = None,
+    player_state: Optional[Dict[str, Any]] = None,
+) -> Tuple[str, List[str], Optional[Dict[str, Any]]]:
+    """Extract single-pass trailing JSON block, strip all JSON from narrative, and validate extracted state updates."""
+    clean_narrative, cleaned_suggestions, _, _, state_updates_res = parse_single_pass_with_status(
+        raw_text, world_state=world_state, player_state=player_state
+    )
     return clean_narrative, cleaned_suggestions, state_updates_res
 
 

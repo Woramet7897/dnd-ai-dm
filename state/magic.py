@@ -74,6 +74,24 @@ def _apply_damage_to_target(target: Dict[str, Any], damage: int, damage_type: st
     return damage
 
 
+def has_spells(character_state: Optional[Dict[str, Any]]) -> bool:
+    """
+    Return True if the character knows at least one spell/cantrip OR has any spell slot with max > 0.
+    Used to hide spell tabs/buttons/icons for non-casters (Bug #3 fix).
+    """
+    if not character_state or not isinstance(character_state, dict):
+        return False
+    known = character_state.get("known_spells")
+    if isinstance(known, list) and len(known) > 0:
+        return True
+    slots = character_state.get("spell_slots")
+    if isinstance(slots, dict):
+        for slot_info in slots.values():
+            if isinstance(slot_info, dict) and int(slot_info.get("max", 0) or 0) > 0:
+                return True
+    return False
+
+
 def learn_spell(
     spell_id: str,
     player_state: Dict[str, Any],

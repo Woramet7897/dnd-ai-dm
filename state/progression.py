@@ -515,6 +515,75 @@ def perform_short_rest(
     }
 
 
+PERIOD_LABELS_TH = {
+    "morning": "เช้า",
+    "afternoon": "บ่าย",
+    "evening": "เย็น",
+    "night": "กลางคืน",
+}
+
+
+def preview_rest_time(world_state: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Compute deterministic post-rest game_time previews for Short Rest (+1 step) and Long Rest (next morning)
+    using dungeon.navigation constants so UI never hardcodes placeholder text.
+    """
+    import dungeon_manager
+
+    gt = (world_state or {}).get("game_time") or {}
+    cur_day = int(gt.get("day", 1) or 1)
+    cur_period = str(gt.get("period", "morning") or "morning")
+    cur_step = int(gt.get("steps_since_period_start", 0) or 0)
+
+    periods = list(getattr(dungeon_manager, "DAY_PERIODS", ["morning", "afternoon", "evening", "night"]))
+    steps_per = int(getattr(dungeon_manager, "STEPS_PER_PERIOD", 4))
+    p_idx = periods.index(cur_period) if cur_period in periods else 0
+
+    short_step = cur_step + 1
+    short_day = cur_day
+    short_p_idx = p_idx
+    if short_step >= steps_per:
+        short_step = 0
+        short_p_idx = (p_idx + 1) % len(periods)
+        if short_p_idx == 0:
+            short_day += 1
+    short_period = periods[short_p_idx]
+
+    long_day = cur_day + 1
+    long_period = "morning"
+
+    cur_th = PERIOD_LABELS_TH.get(cur_period, cur_period)
+    short_th = PERIOD_LABELS_TH.get(short_period, short_period)
+    long_th = PERIOD_LABELS_TH.get(long_period, long_period)
+
+    return {
+        "current": {"day": cur_day, "period": cur_period, "period_th": cur_th, "step": cur_step, "steps_per_period": steps_per},
+        "short_rest_after": {
+            "day": short_day,
+            "period": short_period,
+            "period_th": short_th,
+            "step": short_step,
+            "period_changed": (short_period != cur_period) or (short_day != cur_day),
+            "summary_th": (
+                f"วันที่ {cur_day} · {cur_th} → วันที่ {short_day} · {short_th}"
+                if short_day != cur_day
+                else (
+                    f"{cur_th} → {short_th}"
+                    if short_period != cur_period
+                    else f"วันที่ {cur_day} · {cur_th} (ขั้น {cur_step + 1}/{steps_per} → {short_step + 1}/{steps_per})"
+                )
+            ),
+        },
+        "long_rest_after": {
+            "day": long_day,
+            "period": long_period,
+            "period_th": long_th,
+            "step": 0,
+            "summary_th": f"ไปถึงวันที่ {long_day} · {long_th}",
+        },
+    }
+
+
 def resolve_downed_outcome(
     combatant: Dict[str, Any],
     combat_state: Optional[Dict[str, Any]] = None,
