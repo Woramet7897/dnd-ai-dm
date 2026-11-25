@@ -1,0 +1,86 @@
+"""
+api/llm_service.py — Central LLM narrative gateway for all FastAPI endpoints.
+
+Mandatory Rule (Phase 1B Rule #3):
+Every FastAPI endpoint that requests narrative generation MUST call through this module
+(or explicitly pass allow_fallback_narrative=False) so real LLM errors are never masked by fallback prose.
+"""
+
+from typing import Any, Dict, Iterator, List, Optional
+
+import llm_handler
+
+
+def generate_api_narrative(
+    user_input: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    history: Optional[List[Dict[str, str]]] = None,
+    lore_entries: Optional[List[Any]] = None,
+    companions_present: Optional[List[Dict[str, Any]]] = None,
+    roll_result: Optional[str] = None,
+    round_result: Optional[str] = None,
+    include_suggestions: bool = True,
+    single_pass: bool = False,
+    model: str = "llama3",
+    num_ctx: int = llm_handler.DEFAULT_NUM_CTX,
+    client: Optional[Any] = None,
+    ollama_model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Call generate_narrative_response with allow_fallback_narrative=False enforced."""
+    return llm_handler.generate_narrative_response(
+        user_input=user_input,
+        player_state=player_state,
+        world_state=world_state,
+        history=history,
+        lore_entries=lore_entries,
+        companions_present=companions_present,
+        roll_result=roll_result,
+        round_result=round_result,
+        include_suggestions=include_suggestions,
+        single_pass=single_pass,
+        model=model,
+        num_ctx=num_ctx,
+        client=client,
+        ollama_model=ollama_model,
+        allow_fallback_narrative=False,
+    )
+
+
+def stream_api_narrative(
+    user_input: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    history: Optional[List[Dict[str, str]]] = None,
+    lore_entries: Optional[List[Any]] = None,
+    companions_present: Optional[List[Dict[str, Any]]] = None,
+    roll_result: Optional[str] = None,
+    round_result: Optional[str] = None,
+    include_suggestions: bool = True,
+    single_pass: bool = False,
+    model: str = "llama3",
+    num_ctx: int = llm_handler.DEFAULT_NUM_CTX,
+    client: Optional[Any] = None,
+    ollama_model: Optional[str] = None,
+    stop_event: Optional[Any] = None,
+    engine_override: Optional[str] = None,
+) -> Iterator[Dict[str, Any]]:
+    """Stream narrative events for FastAPI SSE endpoints (structured errors, never fallback prose)."""
+    return llm_handler.stream_narrative_response(
+        user_input=user_input,
+        player_state=player_state,
+        world_state=world_state,
+        history=history,
+        lore_entries=lore_entries,
+        companions_present=companions_present,
+        roll_result=roll_result,
+        round_result=round_result,
+        include_suggestions=include_suggestions,
+        single_pass=single_pass,
+        model=model,
+        num_ctx=num_ctx,
+        client=client,
+        ollama_model=ollama_model,
+        stop_event=stop_event,
+        engine_override=engine_override,
+    )

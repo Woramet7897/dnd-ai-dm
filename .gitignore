@@ -29,3 +29,8 @@ groq_config.json
 data/groq_config.json
 .env
 
+# Frontend build & dependencies
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+

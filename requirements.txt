@@ -4,3 +4,6 @@ sentence-transformers>=5.6.1
 protobuf>=5.0,<8.0
 ollama>=0.4.7
 pydantic>=2.10.6
+fastapi>=0.115.0
+uvicorn>=0.34.0
+httpx>=0.28.0
