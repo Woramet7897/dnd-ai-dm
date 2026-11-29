@@ -17,6 +17,7 @@ These architectural and safety rules apply to every edit in `c:\DnD`:
 - Never edit or delete existing unit tests just to make them pass — add new tests instead. If an existing test genuinely conflicts with an intentional spec change, explain why and ask the user first.
 
 ## UI Redesign Rules & Cleanup Notes
+- **Addendum Override (`docs/ui_redesign/SPEC_DECISIONS.md`)**: Priority order is **Python code > `SPEC_DECISIONS.md` > `UI_SPEC.md` > `mockup_final_55p.pdf`**.
 - **Mockup & Spec Source-of-Truth Priority** (overrides the earlier HTML-beats-PDF rule):
   1. **Design tokens / sizes / spacing**: `UI_SPEC.md` is the authoritative source of truth.
   2. **Visual & layout reference**: `docs/ui_redesign/mockup_final_55p.pdf` (55 pages) is the primary visual source of truth.
