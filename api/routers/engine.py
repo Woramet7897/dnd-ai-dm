@@ -85,9 +85,51 @@ def probe_ollama_tags(timeout_sec: float = 0.5) -> Tuple[bool, List[str]]:
 
 @router.get("/status", response_model=EngineStatusDTO)
 def get_engine_status() -> EngineStatusDTO:
+    dev_preview = is_dev_shell_preview_enabled()
+
+    # Optional dev-only mock override for screenshot verification without touching real config files
+    mock_mode = os.environ.get("DND_DEV_MOCK_ENGINE_STATUS", "").strip().lower()
+    if mock_mode == "ollama_ready":
+        mock_model = os.environ.get("OLLAMA_MODEL", "").strip() or "gemma3:4b"
+        return EngineStatusDTO(
+            configured_engine="ollama",
+            active_engine="ollama",
+            active_model=mock_model,
+            api_key_configured=False,
+            ollama_reachable=True,
+            ollama_models=[mock_model],
+            ready=True,
+            status_label=f"Ollama พร้อม · {mock_model}",
+            dev_shell_preview_enabled=dev_preview,
+        )
+    if mock_mode == "ollama_down":
+        mock_model = os.environ.get("OLLAMA_MODEL", "").strip() or llm_handler.DEFAULT_MODEL
+        return EngineStatusDTO(
+            configured_engine="ollama",
+            active_engine="ollama",
+            active_model=mock_model,
+            api_key_configured=False,
+            ollama_reachable=False,
+            ollama_models=[],
+            ready=False,
+            status_label="ติดต่อ Ollama ไม่ได้ · เปิดโปรแกรม Ollama หรือสลับ Engine",
+            dev_shell_preview_enabled=dev_preview,
+        )
+    if mock_mode == "gemini_nokey":
+        return EngineStatusDTO(
+            configured_engine="gemini",
+            active_engine="ollama",
+            active_model=llm_handler.DEFAULT_GEMINI_MODEL,
+            api_key_configured=False,
+            ollama_reachable=None,
+            ollama_models=[],
+            ready=False,
+            status_label="Gemini · ยังไม่ได้ตั้ง API key",
+            dev_shell_preview_enabled=dev_preview,
+        )
+
     configured = get_configured_engine()
     active_runtime = llm_handler.get_active_engine()
-    dev_preview = is_dev_shell_preview_enabled()
     now = time.time()
 
     if configured == "gemini":

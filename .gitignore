@@ -2,6 +2,7 @@
 saves/
 world_saves/
 save_backups/
+.dev_seed_saves/
 player_state.json
 
 # ChromaDB storage — runtime generated

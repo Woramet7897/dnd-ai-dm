@@ -267,6 +267,46 @@ class TestPhase1BApiAndOffline(unittest.TestCase):
         ok, issues = scan_frontend_offline_compliance()
         self.assertTrue(ok, f"Offline/Typography violations: {issues}")
 
+    def test_dev_seed_saves_and_mock_engine_modes(self):
+        from scripts.dev_seed_saves import seed_all_presets
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            presets = seed_all_presets(tmpdir)
+            self.assertEqual(set(presets.keys()), {"multi", "empty", "single"})
+
+            # Check multi preset (3 saves, newest has pending_narration)
+            with patch.object(sm, "SAVES_DIR", os.path.join(presets["multi"], "saves")), \
+                 patch.object(sm, "WORLD_SAVES_DIR", os.path.join(presets["multi"], "world_saves")):
+                rm = self.client.get("/api/saves")
+                self.assertEqual(rm.status_code, 200)
+                self.assertEqual(rm.json()["total"], 3)
+                self.assertTrue(rm.json()["saves"][0]["has_pending_narration"])
+
+            # Check empty preset (0 saves)
+            with patch.object(sm, "SAVES_DIR", os.path.join(presets["empty"], "saves")), \
+                 patch.object(sm, "WORLD_SAVES_DIR", os.path.join(presets["empty"], "world_saves")):
+                re_empty = self.client.get("/api/saves")
+                self.assertEqual(re_empty.json()["total"], 0)
+
+            # Check single preset (1 save)
+            with patch.object(sm, "SAVES_DIR", os.path.join(presets["single"], "saves")), \
+                 patch.object(sm, "WORLD_SAVES_DIR", os.path.join(presets["single"], "world_saves")):
+                rs = self.client.get("/api/saves")
+                self.assertEqual(rs.json()["total"], 1)
+                self.assertFalse(rs.json()["saves"][0]["has_pending_narration"])
+
+        # Check all 3 DND_DEV_MOCK_ENGINE_STATUS modes
+        for mode, expected_ready, expected_substr in (
+            ("ollama_ready", True, "Ollama พร้อม"),
+            ("ollama_down", False, "ติดต่อ Ollama ไม่ได้"),
+            ("gemini_nokey", False, "ยังไม่ได้ตั้ง API key"),
+        ):
+            with patch.dict(os.environ, {"DND_DEV_MOCK_ENGINE_STATUS": mode}, clear=False):
+                r_mode = self.client.get("/api/engine/status")
+                self.assertEqual(r_mode.status_code, 200)
+                self.assertEqual(r_mode.json()["ready"], expected_ready)
+                self.assertIn(expected_substr, r_mode.json()["status_label"])
+
 
 if __name__ == "__main__":
     unittest.main()

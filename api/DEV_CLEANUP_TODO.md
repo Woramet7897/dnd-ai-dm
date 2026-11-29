@@ -9,5 +9,5 @@ The following Phase 1B development preview items MUST be deleted once `/scene` i
 3. **`frontend/src/context/GameContext.tsx`**:
    - Remove `devShellPreviewEnabled` / `setDevShellPreviewEnabled` and `VITE_DEV_SHELL_PREVIEW`.
 4. **`api/routers/engine.py` & `api/schemas.py` & `frontend/src/api/client.ts`**:
-   - Remove `is_dev_shell_preview_enabled()`, `DND_DEV_SHELL_PREVIEW`, and `dev_shell_preview_enabled` field on `EngineStatusDTO`.
+   - Remove `is_dev_shell_preview_enabled()`, `DND_DEV_SHELL_PREVIEW`, `DND_DEV_MOCK_ENGINE_STATUS`, and `dev_shell_preview_enabled` field on `EngineStatusDTO`.
 5. **Delete this file (`api/DEV_CLEANUP_TODO.md`)** once items 1–4 are removed.
