@@ -125,6 +125,7 @@ class BackgroundOptionDTO(BaseModel):
     background_hook: str = ""
     starting_gold: int = 0
     starting_gold_text: str = "0 G"
+    starting_currency: CurrencyDTO = Field(default_factory=CurrencyDTO)
     equipment_note: str = ""
 
 

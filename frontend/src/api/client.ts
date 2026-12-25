@@ -106,6 +106,7 @@ export interface BackgroundOptionDTO {
   background_hook: string;
   starting_gold: number;
   starting_gold_text: string;
+  starting_currency: CurrencyDTO;
   equipment_note: string;
 }
 

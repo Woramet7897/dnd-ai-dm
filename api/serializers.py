@@ -327,10 +327,93 @@ CLASS_PRIORITY: Dict[str, List[str]] = {
 }
 
 DEFAULT_CAMPAIGN_TONES: List[CampaignToneOptionDTO] = [
-    CampaignToneOptionDTO(id="classic", name="Classic Fantasy"),
-    CampaignToneOptionDTO(id="grimdark", name="Grimdark"),
-    CampaignToneOptionDTO(id="political", name="Political Intrigue"),
+    CampaignToneOptionDTO(id="classic", name="แฟนตาซีคลาสสิก (Classic Fantasy)"),
+    CampaignToneOptionDTO(id="grimdark", name="ดาร์กแฟนตาซี (Grimdark)"),
+    CampaignToneOptionDTO(id="political", name="การเมืองและเล่ห์เหลี่ยม (Political Intrigue)"),
 ]
+
+RACE_TRAIT_DESC_TH: Dict[str, str] = {
+    "human": "ได้รับความชำนาญ (Proficiency) ในทักษะเพิ่มเติม 1 อย่างตามต้องการ",
+    "elf": "ได้เปรียบ (Advantage) ในการทอยต้านทานการถูกเสน่ห์สะกด และเวทมนตร์ไม่สามารถทำให้หลับได้",
+    "dwarf": "ได้เปรียบ (Advantage) ในการทอยต้านทานพิษ และต้านทานความเสียหายจากพิษ (Poison)",
+    "halfling": "เมื่อทอยได้ 1 ในการโจมตี ทดสอบทักษะ หรือทอยป้องกัน สามารถทอยเต๋าใหม่และใช้ผลใหม่ได้",
+    "tiefling": "มีความต้านทานต่อความเสียหายจากไฟ (Fire)",
+    "half_orc": "เมื่อเลือดลดเหลือ 0 แต่ไม่ตายทันที จะฟื้นค้างที่ 1 HP แทน (ใช้ได้ 1 ครั้งต่อการพักยาว)",
+    "dragonborn": "เลือกสายพันธุ์มังกรได้ 1 ชนิด รับความต้านทานธาตุนั้น และใช้ท่าลมหายใจมังกรได้ 1 ครั้งต่อการพักสั้น",
+}
+
+BACKGROUND_DESC_TH: Dict[str, str] = {
+    "acolyte": "ผู้รับใช้วิหารและพิธีกรรมศักดิ์สิทธิ์ · อุปกรณ์: สัญลักษณ์ศักดิ์สิทธิ์, ตำราสวด, ธูปหอม, เสื้อคลุมพิธี",
+    "criminal": "อดีตสายลับหรือโจรในโลกใต้ดิน · อุปกรณ์: ชะแลงงัดแงะ, เสื้อผ้าสีเข้ม, ถุงเข็มขัด",
+    "entertainer": "นักแสดงและนักดนตรีพเนจร · อุปกรณ์: เครื่องดนตรี, ชุดการแสดง, ถุงเข็มขัด",
+    "folk_hero": "คนธรรมดาสามัญผู้มีชะตายิ่งใหญ่ · อุปกรณ์: เครื่องมือช่าง, พลั่ว, หม้อเหล็ก, เสื้อผ้าสามัญ",
+    "noble": "ชนชั้นสูงผู้สละชีวิตสะดวกสบายออกผจญภัย · อุปกรณ์: เสื้อผ้าหรู, แหวนตราประจำตระกูล, เอกสารสายเลือด, ถุงเงิน",
+    "sage": "นักปราชญ์ผู้ศึกษาความลับแห่งหอสมุดและจักรวาล · อุปกรณ์: หมึก, ปากกาขนนก, มีดพก, สมุดบันทึก, เสื้อผ้าสามัญ",
+    "soldier": "ทหารผ่านศึกผู้คุ้นเคยกับสนามรบและวินัย · อุปกรณ์: เครื่องหมายยศ, ของที่ระลึกจากศึก, ชุดลูกเต๋า, เสื้อผ้าสามัญ",
+}
+
+SPELL_DESC_TH: Dict[str, str] = {
+    "vicious_mockery": "พ่นคำสบประมาทแฝงเวท ศัตรูรับ 1d4 ความเสียหายจิต (Psychic) และเสียเปรียบ (Disadvantage) ในการโจมตีครั้งถัดไป",
+    "eldritch_blast": "ยิงลำแสงพลังลี้ลับ สร้าง 1d10 ความเสียหายพลัง (Force) (ยิง 2 ลำแสงที่ Lv.5)",
+    "fire_bolt": "ขว้างลูกไฟระยะไกล สร้าง 1d10 ความเสียหายไฟ (Fire) และจุดไฟบนพื้นน้ำมันได้",
+    "ray_of_frost": "ยิงลำแสงน้ำแข็ง สร้าง 1d8 ความเสียหายความเย็น (Cold) และลดความเร็วศัตรู",
+    "shocking_grasp": "ปล่อยสายฟ้าช็อตเป้าหมาย สร้าง 1d8 ความเสียหายสายฟ้า (Lightning), ทำให้มึนงง และช็อตผิวน้ำได้",
+    "sacred_flame": "เปลวแสงศักดิ์สิทธิ์ตกใส่เป้าหมาย ทอยต้านทาน DEX ไม่ผ่านรับ 1d8 ความเสียหายแสง (Radiant)",
+    "mage_hand": "เรียกมือวิญญาณล่องหนมาหยิบจับสิ่งของหรือเปิดประตูจากระยะไกล",
+    "light": "แตะวัตถุเพื่อให้เปล่งแสงสว่างรอบตัวในรัศมี 20 ฟุต",
+    "minor_illusion": "สร้างภาพลวงตาเบี่ยงเบนความสนใจ ทำให้เข้าสถานะซ่อนตัว (ได้เปรียบในการโจมตีครั้งถัดไป)",
+    "guidance": "[Bonus Action, สมาธิ] อวยพรสหายให้ได้โบนัส +1d4 ในการทดสอบทักษะและการเจรจา",
+    "friends": "[Bonus Action, สมาธิ] เสริมเสน่ห์ชั่วคราว ได้เปรียบ (Advantage) ในการทอยบทสนทนาสาย CHA ทั้งหมด",
+    "thaumaturgy": "[Bonus Action] เสียงก้องกังวานและดวงตาเรืองแสง ได้เปรียบในการทอย Intimidation และ Performance",
+    "healing_word": "[Bonus Action] ฟื้นฟู HP ให้สหายในระยะสายตา 1d4 + โบนัสเวท",
+    "cure_wounds": "สัมผัสสหายเพื่อฟื้นฟู HP 1d8 + โบนัสเวท",
+    "magic_missile": "ยิงศรเวท 3 ดอก โดนเป้าหมายแน่นอน (ดอกละ 1d4+1 ความเสียหาย Force; +1 ดอกต่อระดับอัปคาสต์)",
+    "shield_spell": "[Bonus Action / Reaction] สร้างเกราะเวทล่องหน เพิ่ม +5 AC นาน 2 รอบ",
+    "shield": "[Bonus Action / Reaction] สร้างเกราะเวทล่องหน เพิ่ม +5 AC นาน 2 รอบ",
+    "detect_magic": "รับรู้การมีอยู่ของพลังเวทมนตร์รอบตัวในรัศมี 30 ฟุต",
+    "bless": "[สมาธิ] อวยพรทั้งปาร์ตี้ เพิ่ม +1d4 ให้ทุกการทอยโจมตีและทอยป้องกันนาน 5 รอบ",
+    "divine_favor": "[Bonus Action, สมาธิ] เคลือบอาวุธด้วยแสงศักดิ์สิทธิ์ สร้างความเสียหายแสงเพิ่ม +1d4",
+    "thunderous_smite": "[Bonus Action] ฟาดอาวุธพร้อมเสียงฟ้าร้อง สร้าง 2d6 Thunder และทอย STR ไม่ผ่านจะล้ม (Prone)",
+    "hex": "[Bonus Action, สมาธิ] สาปศัตรู สร้าง 1d6 Necrotic และโจมตีเป้าหมายนั้นได้ดาเมจเพิ่ม +1d6 Necrotic",
+    "hellish_rebuke": "[Bonus Action / Reaction] โต้กลับด้วยเปลวเพลิงนรก 2d10 ความเสียหายไฟ (ทอย DEX ลดครึ่งหนึ่ง)",
+    "armor_of_agathys": "คลุมกายด้วยเกราะน้ำแข็ง รับ +5 HP ชั่วคราว (+5 ต่อระดับอัปคาสต์), +1 AC และสะท้อนความเย็น 5",
+    "arms_of_hadar": "[หมู่] หนวดเงามืดพุ่งโจมตีศัตรูรอบตัว 2d6 Necrotic และทำให้มึนงง (Dazed)",
+    "burning_hands": "[หมู่] พ่นเปลวไฟแผดเผาศัตรูทั้งหมดด้านหน้า 3d6 ความเสียหายไฟ (ทอย DEX ลดครึ่งหนึ่ง)",
+    "inflict_wounds": "สัมผัสโจมตีระยะประชิด สร้างความเสียหายมืด (Necrotic) รุนแรงถึง 3d10",
+    "sleep": "ทำให้เป้าหมายหลับใหล 2 รอบ ข้ามเทิร์นและถูกโจมตีระยะประชิดติด Critical Hit อัตโนมัติ",
+    "thunderwave": "[หมู่] ปล่อยคลื่นกระแทกเสียงฟ้าร้อง 2d8 Thunder (ทอย CON ไม่ผ่านจะล้ม Prone)",
+    "guiding_bolt": "ยิงลำแสงศักดิ์สิทธิ์ 4d6 Radiant และทำให้การโจมตีครั้งถัดไปใส่เป้าหมายได้เปรียบ (Advantage)",
+    "charm_person": "[สมาธิ] พยายามสะกดใจมนุษย์ ทอย WIS ไม่ผ่านจะติดเสน่ห์และมึนงงนาน 3 รอบ",
+    "shield_of_faith": "[Bonus Action, สมาธิ] ห้อมล้อมสหายด้วยม่านแสงศักดิ์สิทธิ์ เพิ่ม +2 AC นาน 5 รอบ",
+    "command": "ออกคำสั่งสั้นหนึ่งคำ บังคับเป้าหมายทอย WIS ไม่ผ่านต้องล้มหมอบ (Prone) นาน 2 รอบ",
+    "speak_with_animals": "[Bonus Action] สื่อสารกับสัตว์ในฉากได้เพื่อสืบหาเบาะแสและความลับ",
+    "speak_with_dead": "ปลุกวิญญาณของศพให้ตอบคำถามเกี่ยวกับชีวิต ผู้สังหาร หรือสมบัติที่ซ่อนอยู่",
+    "detect_thoughts": "[Bonus Action, สมาธิ] อ่านความคิดผิวเผินของ NPC ได้เปรียบในการทอย Insight และบทสนทนา",
+    "disguise_self": "แปลงโฉมรูปลักษณ์ เสียง และเสื้อผ้า ได้เปรียบในการทอย Deception",
+    "hunters_mark": "[Bonus Action, สมาธิ] หมายหัวเหยื่อ ทุกการโจมตีด้วยอาวุธสร้างความเสียหายเพิ่ม +1d6",
+    "entangle": "[หมู่, สมาธิ] เถาวัลย์พุ่งขึ้นรัดตรึงศัตรู 1d6 Bludgeoning ทำให้ติดสถานะ Restrained (โจมตีใส่ได้เปรียบ)",
+    "scorching_ray": "ยิงลำแสงไฟ 3 เส้น (ทอยโจมตีแยกกัน เส้นละ 2d6 ความเสียหายไฟ)",
+    "misty_step": "[Bonus Action] วาร์ปผ่านหมอกสีเงินไปยังพื้นที่สูง (+2 โจมตีไกล และ +2 AC)",
+    "shatter": "[หมู่] ระเบิดคลื่นเสียงกัมปนาท 3d8 Thunder (ทอย CON ลดครึ่งหนึ่ง)",
+    "hold_person": "[สมาธิ] ทำให้ศัตรูเป็นอัมพาต (Held) ข้ามเทิร์นและโจมตีใส่ติด Critical Hit อัตโนมัติ",
+    "spiritual_weapon": "[Bonus Action] สร้างอาวุธวิญญาณลอยโจมตีศัตรู 1d8+3 Force",
+    "invisibility": "[สมาธิ] ล่องหน! ได้เปรียบในการโจมตีครั้งถัดไป และศัตรูเสียเปรียบเมื่อโจมตีคุณ",
+    "mirror_image": "สร้างร่างแยกมายา 3 ร่าง เพิ่ม +3 AC นาน 3 รอบโดยไม่ต้องใช้สมาธิ",
+    "prayer_of_healing": "[รักษาหมู่] ฟื้นฟู HP ให้สหายสูงสุด 6 คน 2d8 + โบนัสเวท",
+    "fireball": "[หมู่ Lv.3] ระเบิดลูกไฟขนาดใหญ่ สร้าง 8d6 ความเสียหายไฟแก่ศัตรูทั้งหมด",
+    "lightning_bolt": "[หมู่ Lv.3] ยิงสายฟ้าเป็นเส้นตรง สร้าง 8d6 ความเสียหายสายฟ้าแก่ศัตรูทั้งหมด",
+    "spirit_guardians": "[หมู่ Lv.3, สมาธิ] อัญเชิญวิญญาณทูตสวรรค์ สร้าง 3d8 Radiant และลดความเร็วศัตรูทั้งหมด",
+    "haste": "[Lv.3, สมาธิ] เร่งความเร็ว เพิ่ม +2 AC และรับ Action พิเศษเพิ่มอีก 1 ครั้งต่อเทิร์น",
+    "mass_healing_word": "[Bonus Action, รักษาหมู่] ฟื้นฟู HP 1d4+4 ให้คุณและสหายทั้งหมดพร้อมกัน",
+    "remove_curse": "สัมผัสเพื่อลบล้างคำสาปทั้งหมดที่ติดอยู่กับสิ่งมีชีวิตหรือไอเทม",
+    "lesser_restoration": "[Bonus Action] ฟื้นฟู 1d6+3 HP พร้อมรักษาพิษหรือสถานะผิดปกติ",
+    "silence": "[หมู่, สมาธิ] สร้างโดมแห่งความเงียบ ทำให้ศัตรูสายเวทติดสถานะ Dazed (2d4 Thunder)",
+    "magic_weapon": "[Bonus Action, สมาธิ] เสริมพลังเวทให้อาวุธ เพิ่ม +1d4 ดาเมจและ +1 AC",
+    "revivify": "ฟื้นพลังชีวิตให้สหายที่ล้มลงหรือบาดเจ็บสาหัส (3d8+4 HP)",
+    "hypnotic_pattern": "[หมู่ Lv.3, สมาธิ] แสงสีหมุนวนทำให้ศัตรูที่ทอย WIS ไม่ผ่านติดสถานะมึนงงหมดสติ (Stunned)",
+    "hunger_of_hadar": "[หมู่ Lv.3, สมาธิ] เปิดประตูสู่ความมืดแห่งอวกาศ สร้าง 4d6 Cold และลดความเร็วศัตรูทั้งหมด",
+    "counterspell": "[Reaction / Bonus Action] ขัดขวางเวทศัตรูและสร้างเกราะป้องกัน +4 AC นาน 2 รอบ",
+}
 
 
 def format_class_display(cls_raw: str) -> str:
@@ -436,7 +519,7 @@ def _spell_dto(
         name=str(sp.get("name") or spell_id.replace("_", " ").title()),
         level=int(sp.get("level", 0) or 0),
         type=str(sp.get("type") or ""),
-        description=str(sp.get("description") or ""),
+        description=SPELL_DESC_TH.get(spell_id, str(sp.get("description") or "")),
         is_subclass_bonus=is_subclass_bonus,
     )
 
@@ -567,7 +650,9 @@ def build_creation_catalog() -> CreationCatalogResponse:
                 display_label=format_race_display(rname),
                 stat_bonuses={k: int(v) for k, v in (rdata.get("stat_bonuses") or {}).items()},
                 trait=str(rdata.get("trait") or ""),
-                trait_description=str(rdata.get("trait_description") or ""),
+                trait_description=RACE_TRAIT_DESC_TH.get(
+                    race_id, str(rdata.get("trait_description") or "")
+                ),
                 speed=int(rdata.get("speed", 30) or 30),
                 size=str(rdata.get("size") or "Medium"),
             )
@@ -576,6 +661,7 @@ def build_creation_catalog() -> CreationCatalogResponse:
     backgrounds: List[BackgroundOptionDTO] = []
     for bg in bgs_list:
         sg = int(bg.get("starting_gold", 0) or 0)
+        start_cur = CurrencyDTO(gp=sg, sp=5, cp=30, text=format_gsc(sg, 5, 30))
         backgrounds.append(
             BackgroundOptionDTO(
                 id=bg["id"],
@@ -583,8 +669,11 @@ def build_creation_catalog() -> CreationCatalogResponse:
                 skill_proficiencies=list(bg.get("skill_proficiencies") or []),
                 background_hook=str(bg.get("background_hook") or ""),
                 starting_gold=sg,
-                starting_gold_text=format_gsc(sg, 0, 0),
-                equipment_note=str(bg.get("equipment_note") or ""),
+                starting_gold_text=start_cur.text,
+                starting_currency=start_cur,
+                equipment_note=BACKGROUND_DESC_TH.get(
+                    bg["id"], str(bg.get("equipment_note") or "")
+                ),
             )
         )
 
@@ -687,13 +776,16 @@ def build_character_preview(req: CharacterPreviewRequest) -> CharacterPreviewRes
     speed: Optional[int] = int(race_data.get("speed", 30)) if isinstance(race_data, dict) else None
     race_display = format_race_display(race_data.get("name", "")) if isinstance(race_data, dict) else ""
     bg_name = str(bg_data.get("name", "")) if isinstance(bg_data, dict) else ""
-    starting_gold = int(bg_data.get("starting_gold", 0) or 0) if isinstance(bg_data, dict) else 0
-    starting_currency = CurrencyDTO(
-        gp=starting_gold,
-        sp=0,
-        cp=0,
-        text=format_gsc(starting_gold, 0, 0),
-    )
+    if isinstance(bg_data, dict):
+        starting_gold = int(bg_data.get("starting_gold", 0) or 0)
+        starting_currency = CurrencyDTO(
+            gp=starting_gold,
+            sp=5,
+            cp=30,
+            text=format_gsc(starting_gold, 5, 30),
+        )
+    else:
+        starting_currency = CurrencyDTO(gp=0, sp=0, cp=0, text="0 G")
 
     # Normalize base stats safely
     raw_stats = req.base_stats if isinstance(req.base_stats, dict) else {}

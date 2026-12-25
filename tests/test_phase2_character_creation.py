@@ -35,25 +35,33 @@ class TestPhase2CharacterCreation(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         data = r.json()
 
-        # 7 races with Dwarf/Halfling speed = 25 (D5)
+        # 7 races with Dwarf/Halfling speed = 25 (D5), English trait name + Thai description
         races = {item["id"]: item for item in data["races"]}
         self.assertEqual(len(races), 7)
         self.assertEqual(races["dwarf"]["speed"], 25)
         self.assertEqual(races["halfling"]["speed"], 25)
         self.assertEqual(races["human"]["speed"], 30)
+        self.assertEqual(races["human"]["trait"], "Versatile")
+        self.assertRegex(races["human"]["trait_description"], r"[\u0E00-\u0E7F]")
+        self.assertRegex(races["dragonborn"]["trait_description"], r"[\u0E00-\u0E7F]")
 
-        # 7 backgrounds including Entertainer, formatted in G (never GP)
+        # 7 backgrounds including Entertainer, Thai description + G/S/C purse (never GP)
         bgs = {item["id"]: item for item in data["backgrounds"]}
         self.assertEqual(len(bgs), 7)
         self.assertIn("entertainer", bgs)
+        self.assertEqual(bgs["folk_hero"]["starting_currency"], {"gp": 10, "sp": 5, "cp": 30, "text": "10 G 5 S 30 C"})
         self.assertIn("G", bgs["folk_hero"]["starting_gold_text"])
         self.assertNotIn("GP", bgs["folk_hero"]["starting_gold_text"])
+        self.assertRegex(bgs["folk_hero"]["equipment_note"], r"[\u0E00-\u0E7F]")
 
         # 12 classes with "{ไทย} ({English})" display format
         classes = {item["id"]: item for item in data["classes"]}
         self.assertEqual(len(classes), 12)
         self.assertEqual(classes["fighter"]["display_label"], "นักรบ (Fighter)")
         self.assertEqual(classes["wizard"]["display_label"], "จอมเวท (Wizard)")
+        # Spell descriptions are Thai while English spell names remain
+        wiz_sp = classes["wizard"]["level1_spells_readonly"][0]
+        self.assertRegex(wiz_sp["description"], r"[\u0E00-\u0E7F]")
 
         # D20: Fighter Defence exact catalog spelling
         f_styles = {fs["id"]: fs for fs in classes["fighter"]["fighting_styles"]}
@@ -84,7 +92,7 @@ class TestPhase2CharacterCreation(unittest.TestCase):
         self.assertIsNone(p1["hp_max"])
         self.assertIsNone(p1["ac"])
         self.assertEqual(p1["speed"], 25)
-        self.assertEqual(p1["starting_currency"]["text"], "20 G")
+        self.assertEqual(p1["starting_currency"]["text"], "20 G 5 S 30 C")
 
         # Step 2/3/4: Fighter + Human + Folk Hero + Defence -> AC 19
         r2 = self.client.post(

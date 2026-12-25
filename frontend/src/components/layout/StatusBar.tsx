@@ -1,4 +1,5 @@
 import { ShellPlayerDTO } from '../../api/client';
+import { CurrencyBadge } from '../shared/CurrencyBadge';
 
 const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
 
@@ -79,20 +80,8 @@ export function StatusBar({ player }: StatusBarProps) {
         </span>
       </div>
 
-      <div className="status-bar__gold" title="เงินตรา (G / S / C)">
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="#d9b45a"
-          strokeWidth="2"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="8" />
-          <path d="M12 8v8M9.5 10.5h4a1.5 1.5 0 0 1 0 3h-3" />
-        </svg>
-        <span className="tabular-nums">{player.currency.text}</span>
+      <div className="status-bar__gold" title="เงินตรา (Gold / Silver / Copper)">
+        <CurrencyBadge currency={player.currency} showAll />
       </div>
     </header>
   );

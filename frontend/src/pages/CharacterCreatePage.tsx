@@ -7,6 +7,7 @@ import {
   CreationCatalogResponse,
   RaceOptionDTO,
 } from '../api/client';
+import { CurrencyBadge } from '../components/shared/CurrencyBadge';
 import { useGame } from '../context/GameContext';
 
 const STEP_LABELS = ['ตัวตน', 'สายอาชีพ', 'ค่าพลัง', 'ทักษะ & เวท', 'สรุป'] as const;
@@ -416,7 +417,7 @@ export function CharacterCreatePage() {
                         >
                           <div className="select-card__top">
                             <span className="select-card__title">{bg.name}</span>
-                            <span className="tag-pill tag-pill--gold">{bg.starting_gold_text}</span>
+                            <CurrencyBadge currency={bg.starting_currency} showAll compact />
                           </div>
                           <div className="select-card__meta">
                             ทักษะ: {bg.skill_proficiencies.join(', ')}
@@ -748,8 +749,11 @@ export function CharacterCreatePage() {
                       แก้ไข (ขั้น 1)
                     </button>
                   </div>
-                  <div className="review-block__body">
-                    {name.trim()} · {preview.race_display} · {preview.background_name} · ความเร็ว {preview.speed ?? '—'} ft · เงินเริ่มต้น {preview.starting_currency.text}
+                  <div className="review-block__body review-block__body--inline">
+                    <span>
+                      {name.trim()} · {preview.race_display} · {preview.background_name} · ความเร็ว {preview.speed ?? '—'} ft · เงินเริ่มต้น
+                    </span>
+                    <CurrencyBadge currency={preview.starting_currency} showAll compact />
                   </div>
                 </div>
 
@@ -882,7 +886,13 @@ export function CharacterCreatePage() {
               <>
                 <div className="summary-row">
                   <span className="summary-row__label">เงินเริ่มต้น</span>
-                  <span className="summary-row__val tabular-nums">{preview?.starting_currency.text}</span>
+                  <span className="summary-row__val">
+                    {preview ? (
+                      <CurrencyBadge currency={preview.starting_currency} showAll compact />
+                    ) : (
+                      '—'
+                    )}
+                  </span>
                 </div>
                 <div className="summary-row">
                   <span className="summary-row__label">ทักษะภูมิหลัง</span>
