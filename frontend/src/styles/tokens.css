@@ -2509,3 +2509,87 @@ a:focus-visible {
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
 }
+
+/* ── Phase 3 Polish: Dark NPC pills, Inventory filter, Completed quests ── */
+button.tag-pill,
+.scene-npc-pill {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
+  min-height: 34px;
+  padding: 4px 12px;
+}
+
+button.tag-pill:hover:not(:disabled),
+.scene-npc-pill:hover:not(:disabled) {
+  border-color: var(--border-gold-muted);
+  color: var(--text-heading);
+}
+
+.drawer-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drawer-search-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  background-color: var(--bg-base);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.drawer-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.drawer-filter-pill {
+  min-height: 32px;
+  padding: 4px 10px;
+  background-color: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.drawer-filter-pill--active {
+  background-color: rgba(201, 169, 106, 0.14);
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+  font-weight: 600;
+}
+
+.item-row {
+  padding: 10px 12px;
+  gap: 5px;
+}
+
+.quest-completed-toggle {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  background-color: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.quest-completed-toggle:hover {
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+.quest-card--completed {
+  opacity: 0.78;
+}

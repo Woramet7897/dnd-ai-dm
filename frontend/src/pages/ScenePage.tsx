@@ -369,7 +369,7 @@ export function ScenePage() {
                 <button
                   key={npc.id}
                   type="button"
-                  className="tag-pill"
+                  className="tag-pill scene-npc-pill"
                   onClick={() => setToast(`หน้าคุยกับ ${npc.name} จะเปิดทำในช่วงที่ 5`)}
                 >
                   {npc.name}
