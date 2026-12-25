@@ -14,10 +14,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import character_creator
 import check_manager
+import combat_manager
 import dungeon_manager
 import paths
 import state_manager
 from api.schemas import (
+    ActionEconomyDTO,
     BackgroundOptionDTO,
     CampaignToneOptionDTO,
     CharacterPreviewRequest,
@@ -25,8 +27,23 @@ from api.schemas import (
     CheckBonusOptionDTO,
     ChoiceCheckPreviewDTO,
     ClassOptionDTO,
+    CombatAllyDTO,
+    CombatAttackModifiersDTO,
+    CombatClassAbilityDTO,
+    CombatConditionDTO,
+    CombatConsumableDTO,
+    CombatDefeatDTO,
+    CombatEnemyDTO,
+    CombatRollDetailDTO,
+    CombatRoundSummaryDTO,
+    CombatSpellOptionDTO,
+    CombatStateDTO,
+    CombatVictoryDTO,
+    CombatWeaponOptionDTO,
     CreationCatalogResponse,
     CurrencyDTO,
+    DeathSaveRollDTO,
+    DeathSaveStateDTO,
     DrawerAbilityDTO,
     DrawerCharacterDTO,
     DrawerInventoryDTO,
@@ -57,6 +74,7 @@ from api.schemas import (
     SpellSlotLevelDTO,
     StatBreakdownDTO,
     SubclassOptionDTO,
+    TurnOrderChipDTO,
 )
 
 RACE_LABELS_TH: Dict[str, str] = {
@@ -1703,4 +1721,879 @@ def serialize_scene_state(
         drawer_inventory=serialize_drawer_inventory(player, world, room, combat_active),
         drawer_quests=serialize_drawer_quests(world, room, combat_active),
         drawer_spells=serialize_drawer_spells(player, world),
+    )
+
+
+# ── Phase 4: Combat Serializers ────────────────────────────────────────────
+
+CONDITION_LABELS_TH: Dict[str, str] = {
+    "prone": "ล้มคว่ำ",
+    "poisoned": "ติดพิษ",
+    "stunned": "มึนงงหนัก",
+    "restrained": "ถูกพันธนาการ",
+    "frightened": "หวาดกลัว",
+    "exhausted": "อ่อนล้า",
+    "burning": "ลุกไหม้",
+    "dazed": "มึนงง",
+    "slowed": "ช้าลง",
+    "held": "ถูกตรึง",
+    "sleeping": "หลับใหล",
+    "charmed": "หลงเสน่ห์",
+    "invisible": "ล่องหน",
+    "blessed": "ได้รับพร (+1d4)",
+    "raging": "คลั่ง (+2 ดาเมจ)",
+    "hexed": "ถูกสาป Hex",
+    "hasted": "เร่งความเร็ว",
+    "shielded": "เกราะเวท",
+    "divine_favor": "พลังศักดิ์สิทธิ์",
+    "guiding_bolt_marked": "ถูกหมายหัว",
+    "bardic_inspired": "แรงบันดาลใจกวี",
+    "vow_of_enmity": "คำสาบานอริ",
+    "disadvantage_next_attack": "เสียเปรียบครั้งหน้า",
+    "dodging": "หลบหลีก",
+    "hidden": "ซ่อนตัว",
+    "mirror_image": "ภาพลวงตา",
+    "spirit_guardians": "วิญญาณผู้พิทักษ์",
+    "armor_of_agathys": "เกราะน้ำแข็ง",
+    "guidance": "Guidance (+1d4)",
+    "friends_advantage": "ได้เปรียบเจรจา",
+    "thaumaturgy": "Thaumaturgy",
+    "speak_with_animals": "คุยกับสัตว์",
+    "speak_with_dead": "คุยกับวิญญาณ",
+    "detect_thoughts": "อ่านความคิด",
+    "disguised": "ปลอมตัว",
+}
+
+WEAPON_ACTION_DESC_TH: Dict[str, str] = {
+    "Concussive Smash": "โจมตีและบังคับ CON save (DC 8 + prof + STR) หากพลาดจะมึนงง (Dazed) 1 รอบ",
+    "Hamstring": "โจมตีและทำให้เป้าหมายช้าลง (Slowed) 2 รอบ",
+    "Cleave": "ฟันเป้าหมายหลักและสร้างความเสียหายเท่ากับ STR modifier ให้ศัตรูใกล้เคียงอีก 1 ตัว",
+}
+
+SURFACE_LABELS_TH: Dict[str, str] = {
+    "grease": "พื้นลื่นน้ำมัน",
+    "water": "พื้นน้ำเปียก",
+    "fire": "เปลวไฟ",
+    "electrified_water": "น้ำมีกระแสไฟฟ้า",
+    "blood": "แอ่งเลือด",
+}
+
+HAZARD_LABELS_TH: Dict[str, str] = {
+    "near_chasm": "ใกล้ขอบเหว",
+    "acid_pool": "บ่อกรด",
+}
+
+MANEUVER_OPTIONS_TH: Dict[str, Tuple[str, str]] = {
+    "menacing_attack": ("Menacing Attack", "+1d8 ดาเมจ & ทำให้หวาดกลัว"),
+    "trip_attack": ("Trip Attack", "+1d8 ดาเมจ & ผลักล้มคว่ำ"),
+    "precision_attack": ("Precision Attack", "+1d8 ความแม่นยำ To-Hit"),
+}
+
+
+def _serialize_conditions(combatant: Dict[str, Any]) -> List[CombatConditionDTO]:
+    out: List[CombatConditionDTO] = []
+    seen = set()
+    for entry in combatant.get("active_conditions") or []:
+        if isinstance(entry, dict):
+            cid = str(entry.get("condition") or entry.get("name") or "").strip().lower()
+            dur = entry.get("duration")
+            dur_val = int(dur) if isinstance(dur, (int, float)) else None
+        else:
+            cid = str(entry).strip().lower()
+            dur_val = None
+        if not cid or cid in seen:
+            continue
+        seen.add(cid)
+        out.append(
+            CombatConditionDTO(
+                id=cid,
+                label_th=CONDITION_LABELS_TH.get(cid, cid.replace("_", " ").title()),
+                duration=dur_val,
+            )
+        )
+    return out
+
+
+def get_combat_action_economy(
+    player_c: Dict[str, Any],
+    player: Dict[str, Any],
+    cs: Dict[str, Any],
+) -> ActionEconomyDTO:
+    p_conds = combat_manager._get_condition_set(player_c)
+    max_actions = 1 + int(cs.get("extra_actions_granted", 0) or 0)
+    if "hasted" in p_conds:
+        max_actions += 1
+
+    cls_id = str(player.get("class") or player_c.get("class") or "").strip().lower()
+    sub_id = str(player.get("subclass") or player_c.get("subclass") or "").strip().lower()
+    lvl = int(player.get("level") or player_c.get("level") or 1)
+    max_bonus = 2 if (cls_id == "rogue" and sub_id == "thief" and lvl >= 3) else 1
+
+    used_act = int(cs.get("actions_used", 0) or 0)
+    used_ba = int(cs.get("bonus_actions_used", 0) or 0)
+
+    return ActionEconomyDTO(
+        actions_remaining=max(0, max_actions - used_act),
+        actions_max=max_actions,
+        bonus_remaining=max(0, max_bonus - used_ba),
+        bonus_max=max_bonus,
+        movement_ft=_resolve_race_speed(player),
+    )
+
+
+def serialize_combat_class_abilities(
+    player_c: Dict[str, Any],
+    player: Dict[str, Any],
+    econ: ActionEconomyDTO,
+) -> List[CombatClassAbilityDTO]:
+    cls_id = str(player.get("class") or player_c.get("class") or "").strip().lower()
+    sub_id = str(player.get("subclass") or player_c.get("subclass") or "").strip().lower()
+    lvl = int(player.get("level") or player_c.get("level") or 1)
+    resources = player.get("class_resources") if isinstance(player.get("class_resources"), dict) else {}
+    p_conds = combat_manager._get_condition_set(player_c)
+
+    abilities: List[CombatClassAbilityDTO] = []
+
+    def _add(
+        aid: str,
+        name: str,
+        desc_th: str,
+        cost: str,
+        pool: Optional[Dict[str, Any]] = None,
+        needs_enemy: bool = False,
+        extra_unavailable_reason: Optional[str] = None,
+    ) -> None:
+        cur = int(pool.get("current", 0) or 0) if isinstance(pool, dict) else None
+        mx = int(pool.get("max", 0) or 0) if isinstance(pool, dict) else None
+        available = True
+        reason: Optional[str] = None
+        if extra_unavailable_reason:
+            available = False
+            reason = extra_unavailable_reason
+        elif cur is not None and cur <= 0:
+            available = False
+            reason = "ใช้หมดแล้ว (รีชาร์จเมื่อพัก)"
+        elif cost == "action" and econ.actions_remaining <= 0:
+            available = False
+            reason = "Action ใช้ไปแล้ว"
+        elif cost == "bonus_action" and econ.bonus_remaining <= 0:
+            available = False
+            reason = "Bonus Action ใช้ไปแล้ว"
+        abilities.append(
+            CombatClassAbilityDTO(
+                id=aid,
+                name=name,
+                description_th=desc_th,
+                action_cost=cost,
+                charges_current=cur,
+                charges_max=mx,
+                needs_enemy_target=needs_enemy,
+                available=available,
+                disabled_reason=reason,
+            )
+        )
+
+    if cls_id == "fighter":
+        if "second_wind" in resources:
+            _add(
+                "second_wind",
+                "Second Wind",
+                f"ฟื้นฟู 1d10+{lvl} HP ทันที",
+                "bonus_action",
+                resources["second_wind"],
+            )
+        if lvl >= 2 and "action_surge" in resources:
+            _add(
+                "action_surge",
+                "Action Surge",
+                "ได้รับ +1 Action พิเศษในเทิร์นนี้",
+                "free",
+                resources["action_surge"],
+            )
+    elif cls_id == "rogue":
+        _add(
+            "cunning_action_hide",
+            "Cunning Action: Hide",
+            "ซ่อนตัวในเงามืด (ได้เปรียบการโจมตีครั้งถัดไป)",
+            "bonus_action",
+            None,
+        )
+    elif cls_id == "wizard":
+        if "arcane_recovery" in resources:
+            _add(
+                "arcane_recovery",
+                "Arcane Recovery",
+                "ฟื้นฟูสล็อตเวท Lv.1 หรือ Lv.2 จำนวน 1 ช่อง",
+                "bonus_action",
+                resources["arcane_recovery"],
+            )
+    elif cls_id == "cleric":
+        if "channel_divinity" in resources:
+            if sub_id == "light_domain":
+                _add(
+                    "channel_divinity_radiance",
+                    "Radiance of the Dawn",
+                    f"สร้างความเสียหายแสง 2d10+{lvl} ใส่ศัตรูทั้งหมด",
+                    "action",
+                    resources["channel_divinity"],
+                    needs_enemy=True,
+                )
+            else:
+                _add(
+                    "channel_divinity_preserve_life",
+                    "Preserve Life",
+                    f"ฟื้นฟู HP ให้ตัวเองและพันธมิตรคนละ {3 * lvl} หน่วย",
+                    "action",
+                    resources["channel_divinity"],
+                )
+    elif cls_id == "bard":
+        bi = player.get("bardic_inspiration")
+        if isinstance(bi, dict) and int(bi.get("max", 0) or 0) > 0:
+            _add(
+                "bardic_inspiration",
+                "Bardic Inspiration",
+                "มอบโบนัส +1d6 สำหรับการทอยโจมตีครั้งถัดไป",
+                "bonus_action",
+                bi,
+            )
+    elif cls_id == "paladin":
+        if "lay_on_hands" in resources:
+            loh = resources["lay_on_hands"]
+            loh_cur = int(loh.get("current", 0) or 0)
+            _add(
+                "lay_on_hands",
+                "Lay on Hands",
+                f"รักษา HP จากพลังสะสม ({loh_cur} HP)",
+                "action",
+                loh,
+            )
+        if sub_id == "oath_of_vengeance" and "channel_oath" in resources:
+            _add(
+                "vow_of_enmity",
+                "Vow of Enmity",
+                "ได้เปรียบ (Advantage) การโจมตี 3 รอบ",
+                "bonus_action",
+                resources["channel_oath"],
+            )
+    elif cls_id == "barbarian":
+        if "rage_charges" in resources:
+            already_raging = "raging" in p_conds
+            _add(
+                "rage",
+                "Rage",
+                "คลั่ง 5 รอบ (+2 ดาเมจประชิด และลดดาเมจกายภาพครึ่งหนึ่ง)",
+                "bonus_action",
+                resources["rage_charges"],
+                extra_unavailable_reason="กำลังคลั่งอยู่แล้ว" if already_raging else None,
+            )
+        if sub_id == "berserker" and lvl >= 3:
+            not_raging = "raging" not in p_conds
+            _add(
+                "frenzied_strike",
+                "Frenzied Strike",
+                "โจมตีประชิดเพิ่มเติมด้วย Bonus Action",
+                "bonus_action",
+                None,
+                needs_enemy=True,
+                extra_unavailable_reason="ต้องเข้าโหมดคลั่ง (Rage) ก่อน" if not_raging else None,
+            )
+
+    return abilities
+
+
+def serialize_combat_consumables(
+    player: Dict[str, Any],
+    econ: ActionEconomyDTO,
+) -> List[CombatConsumableDTO]:
+    item_cat = character_creator._load_catalog("item_catalog.json")
+    out: List[CombatConsumableDTO] = []
+
+    for entry in player.get("inventory") or []:
+        if not isinstance(entry, dict):
+            continue
+        iid = str(entry.get("item_id") or "")
+        qty = int(entry.get("quantity", 1) or 0)
+        if not iid or qty <= 0:
+            continue
+        info = item_cat.get(iid) or {}
+        i_type = str(info.get("type") or "").strip().lower()
+        eff = info.get("effect") if isinstance(info.get("effect"), dict) else {}
+        is_combat_usable = (
+            i_type in ("potion", "consumable", "scroll")
+            or iid in ("healing_potion", "greater_healing_potion", "antitoxin", "potion_of_invisibility", "potion_of_speed")
+            or bool(eff.get("heal") or eff.get("cure") or eff.get("condition"))
+        )
+        if not is_combat_usable:
+            continue
+        if i_type in ("ration", "raw_food", "rotten_food"):
+            continue
+        available = econ.bonus_remaining > 0
+        reason = None if available else "Bonus Action ใช้ไปแล้ว"
+        out.append(
+            CombatConsumableDTO(
+                item_id=iid,
+                name=_item_display_name(iid, item_cat),
+                quantity=qty,
+                description_th=ITEM_DESC_TH.get(iid, str(info.get("description") or "")),
+                action_cost="bonus_action",
+                available=available,
+                disabled_reason=reason,
+            )
+        )
+    return out
+
+
+def serialize_combat_spells(
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+    econ: ActionEconomyDTO,
+) -> List[CombatSpellOptionDTO]:
+    if not state_manager.has_spells(player):
+        return []
+
+    spell_cat = state_manager.get_spell_catalog(world)
+    slots_raw = player.get("spell_slots") if isinstance(player.get("spell_slots"), dict) else {}
+    available_by_lvl: Dict[int, int] = {}
+    for k, v in slots_raw.items():
+        if str(k).isdigit() and isinstance(v, dict) and int(v.get("current", 0) or 0) > 0:
+            available_by_lvl[int(k)] = int(v["current"])
+
+    out: List[CombatSpellOptionDTO] = []
+    seen = set()
+    for sid in player.get("known_spells") or []:
+        if sid in seen:
+            continue
+        seen.add(sid)
+        sp = spell_cat.get(sid) or {}
+        lvl = int(sp.get("level", 0) or 0)
+        raw_cost = str(sp.get("action_cost") or "action").strip().lower()
+        cost = "bonus_action" if raw_cost in ("bonus_action", "reaction") else "action"
+        s_type = str(sp.get("type") or "attack_save").strip().lower()
+        t_type = str(sp.get("target_type") or "single_enemy").strip().lower()
+        if s_type in ("heal", "buff"):
+            target_mode = "self_or_ally"
+        elif t_type == "aoe_enemies":
+            target_mode = "aoe_enemies"
+        else:
+            target_mode = "single_enemy"
+
+        eff = sp.get("effect") if isinstance(sp.get("effect"), dict) else {}
+        parts: List[str] = []
+        if eff.get("damage"):
+            parts.append(f"ดาเมจ {eff['damage']} {eff.get('damage_type', '')}".strip())
+        if eff.get("heal"):
+            parts.append(f"ฟื้นฟู {eff['heal']}")
+        if target_mode == "aoe_enemies":
+            parts.append("ศัตรูทุกตัว")
+        if int(sp.get("projectiles", 1) or 1) > 1:
+            parts.append(f"{sp['projectiles']} นัด")
+        if eff.get("auto_hit"):
+            parts.append("โดนอัตโนมัติ")
+        summary = " · ".join(parts)
+
+        if lvl == 0:
+            avail_lvls = [0]
+            default_lvl = 0
+        else:
+            avail_lvls = sorted([l for l in available_by_lvl.keys() if l >= lvl])
+            default_lvl = avail_lvls[0] if avail_lvls else lvl
+
+        available = True
+        reason: Optional[str] = None
+        if lvl > 0 and not avail_lvls:
+            available = False
+            reason = "สล็อตเวทหมด"
+        elif cost == "action" and econ.actions_remaining <= 0:
+            available = False
+            reason = "Action ใช้ไปแล้ว"
+        elif cost == "bonus_action" and econ.bonus_remaining <= 0:
+            available = False
+            reason = "Bonus Action ใช้ไปแล้ว"
+
+        out.append(
+            CombatSpellOptionDTO(
+                spell_id=str(sid),
+                name=str(sp.get("name") or sid.replace("_", " ").title()),
+                level=lvl,
+                action_cost=cost,
+                target_mode=target_mode,
+                summary=summary,
+                description_th=SPELL_DESC_TH.get(str(sid), str(sp.get("description") or "")),
+                concentration=bool(sp.get("concentration", False)),
+                available_slot_levels=avail_lvls,
+                default_slot_level=default_lvl,
+                available=available,
+                disabled_reason=reason,
+            )
+        )
+    return out
+
+
+def format_combat_event_th(ev: Dict[str, Any]) -> Tuple[str, str]:
+    """Convert an engine combat event dict into (short_th, roll_detail_th)."""
+    if not isinstance(ev, dict):
+        return str(ev), ""
+    if ev.get("skipped"):
+        actor = str(ev.get("attacker_name") or "ตัวละคร")
+        reason = str(ev.get("reason") or "")
+        reason_th = CONDITION_LABELS_TH.get(reason, reason)
+        return f"{actor} ข้ามเทิร์น ({reason_th})", f"{actor} ไม่สามารถลงมือได้เพราะ {reason_th}"
+
+    a_type = str(ev.get("action_type") or "")
+    attacker = str(ev.get("attacker_name") or ev.get("caster_name") or "ผู้กระทำ")
+    target = str(ev.get("target_name") or "เป้าหมาย")
+
+    if a_type == "shove":
+        if ev.get("success"):
+            goal = "ล้มคว่ำ" if ev.get("shove_type") == "prone" else "ถอยหลัง 5 ฟุต"
+            dmg = int(ev.get("damage", 0) or 0)
+            extra = f" และรับความเสียหาย {dmg}" if dmg > 0 else ""
+            short = f"{attacker} ผลัก {target} {goal}สำเร็จ{extra}"
+        else:
+            short = f"{attacker} ผลัก {target} แต่ไม่สำเร็จ"
+        detail = (
+            f"Athletics {ev.get('attacker_roll', '?')}+{ev.get('attacker_mod', 0)}={ev.get('attacker_total', '?')} "
+            f"vs {ev.get('target_skill', 'Athletics')} {ev.get('target_roll', '?')}+{ev.get('target_mod', 0)}={ev.get('target_total', '?')}"
+        )
+        return short, detail
+
+    if a_type == "item":
+        healed = int(ev.get("healed", 0) or 0)
+        item_name = str(ev.get("item_name") or "ไอเทม")
+        if healed > 0:
+            short = f"{attacker} ใช้ {item_name} ฟื้นฟู {healed} HP"
+        else:
+            short = str(ev.get("narration") or f"{attacker} ใช้ {item_name}")
+        return short, short
+
+    if a_type == "class_action":
+        narr = str(ev.get("narration") or "")
+        healed = int(ev.get("healed", 0) or 0)
+        dmg = int(ev.get("damage", 0) or 0)
+        ca_id = str(ev.get("class_action_id") or "")
+        if ca_id == "second_wind":
+            short = f"{attacker} ใช้ Second Wind ฟื้นฟู {healed} HP"
+        elif ca_id == "action_surge":
+            short = f"{attacker} ใช้ Action Surge ได้รับ +1 Action"
+        elif ca_id == "cunning_action_hide":
+            short = f"{attacker} ซ่อนตัวในเงามืด (ได้เปรียบครั้งถัดไป)"
+        elif ca_id == "rage":
+            short = f"{attacker} เข้าสู่โหมดคลั่ง (Rage)"
+        elif ca_id == "arcane_recovery":
+            short = f"{attacker} ฟื้นฟูสล็อตเวท Lv.{ev.get('restored_slot_level', 1)}"
+        elif ca_id == "bardic_inspiration":
+            short = f"{attacker} มอบ Bardic Inspiration ให้ {target}"
+        elif ca_id == "lay_on_hands":
+            short = f"{attacker} ใช้ Lay on Hands รักษา {healed} HP"
+        elif ca_id == "channel_divinity_preserve_life":
+            short = f"{attacker} ใช้ Preserve Life ฟื้นฟูทีม {healed} HP"
+        elif ca_id == "channel_divinity_radiance":
+            short = f"{attacker} ปลดปล่อยแสงศักดิ์สิทธิ์ รวมดาเมจ {dmg}"
+        elif ca_id == "vow_of_enmity":
+            short = f"{attacker} สาบาน Vow of Enmity (ได้เปรียบ 3 รอบ)"
+        elif ca_id == "frenzied_strike":
+            short = (
+                f"{attacker} ใช้ Frenzied Strike โดน {target} ({dmg} ดาเมจ)"
+                if ev.get("hit")
+                else f"{attacker} ใช้ Frenzied Strike แต่พลาด"
+            )
+        else:
+            short = narr or f"{attacker} ใช้ความสามารถคลาส"
+        return short, narr or short
+
+    if ev.get("spell_name"):
+        sp_name = str(ev.get("spell_name"))
+        healed = int(ev.get("healed", 0) or 0)
+        dmg = int(ev.get("damage", 0) or 0)
+        if healed > 0:
+            short = f"{attacker} ร่าย {sp_name} ฟื้นฟู {healed} HP ให้ {target}"
+            return short, short
+        if dmg > 0 or ev.get("aoe_results"):
+            down_tag = " (ล้มลง!)" if ev.get("target_downed") else ""
+            short = f"{attacker} ร่าย {sp_name} ใส่ {target} ดาเมจ {dmg}{down_tag}"
+            detail = f"เวท {sp_name} · ดาเมจ {dmg} {ev.get('damage_type', '')}".strip()
+            if ev.get("dc"):
+                detail += f" · Save DC {ev['dc']} (ทอย {ev.get('total', '?')})"
+            return short, detail
+        cond = ev.get("condition_applied")
+        if cond:
+            c_th = CONDITION_LABELS_TH.get(str(cond), str(cond))
+            short = f"{attacker} ร่าย {sp_name} — {target} ติดสถานะ {c_th}"
+        else:
+            short = f"{attacker} ร่าย {sp_name}"
+        return short, short
+
+    weapon = str(ev.get("weapon_action_name") or ev.get("attack_name") or "โจมตี")
+    hit = bool(ev.get("hit", False))
+    crit = bool(ev.get("crit", False))
+    fumble = bool(ev.get("fumble", False))
+    dmg = int(ev.get("damage", 0) or 0)
+    downed = bool(ev.get("target_downed", False))
+
+    if fumble:
+        short = f"{attacker} พลาดอย่างหนักด้วย {weapon} (Natural 1)"
+    elif not hit:
+        short = f"{attacker} โจมตี {target} ด้วย {weapon} — พลาด"
+    else:
+        crit_tag = " (คริติคอล!)" if crit else ""
+        down_tag = " · ล้มลง!" if downed else ""
+        short = f"{attacker} โจมตี {target} ด้วย {weapon}{crit_tag} — ดาเมจ {dmg}{down_tag}"
+        if ev.get("cleave_target_name"):
+            short += f" และฟันเฉือน {ev['cleave_target_name']} อีก {ev.get('cleave_damage', 0)}"
+
+    detail = (
+        f"{attacker} → {target} ({weapon}): d20({ev.get('raw_roll', '?')}) รวม {ev.get('total_to_hit', '?')} "
+        f"vs AC {ev.get('target_ac', '?')}"
+    )
+    if hit:
+        detail += f" · ดาเมจ {dmg} {ev.get('damage_type', '')}".rstrip()
+    if ev.get("condition_applied"):
+        c_lbl = CONDITION_LABELS_TH.get(str(ev["condition_applied"]), str(ev["condition_applied"]))
+        detail += f" · สถานะ: {c_lbl}"
+    return short, detail
+
+
+def serialize_round_summary(res_round: Dict[str, Any]) -> CombatRoundSummaryDTO:
+    round_num = int(res_round.get("round_num", 1) or 1)
+    all_events = list(res_round.get("significant") or []) + list(res_round.get("routine") or [])
+    short_parts: List[str] = []
+    details: List[CombatRollDetailDTO] = []
+
+    for ev in all_events:
+        if not isinstance(ev, dict):
+            continue
+        short_th, detail_th = format_combat_event_th(ev)
+        if short_th:
+            short_parts.append(short_th)
+        if detail_th:
+            cat = "crit" if ev.get("crit") else ("miss" if ev.get("hit") is False and not ev.get("healed") else "hit")
+            details.append(CombatRollDetailDTO(text=detail_th, category=cat))
+
+    paragraph = " · ".join(short_parts) if short_parts else "รอบนี้ไม่มีเหตุการณ์สำคัญ"
+    return CombatRoundSummaryDTO(round_num=round_num, paragraph=paragraph, details=details)
+
+
+def serialize_death_save_roll(ds_res: Dict[str, Any]) -> DeathSaveRollDTO:
+    roll = int(ds_res.get("roll", 1) or 1)
+    crit = bool(ds_res.get("critical", False))
+    fumble = bool(ds_res.get("fumble", False))
+    stab = bool(ds_res.get("stabilized", False))
+    exh = bool(ds_res.get("exhausted", False))
+    succ = bool(ds_res.get("success", False))
+
+    if crit:
+        msg = "Natural 20! ฟื้นคืนสติกลับมาที่ 1 HP"
+    elif exh:
+        msg = f"ทอยได้ {roll} — พลาดครบ 3 ครั้ง หมดสติและพ่ายแพ้การต่อสู้"
+    elif stab:
+        msg = f"ทอยได้ {roll} — สำเร็จครบ 3 ครั้ง อาการเสถียรแล้ว"
+    elif fumble:
+        msg = "Natural 1! พลาด 2 จุด"
+    elif succ:
+        msg = f"ทอยได้ {roll} · ผ่าน DC 10"
+    else:
+        msg = f"ทอยได้ {roll} · พลาด DC 10"
+
+    return DeathSaveRollDTO(
+        roll=roll,
+        dc=int(ds_res.get("dc", 10) or 10),
+        success=succ,
+        critical=crit,
+        fumble=fumble,
+        stabilized=stab,
+        exhausted=exh,
+        message_th=msg,
+    )
+
+
+def serialize_victory_outcome(
+    cs: Dict[str, Any],
+    player: Dict[str, Any],
+) -> CombatVictoryDTO:
+    item_cat = character_creator._load_catalog("item_catalog.json")
+    xp_gained = int(cs.get("xp_gained", 0) or 0)
+    gold_looted = int(cs.get("gold_looted", 0) or 0)
+    raw_items = list(cs.get("items_looted") or [])
+    items_looted = [_item_display_name(str(iid), item_cat) for iid in raw_items if iid]
+    leveled_up = bool(cs.get("leveled_up", False))
+    new_level = int(player.get("level", 1) or 1)
+    pacifist = bool(cs.get("pacifist_victory", False))
+
+    parts = [f"ได้รับ {xp_gained} XP"]
+    if gold_looted > 0:
+        parts.append(f"ทอง {format_gsc(gold_looted)}")
+    if items_looted:
+        parts.append(f"ไอเทม: {', '.join(items_looted)}")
+    if leveled_up:
+        parts.append(f"เลเวลอัปเป็น Lv.{new_level}")
+    summary = "เอาชนะศัตรูทั้งหมดได้สำเร็จ · " + " · ".join(parts)
+
+    return CombatVictoryDTO(
+        xp_gained=xp_gained,
+        gold_looted=gold_looted,
+        items_looted=items_looted,
+        leveled_up=leveled_up,
+        new_level=new_level,
+        pacifist_victory=pacifist,
+        summary_th=summary,
+    )
+
+
+def serialize_defeat_outcome(
+    downed_res: Dict[str, Any],
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+) -> CombatDefeatDTO:
+    """D1: All 3 non-permanent defeat outcomes matching resolve_downed_outcome()."""
+    item_cat = character_creator._load_catalog("item_catalog.json")
+    outcome = str(downed_res.get("outcome") or "robbed_and_left")
+    penalty = downed_res.get("penalty") if isinstance(downed_res.get("penalty"), dict) else {}
+    hp_dict = player.get("hp") if isinstance(player.get("hp"), dict) else {}
+    hp_max = max(1, int(hp_dict.get("max", 10) or 10))
+    hp_cur = max(0, int(hp_dict.get("current", 1) or 0))
+
+    if outcome == "robbed_and_left":
+        gold_lost = int(penalty.get("gold_lost", 0) or 0)
+        raw_lost = list(penalty.get("items_lost") or [])
+        items_lost = [_item_display_name(str(iid), item_cat) for iid in raw_lost if iid]
+        rel_id = str(penalty.get("relocated_to") or world.get("current_location") or "")
+        rel_room = dungeon_manager._get_room(rel_id, world) if rel_id else None
+        rel_name = str(rel_room.get("name")) if isinstance(rel_room, dict) and rel_room.get("name") else rel_id.replace("_", " ").title()
+        return CombatDefeatDTO(
+            outcome="robbed_and_left",
+            title_th="ถูกปล้นแล้วฟื้น",
+            summary_th=f"เจ้าหมดสติและถูกปล้นกลางทาง ก่อนจะฟื้นขึ้นมาอย่างปลอดภัยที่ {rel_name} ด้วยพลังชีวิต 1 HP",
+            gold_lost=gold_lost,
+            items_lost=items_lost,
+            hp_after=1,
+            hp_max=hp_max,
+            relocated_to_id=rel_id or None,
+            relocated_to_name=rel_name or None,
+            status="normal",
+        )
+
+    if outcome == "captured":
+        hp_after = int(penalty.get("hp_set_to") or hp_cur or 1)
+        return CombatDefeatDTO(
+            outcome="captured",
+            title_th="ถูกจับเป็นเชลย",
+            summary_th="ศัตรูไม่ปลิดชีวิตเจ้า แต่จับตัวเจ้าเอาไว้เป็นเชลย เตรียมหาทางเอาตัวรอดต่อไป",
+            hp_after=hp_after,
+            hp_max=hp_max,
+            status="captive",
+        )
+
+    # rescued_by_npc
+    hp_restored = int(penalty.get("hp_restored") or penalty.get("hp_now") or max(1, hp_max // 2))
+    return CombatDefeatDTO(
+        outcome="rescued_by_npc",
+        title_th="มีผู้ช่วยเหลือไว้",
+        summary_th=f"นักเดินทางผู้ผ่านทางเข้ามาช่วยชีวิตเจ้าไว้ได้ทัน ฟื้นคืนสติด้วย {hp_restored}/{hp_max} HP",
+        hp_after=hp_restored,
+        hp_max=hp_max,
+        status="normal",
+    )
+
+
+def serialize_combat_state(
+    character_name: str,
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+) -> CombatStateDTO:
+    session_dto = serialize_game_session(character_name, player, world)
+    cs = world.get("combat_state")
+    if not isinstance(cs, dict) or cs.get("status") != "active":
+        return CombatStateDTO(active=False, session=session_dto)
+
+    player_c = cs.get("player_combatant") if isinstance(cs.get("player_combatant"), dict) else {}
+    enemies_raw = list(cs.get("enemies") or [])
+    allies_raw = list(cs.get("companions") or [])
+    by_id: Dict[str, Tuple[str, Dict[str, Any]]] = {"player": ("player", player_c)}
+    for e in enemies_raw:
+        if isinstance(e, dict) and e.get("id"):
+            by_id[str(e["id"])] = ("enemy", e)
+    for a in allies_raw:
+        if isinstance(a, dict) and a.get("id"):
+            by_id[str(a["id"])] = ("ally", a)
+
+    turn_order_ids = list(cs.get("turn_order") or [])
+    turn_idx = int(cs.get("turn_index", 0) or 0)
+    turn_chips: List[TurnOrderChipDTO] = []
+    for idx, cid in enumerate(turn_order_ids):
+        side, obj = by_id.get(str(cid), ("enemy", {}))
+        if not obj:
+            continue
+        hp_cur = int((obj.get("hp") or {}).get("current", 0) or 0)
+        turn_chips.append(
+            TurnOrderChipDTO(
+                id=str(cid),
+                name=str(obj.get("name") or cid),
+                side=side,
+                is_current=(cid == "player") or (idx == turn_idx and "player" not in turn_order_ids),
+                is_downed=(hp_cur <= 0),
+                initiative=int(obj.get("initiative", 0) or 0),
+            )
+        )
+
+    enemies_dto = [
+        CombatEnemyDTO(
+            id=str(e.get("id") or f"enemy_{i}"),
+            name=str(e.get("name") or e.get("id") or "Enemy"),
+            hp_current=max(0, int((e.get("hp") or {}).get("current", 0) or 0)),
+            hp_max=max(1, int((e.get("hp") or {}).get("max", 1) or 1)),
+            ac=int(e.get("ac", 10) or 10),
+            downed=int((e.get("hp") or {}).get("current", 0) or 0) <= 0,
+            has_high_ground=bool(e.get("has_high_ground", False)),
+            conditions=_serialize_conditions(e),
+        )
+        for i, e in enumerate(enemies_raw)
+        if isinstance(e, dict)
+    ]
+
+    allies_dto = [
+        CombatAllyDTO(
+            id=str(a.get("id") or f"ally_{i}"),
+            name=str(a.get("name") or "Ally"),
+            hp_current=max(0, int((a.get("hp") or {}).get("current", 0) or 0)),
+            hp_max=max(1, int((a.get("hp") or {}).get("max", 1) or 1)),
+            ac=int(a.get("ac", 10) or 10),
+            downed=int((a.get("hp") or {}).get("current", 0) or 0) <= 0,
+            has_high_ground=bool(a.get("has_high_ground", False)),
+            conditions=_serialize_conditions(a),
+        )
+        for i, a in enumerate(allies_raw)
+        if isinstance(a, dict)
+    ]
+
+    raw_attacks = list(player_c.get("attacks") or [])
+    if not raw_attacks:
+        raw_attacks = [
+            {
+                "name": "Unarmed Strike",
+                "attack_bonus": 2,
+                "damage": "1+0",
+                "damage_type": "bludgeoning",
+                "ranged": False,
+            }
+        ]
+    weapons_dto: List[CombatWeaponOptionDTO] = []
+    for idx, atk in enumerate(raw_attacks):
+        winfo = combat_manager.get_weapon_action_info(atk)
+        wname = str(winfo.get("name") or "")
+        weapons_dto.append(
+            CombatWeaponOptionDTO(
+                index=idx,
+                name=str(atk.get("name") or "Attack"),
+                attack_bonus=int(atk.get("attack_bonus", 0) or 0),
+                damage=str(atk.get("damage") or "1d4"),
+                damage_type=str(atk.get("damage_type") or ""),
+                ranged=bool(atk.get("ranged", False)),
+                weapon_action_name=wname,
+                weapon_action_desc=WEAPON_ACTION_DESC_TH.get(wname, str(winfo.get("description") or "")),
+            )
+        )
+
+    cls_id = str(player.get("class") or player_c.get("class") or "").strip().lower()
+    sub_id = str(player.get("subclass") or player_c.get("subclass") or "").strip().lower()
+    lvl = int(player.get("level") or player_c.get("level") or 1)
+    slots = player.get("spell_slots") if isinstance(player.get("spell_slots"), dict) else {}
+    has_smite_slot = any(
+        isinstance(slots.get(k), dict) and int(slots[k].get("current", 0) or 0) > 0
+        for k in ("1", "2", "3")
+    )
+    sup_pool = (player.get("class_resources") or {}).get("superiority_dice") or {}
+    sup_cur = int(sup_pool.get("current", 0) or 0) if isinstance(sup_pool, dict) else 0
+    sup_max = int(sup_pool.get("max", 0) or 0) if isinstance(sup_pool, dict) else 0
+    bi_pool = player.get("bardic_inspiration") or {}
+    bi_cur = int(bi_pool.get("current", 0) or 0) if isinstance(bi_pool, dict) else 0
+    maneuvers_list = (
+        [{"id": mid, "name": lbl, "desc": dsc} for mid, (lbl, dsc) in MANEUVER_OPTIONS_TH.items()]
+        if (cls_id == "fighter" and sub_id == "battle_master" and lvl >= 3 and sup_cur > 0)
+        else []
+    )
+
+    attack_mods = CombatAttackModifiersDTO(
+        can_divine_smite=(cls_id == "paladin" and has_smite_slot),
+        can_reckless_attack=(cls_id == "barbarian" and lvl >= 2),
+        has_extra_attack=(
+            lvl >= 5
+            and (
+                cls_id in ("fighter", "paladin", "barbarian")
+                or (cls_id == "bard" and sub_id == "college_of_swords")
+            )
+        ),
+        superiority_dice_current=sup_cur,
+        superiority_dice_max=sup_max,
+        maneuvers=maneuvers_list,
+        can_defensive_flourish=(cls_id == "bard" and sub_id == "college_of_swords" and lvl >= 3 and bi_cur > 0),
+        bardic_inspiration_current=bi_cur,
+    )
+
+    econ = get_combat_action_economy(player_c, player, cs)
+    w_avail = bool(
+        player.get("weapon_actions_available", True)
+        and player_c.get("weapon_actions_available", True)
+    )
+    has_sp = state_manager.has_spells(player)
+
+    surf_obj = cs.get("room_surface") if isinstance(cs.get("room_surface"), dict) else {}
+    surf_raw = surf_obj.get("type")
+    surf_label = SURFACE_LABELS_TH.get(str(surf_raw), str(surf_raw)) if surf_raw else None
+    hazards_labels = [HAZARD_LABELS_TH.get(str(h), str(h).replace("_", " ")) for h in (cs.get("room_hazards") or [])]
+
+    pending_summary = [format_combat_event_th(ev)[0] for ev in (cs.get("pending_player_actions") or []) if isinstance(ev, dict)]
+    last_rs = cs.get("last_round_summary")
+    round_summary_dto = CombatRoundSummaryDTO(**last_rs) if isinstance(last_rs, dict) and "round_num" in last_rs else None
+
+    p_hp = player_c.get("hp") if isinstance(player_c.get("hp"), dict) else (player.get("hp") or {})
+    p_hp_cur = max(0, int(p_hp.get("current", 0) or 0))
+    p_hp_max = max(1, int(p_hp.get("max", 10) or 10))
+    p_hp_temp = max(0, int(p_hp.get("temp", 0) or 0))
+
+    ds_raw = player_c.get("death_saves") if isinstance(player_c.get("death_saves"), dict) else {}
+    last_ds_raw = cs.get("last_death_save")
+    last_ds_dto = DeathSaveRollDTO(**last_ds_raw) if isinstance(last_ds_raw, dict) and "roll" in last_ds_raw else None
+    ds_dto = DeathSaveStateDTO(
+        active=(p_hp_cur <= 0),
+        success_count=min(3, max(0, int(ds_raw.get("success", 0) or 0))),
+        fail_count=min(3, max(0, int(ds_raw.get("fail", 0) or 0))),
+        stabilized=bool(cs.get("player_stabilized", False)),
+        last_roll=last_ds_dto,
+    )
+
+    conc_id = player.get("concentration")
+    conc_name = None
+    if conc_id:
+        sp_cat = state_manager.get_spell_catalog(world)
+        conc_name = str((sp_cat.get(conc_id) or {}).get("name") or str(conc_id).replace("_", " ").title())
+
+    return CombatStateDTO(
+        active=True,
+        round=int(cs.get("round", 1) or 1),
+        turn_order=turn_chips,
+        player_name=str(player_c.get("name") or player.get("name") or character_name),
+        player_hp_current=p_hp_cur,
+        player_hp_max=p_hp_max,
+        player_hp_temp=p_hp_temp,
+        player_ac=int(player_c.get("ac") or player.get("ac") or 10),
+        player_conditions=_serialize_conditions(player_c),
+        player_concentration=conc_name,
+        action_economy=econ,
+        enemies=enemies_dto,
+        allies=allies_dto,
+        weapons=weapons_dto,
+        weapon_actions_available=w_avail,
+        attack_modifiers=attack_mods,
+        class_abilities=serialize_combat_class_abilities(player_c, player, econ),
+        consumables=serialize_combat_consumables(player, econ),
+        spells=serialize_combat_spells(player, world, econ),
+        has_spells=has_sp,
+        room_surface=surf_label,
+        room_surface_duration=int(surf_obj.get("duration", 0) or 0),
+        smoke_active=bool(cs.get("smoke_active", False)),
+        room_hazards=hazards_labels,
+        pending_actions_summary=pending_summary,
+        round_summary=round_summary_dto,
+        death_save=ds_dto,
+        session=session_dto,
     )

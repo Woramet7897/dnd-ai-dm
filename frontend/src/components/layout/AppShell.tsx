@@ -40,7 +40,7 @@ export function AppShell() {
   const handleSelectSection = (sec: string) => {
     if (sec === 'scene') {
       setShellToast(null);
-      navigate('/scene');
+      navigate(session.context_flags.is_combat_active ? '/combat' : '/scene');
       return;
     }
     setShellToast(`เมนู "${sec}" เชื่อมกับ AppShell แล้ว (หน้าเต็มจะเปิดทำในช่วงที่ 5)`);
@@ -54,7 +54,10 @@ export function AppShell() {
     navigate('/start');
   };
 
-  const activeSection = location.pathname.startsWith('/scene') ? 'scene' : 'scene';
+  const activeSection =
+    location.pathname.startsWith('/scene') || location.pathname.startsWith('/combat')
+      ? 'scene'
+      : 'scene';
 
   return (
     <div className="app-shell">

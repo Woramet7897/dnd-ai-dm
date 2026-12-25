@@ -2607,3 +2607,879 @@ button.tag-pill:hover:not(:disabled),
 .quest-card--completed {
   opacity: 0.78;
 }
+
+/* ── Phase 4: Combat (/combat), Death Save, and Outcome Cards ── */
+.combat-page {
+  width: 100%;
+  padding: 20px 24px 64px;
+  display: flex;
+  justify-content: center;
+}
+
+.combat-container {
+  width: 100%;
+  max-width: 920px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.turn-order-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.turn-order-bar__round {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-gold-muted);
+  background-color: rgba(201, 169, 106, 0.14);
+  color: var(--accent-gold);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.turn-order-bar__list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.turn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.turn-chip--current {
+  background-color: var(--accent-gold);
+  border-color: var(--accent-gold);
+  color: var(--bg-base);
+  font-weight: 700;
+}
+
+.turn-chip--enemy {
+  border-color: rgba(224, 112, 95, 0.35);
+}
+
+.turn-chip--ally {
+  border-color: rgba(143, 208, 166, 0.35);
+}
+
+.turn-chip--downed {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.turn-chip__state {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(0, 0, 0, 0.25);
+}
+
+.combat-env-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.combat-player-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.combat-player-strip__main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.action-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.action-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-base);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.action-chip--ready {
+  border-color: var(--border-safe);
+  background-color: rgba(143, 208, 166, 0.12);
+  color: var(--color-safe);
+}
+
+.action-chip--bonus {
+  border-color: var(--border-gold-muted);
+  background-color: rgba(201, 169, 106, 0.12);
+  color: var(--accent-gold);
+}
+
+.action-chip--move {
+  color: var(--text-primary);
+}
+
+.action-chip--spent {
+  opacity: 0.45;
+  color: var(--text-muted);
+}
+
+.combat-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.combat-section-head__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.combat-section-head__hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.enemy-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.enemy-grid--scrollable {
+  max-height: 410px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.enemy-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  color: var(--text-primary);
+  text-align: left;
+  min-width: 0;
+}
+
+.enemy-card:hover:not(:disabled) {
+  border-color: var(--border-gold-muted);
+}
+
+.enemy-card--selected {
+  border-color: var(--accent-gold);
+  background-color: rgba(201, 169, 106, 0.08);
+  box-shadow: 0 0 0 1px var(--accent-gold);
+}
+
+.enemy-card--downed {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.enemy-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.enemy-card__name {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.enemy-card__target-badge {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent-gold);
+  color: var(--bg-base);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.enemy-card__down-badge {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.enemy-card__stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.enemy-card__hp-track {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-base);
+  overflow: hidden;
+}
+
+.enemy-card__hp-fill {
+  height: 100%;
+  background-color: var(--color-hp);
+  transition: width 160ms ease;
+}
+
+.enemy-card__conds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.combat-cond-pill {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-base);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.combat-cond-pill--gold {
+  border-color: var(--border-gold-muted);
+  color: var(--accent-gold);
+}
+
+.ally-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 14px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-safe);
+  border-radius: var(--radius-lg);
+}
+
+.ally-strip__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-safe);
+}
+
+.ally-strip__items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ally-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(143, 208, 166, 0.1);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.ally-chip--downed {
+  opacity: 0.5;
+}
+
+.round-summary-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.round-pending-bar {
+  padding: 8px 12px;
+  background-color: rgba(143, 208, 166, 0.08);
+  border: 1px solid var(--border-safe);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  color: var(--text-primary);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.round-pending-bar__title {
+  color: var(--color-safe);
+}
+
+.round-summary {
+  padding: 12px 16px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.round-summary__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.round-summary__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.round-summary__toggle {
+  background: none;
+  border: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.round-summary__toggle:hover {
+  color: var(--text-primary);
+}
+
+.round-summary__paragraph {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-prose);
+}
+
+.round-summary__details {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.round-detail--crit {
+  color: var(--accent-gold);
+}
+
+.round-detail--miss {
+  opacity: 0.78;
+}
+
+.combat-panel {
+  padding: 16px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.combat-weapon-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.combat-weapon-tab {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-base);
+  color: var(--text-muted);
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.combat-weapon-tab--active {
+  border-color: var(--accent-gold);
+  background-color: rgba(201, 169, 106, 0.14);
+  color: var(--accent-gold);
+  font-weight: 600;
+}
+
+.combat-mods-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+
+.combat-mod-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.combat-maneuver-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.combat-maneuver-label {
+  font-size: 12px;
+  color: var(--accent-gold);
+}
+
+.combat-primary-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.combat-attack-btn {
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.combat-attack-btn__meta {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.combat-sec-btn {
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.combat-secondary-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.combat-chip-btn {
+  min-height: 44px;
+  padding: 6px 12px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  font-size: 13px;
+}
+
+.combat-chip-btn--active {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+}
+
+.combat-btn-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.combat-drawer-menu {
+  padding: 12px;
+  background-color: var(--bg-base);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.combat-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.combat-menu-group__title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.combat-menu-empty {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.combat-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.combat-menu-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.combat-menu-row__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.combat-menu-row__desc {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.combat-menu-row__reason {
+  font-size: 12px;
+  color: var(--color-hp);
+}
+
+.combat-menu-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.combat-bonus-pill {
+  border-color: var(--border-gold-muted);
+  background-color: rgba(201, 169, 106, 0.12);
+  color: var(--accent-gold);
+}
+
+.combat-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.combat-reserved-slots {
+  min-height: 1px;
+  flex: 1;
+}
+
+.combat-end-turn-btn {
+  min-height: 46px;
+  min-width: 140px;
+}
+
+.death-save-card {
+  padding: 24px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-danger);
+  border-radius: var(--radius-xl);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  text-align: center;
+}
+
+.death-save-card__title {
+  margin: 0;
+  font-size: 22px;
+  color: var(--color-hp);
+}
+
+.death-save-card__sub {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.death-save-stabilized {
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-safe);
+  background-color: rgba(143, 208, 166, 0.14);
+  color: var(--color-safe);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.death-save-meters {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 28px;
+}
+
+.death-save-meter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.death-save-meter__label {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.death-dots {
+  display: flex;
+  gap: 10px;
+}
+
+.death-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  background-color: transparent;
+}
+
+.death-dot--success {
+  border-color: var(--color-safe);
+  background-color: var(--color-safe);
+}
+
+.death-dot--fail {
+  border-color: var(--color-hp);
+  background-color: var(--color-hp);
+}
+
+.death-roll-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 12px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-base);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+}
+
+.death-roll-card--ok {
+  border-color: var(--border-safe);
+}
+
+.death-roll-card--fail {
+  border-color: var(--border-danger);
+}
+
+.death-roll-card__die {
+  min-width: 52px;
+  height: 52px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.death-roll-card__badge {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.death-roll-card__msg {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.death-save-card__actions {
+  display: flex;
+  gap: 12px;
+}
+
+.outcome-card {
+  width: 100%;
+  max-width: 560px;
+  margin: 24px auto 0;
+  padding: 28px 32px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.outcome-card--victory {
+  border-color: var(--border-gold-muted);
+}
+
+.outcome-card--defeat {
+  border-color: var(--border-danger);
+}
+
+.outcome-card__kicker {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.outcome-card--defeat .outcome-card__kicker {
+  color: var(--color-hp);
+}
+
+.outcome-card__title {
+  margin: 0;
+  font-size: 26px;
+  color: var(--text-heading);
+}
+
+.outcome-card__summary {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--text-prose);
+}
+
+.outcome-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background-color: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.outcome-detail-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.outcome-detail-row__label {
+  color: var(--text-muted);
+}
+
+.outcome-detail-row__val {
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: right;
+}
+
+.outcome-card__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.tag-pill--gold {
+  border-color: var(--border-gold-muted);
+  background-color: rgba(201, 169, 106, 0.14);
+  color: var(--accent-gold);
+}
+
+@media (max-width: 900px) {
+  .enemy-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .combat-page {
+    padding: 12px 12px 96px;
+  }
+
+  .enemy-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .combat-primary-row {
+    grid-template-columns: 1fr;
+  }
+
+  .combat-end-turn-btn {
+    width: 100%;
+  }
+
+  .outcome-card {
+    padding: 20px;
+  }
+}

@@ -506,6 +506,224 @@ export interface DrawerActionResponse {
   state: SceneStateDTO;
 }
 
+// ── Phase 4: Combat (/combat), Death Save (D10), and 3 Defeat Outcomes (D1) ──
+
+export interface CombatConditionDTO {
+  id: string;
+  label_th: string;
+  duration: number | null;
+}
+
+export interface TurnOrderChipDTO {
+  id: string;
+  name: string;
+  side: 'player' | 'ally' | 'enemy' | string;
+  is_current: boolean;
+  is_downed: boolean;
+  initiative: number;
+}
+
+export interface CombatEnemyDTO {
+  id: string;
+  name: string;
+  hp_current: number;
+  hp_max: number;
+  ac: number;
+  downed: boolean;
+  has_high_ground: boolean;
+  conditions: CombatConditionDTO[];
+}
+
+export interface CombatAllyDTO {
+  id: string;
+  name: string;
+  hp_current: number;
+  hp_max: number;
+  ac: number;
+  downed: boolean;
+  has_high_ground: boolean;
+  conditions: CombatConditionDTO[];
+}
+
+export interface ActionEconomyDTO {
+  actions_remaining: number;
+  actions_max: number;
+  bonus_remaining: number;
+  bonus_max: number;
+  movement_ft: number;
+}
+
+export interface CombatWeaponOptionDTO {
+  index: number;
+  name: string;
+  attack_bonus: number;
+  damage: string;
+  damage_type: string;
+  ranged: boolean;
+  weapon_action_name: string;
+  weapon_action_desc: string;
+}
+
+export interface CombatAttackModifiersDTO {
+  can_divine_smite: boolean;
+  can_reckless_attack: boolean;
+  has_extra_attack: boolean;
+  superiority_dice_current: number;
+  superiority_dice_max: number;
+  maneuvers: { id: string; name: string; desc: string }[];
+  can_defensive_flourish: boolean;
+  bardic_inspiration_current: number;
+}
+
+export interface CombatClassAbilityDTO {
+  id: string;
+  name: string;
+  description_th: string;
+  action_cost: 'action' | 'bonus_action' | 'free' | string;
+  charges_current: number | null;
+  charges_max: number | null;
+  needs_enemy_target: boolean;
+  available: boolean;
+  disabled_reason: string | null;
+}
+
+export interface CombatConsumableDTO {
+  item_id: string;
+  name: string;
+  quantity: number;
+  description_th: string;
+  action_cost: string;
+  available: boolean;
+  disabled_reason: string | null;
+}
+
+export interface CombatSpellOptionDTO {
+  spell_id: string;
+  name: string;
+  level: number;
+  action_cost: 'action' | 'bonus_action' | string;
+  target_mode: 'aoe_enemies' | 'self_or_ally' | 'single_enemy' | string;
+  summary: string;
+  description_th: string;
+  concentration: boolean;
+  available_slot_levels: number[];
+  default_slot_level: number;
+  available: boolean;
+  disabled_reason: string | null;
+}
+
+export interface CombatRollDetailDTO {
+  text: string;
+  category: string;
+}
+
+export interface CombatRoundSummaryDTO {
+  round_num: number;
+  paragraph: string;
+  details: CombatRollDetailDTO[];
+}
+
+export interface DeathSaveRollDTO {
+  roll: number;
+  dc: number;
+  success: boolean;
+  critical: boolean;
+  fumble: boolean;
+  stabilized: boolean;
+  exhausted: boolean;
+  message_th: string;
+}
+
+export interface DeathSaveStateDTO {
+  active: boolean;
+  success_count: number;
+  fail_count: number;
+  stabilized: boolean;
+  last_roll: DeathSaveRollDTO | null;
+}
+
+export interface CombatVictoryDTO {
+  xp_gained: number;
+  gold_looted: number;
+  items_looted: string[];
+  leveled_up: boolean;
+  new_level: number;
+  pacifist_victory: boolean;
+  summary_th: string;
+}
+
+export interface CombatDefeatDTO {
+  outcome: 'robbed_and_left' | 'captured' | 'rescued_by_npc' | string;
+  title_th: string;
+  summary_th: string;
+  gold_lost: number;
+  items_lost: string[];
+  hp_after: number;
+  hp_max: number;
+  relocated_to_id: string | null;
+  relocated_to_name: string | null;
+  status: string;
+}
+
+export interface CombatStateDTO {
+  active: boolean;
+  round: number;
+  turn_order: TurnOrderChipDTO[];
+  player_name: string;
+  player_hp_current: number;
+  player_hp_max: number;
+  player_hp_temp: number;
+  player_ac: number;
+  player_conditions: CombatConditionDTO[];
+  player_concentration: string | null;
+  action_economy: ActionEconomyDTO;
+  enemies: CombatEnemyDTO[];
+  allies: CombatAllyDTO[];
+  weapons: CombatWeaponOptionDTO[];
+  weapon_actions_available: boolean;
+  attack_modifiers: CombatAttackModifiersDTO;
+  class_abilities: CombatClassAbilityDTO[];
+  consumables: CombatConsumableDTO[];
+  spells: CombatSpellOptionDTO[];
+  has_spells: boolean;
+  room_surface: string | null;
+  room_surface_duration: number;
+  smoke_active: boolean;
+  room_hazards: string[];
+  pending_actions_summary: string[];
+  round_summary: CombatRoundSummaryDTO | null;
+  death_save: DeathSaveStateDTO;
+  session: GameSessionDTO;
+}
+
+export interface CombatActionRequest {
+  action_type: 'attack' | 'weapon_action' | 'shove' | 'class_ability' | 'item' | 'spell';
+  target_id?: string | null;
+  adjacent_target_id?: string | null;
+  weapon_index?: number;
+  shove_type?: 'push' | 'prone';
+  class_action_id?: string | null;
+  item_id?: string | null;
+  spell_id?: string | null;
+  upcast_level?: number | null;
+  use_divine_smite?: boolean;
+  use_reckless_attack?: boolean;
+  maneuver?: string | null;
+  use_flourish?: boolean;
+}
+
+export interface CombatActionResponse {
+  ok: boolean;
+  message_th: string;
+  combat_ended: boolean;
+  outcome: 'player_victory' | 'player_defeat' | null;
+  combat: CombatStateDTO | null;
+  victory: CombatVictoryDTO | null;
+  defeat: CombatDefeatDTO | null;
+  death_save_roll: DeathSaveRollDTO | null;
+  state: SceneStateDTO;
+}
+
 export interface SseErrorInfo {
   type: string;
   message: string;
@@ -681,4 +899,14 @@ export const apiClient = {
     }),
   dropConcentration: () =>
     requestJson<DrawerActionResponse>('/api/spells/drop-concentration', { method: 'POST' }),
+  getCombatState: () => requestJson<CombatStateDTO>('/api/combat'),
+  performCombatAction: (req: CombatActionRequest) =>
+    requestJson<CombatActionResponse>('/api/combat/action', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
+  endCombatTurn: () =>
+    requestJson<CombatActionResponse>('/api/combat/end-turn', { method: 'POST' }),
+  rollDeathSave: () =>
+    requestJson<CombatActionResponse>('/api/combat/death-save', { method: 'POST' }),
 };

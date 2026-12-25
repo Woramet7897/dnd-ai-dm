@@ -543,3 +543,222 @@ class DrawerActionResponse(BaseModel):
     ok: bool = True
     message: str = ""
     state: SceneStateDTO
+
+
+# ── Phase 4: Combat (/combat), Death Save (D10), and 3 Defeat Outcomes (D1) ──
+
+
+class CombatConditionDTO(BaseModel):
+    id: str
+    label_th: str
+    duration: Optional[int] = None
+
+
+class TurnOrderChipDTO(BaseModel):
+    id: str
+    name: str
+    side: str  # "player" | "ally" | "enemy"
+    is_current: bool = False
+    is_downed: bool = False
+    initiative: int = 0
+
+
+class CombatEnemyDTO(BaseModel):
+    id: str
+    name: str
+    hp_current: int = 0
+    hp_max: int = 1
+    ac: int = 10
+    downed: bool = False
+    has_high_ground: bool = False
+    conditions: List[CombatConditionDTO] = Field(default_factory=list)
+
+
+class CombatAllyDTO(BaseModel):
+    id: str
+    name: str
+    hp_current: int = 0
+    hp_max: int = 1
+    ac: int = 10
+    downed: bool = False
+    has_high_ground: bool = False
+    conditions: List[CombatConditionDTO] = Field(default_factory=list)
+
+
+class ActionEconomyDTO(BaseModel):
+    actions_remaining: int = 1
+    actions_max: int = 1
+    bonus_remaining: int = 1
+    bonus_max: int = 1
+    movement_ft: int = 30
+
+
+class CombatWeaponOptionDTO(BaseModel):
+    index: int
+    name: str
+    attack_bonus: int = 0
+    damage: str = "1d4"
+    damage_type: str = "bludgeoning"
+    ranged: bool = False
+    weapon_action_name: str = ""
+    weapon_action_desc: str = ""
+
+
+class CombatAttackModifiersDTO(BaseModel):
+    can_divine_smite: bool = False
+    can_reckless_attack: bool = False
+    has_extra_attack: bool = False
+    superiority_dice_current: int = 0
+    superiority_dice_max: int = 0
+    maneuvers: List[Dict[str, str]] = Field(default_factory=list)
+    can_defensive_flourish: bool = False
+    bardic_inspiration_current: int = 0
+
+
+class CombatClassAbilityDTO(BaseModel):
+    id: str
+    name: str
+    description_th: str
+    action_cost: str  # "action" | "bonus_action" | "free"
+    charges_current: Optional[int] = None
+    charges_max: Optional[int] = None
+    needs_enemy_target: bool = False
+    available: bool = True
+    disabled_reason: Optional[str] = None
+
+
+class CombatConsumableDTO(BaseModel):
+    item_id: str
+    name: str
+    quantity: int = 1
+    description_th: str = ""
+    action_cost: str = "bonus_action"
+    available: bool = True
+    disabled_reason: Optional[str] = None
+
+
+class CombatSpellOptionDTO(BaseModel):
+    spell_id: str
+    name: str
+    level: int = 0
+    action_cost: str = "action"  # "action" | "bonus_action"
+    target_mode: str = "single_enemy"  # "aoe_enemies" | "self_or_ally" | "single_enemy"
+    summary: str = ""
+    description_th: str = ""
+    concentration: bool = False
+    available_slot_levels: List[int] = Field(default_factory=list)
+    default_slot_level: int = 0
+    available: bool = True
+    disabled_reason: Optional[str] = None
+
+
+class CombatRollDetailDTO(BaseModel):
+    text: str
+    category: str = "info"
+
+
+class CombatRoundSummaryDTO(BaseModel):
+    round_num: int
+    paragraph: str
+    details: List[CombatRollDetailDTO] = Field(default_factory=list)
+
+
+class DeathSaveRollDTO(BaseModel):
+    roll: int
+    dc: int = 10
+    success: bool = False
+    critical: bool = False
+    fumble: bool = False
+    stabilized: bool = False
+    exhausted: bool = False
+    message_th: str = ""
+
+
+class DeathSaveStateDTO(BaseModel):
+    active: bool = False
+    success_count: int = 0
+    fail_count: int = 0
+    stabilized: bool = False
+    last_roll: Optional[DeathSaveRollDTO] = None
+
+
+class CombatVictoryDTO(BaseModel):
+    xp_gained: int = 0
+    gold_looted: int = 0
+    items_looted: List[str] = Field(default_factory=list)
+    leveled_up: bool = False
+    new_level: int = 1
+    pacifist_victory: bool = False
+    summary_th: str = ""
+
+
+class CombatDefeatDTO(BaseModel):
+    outcome: str  # "robbed_and_left" | "captured" | "rescued_by_npc"
+    title_th: str
+    summary_th: str
+    gold_lost: int = 0
+    items_lost: List[str] = Field(default_factory=list)
+    hp_after: int = 1
+    hp_max: int = 10
+    relocated_to_id: Optional[str] = None
+    relocated_to_name: Optional[str] = None
+    status: str = "normal"
+
+
+class CombatStateDTO(BaseModel):
+    active: bool = False
+    round: int = 1
+    turn_order: List[TurnOrderChipDTO] = Field(default_factory=list)
+    player_name: str = ""
+    player_hp_current: int = 0
+    player_hp_max: int = 10
+    player_hp_temp: int = 0
+    player_ac: int = 10
+    player_conditions: List[CombatConditionDTO] = Field(default_factory=list)
+    player_concentration: Optional[str] = None
+    action_economy: ActionEconomyDTO = Field(default_factory=ActionEconomyDTO)
+    enemies: List[CombatEnemyDTO] = Field(default_factory=list)
+    allies: List[CombatAllyDTO] = Field(default_factory=list)
+    weapons: List[CombatWeaponOptionDTO] = Field(default_factory=list)
+    weapon_actions_available: bool = True
+    attack_modifiers: CombatAttackModifiersDTO = Field(default_factory=CombatAttackModifiersDTO)
+    class_abilities: List[CombatClassAbilityDTO] = Field(default_factory=list)
+    consumables: List[CombatConsumableDTO] = Field(default_factory=list)
+    spells: List[CombatSpellOptionDTO] = Field(default_factory=list)
+    has_spells: bool = False
+    room_surface: Optional[str] = None
+    room_surface_duration: int = 0
+    smoke_active: bool = False
+    room_hazards: List[str] = Field(default_factory=list)
+    pending_actions_summary: List[str] = Field(default_factory=list)
+    round_summary: Optional[CombatRoundSummaryDTO] = None
+    death_save: DeathSaveStateDTO = Field(default_factory=DeathSaveStateDTO)
+    session: GameSessionDTO
+
+
+class CombatActionRequest(BaseModel):
+    action_type: str  # "attack" | "weapon_action" | "shove" | "class_ability" | "item" | "spell"
+    target_id: Optional[str] = None
+    adjacent_target_id: Optional[str] = None
+    weapon_index: int = 0
+    shove_type: str = "push"  # "push" | "prone"
+    class_action_id: Optional[str] = None
+    item_id: Optional[str] = None
+    spell_id: Optional[str] = None
+    upcast_level: Optional[int] = None
+    use_divine_smite: bool = False
+    use_reckless_attack: bool = False
+    maneuver: Optional[str] = None
+    use_flourish: bool = False
+
+
+class CombatActionResponse(BaseModel):
+    ok: bool = True
+    message_th: str = ""
+    combat_ended: bool = False
+    outcome: Optional[str] = None  # "player_victory" | "player_defeat" | None
+    combat: Optional[CombatStateDTO] = None
+    victory: Optional[CombatVictoryDTO] = None
+    defeat: Optional[CombatDefeatDTO] = None
+    death_save_roll: Optional[DeathSaveRollDTO] = None
+    state: SceneStateDTO

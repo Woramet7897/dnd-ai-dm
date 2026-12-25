@@ -7,6 +7,7 @@ export interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   confirmVariant?: 'gold' | 'danger' | 'secondary';
+  cancelVariant?: 'gold' | 'ghost';
   safeDefault?: 'cancel' | 'confirm';
   busy?: boolean;
   onConfirm: () => void;
@@ -20,6 +21,7 @@ export function ConfirmDialog({
   confirmLabel = 'ยืนยัน',
   cancelLabel = 'ยกเลิก',
   confirmVariant = 'gold',
+  cancelVariant = 'ghost',
   safeDefault = 'cancel',
   busy = false,
   onConfirm,
@@ -53,6 +55,7 @@ export function ConfirmDialog({
       : confirmVariant === 'secondary'
         ? 'btn-ghost'
         : 'btn-gold';
+  const cancelClass = cancelVariant === 'gold' ? 'btn-gold' : 'btn-ghost';
 
   return (
     <div
@@ -81,7 +84,7 @@ export function ConfirmDialog({
           <button
             ref={cancelBtnRef}
             type="button"
-            className="btn-ghost"
+            className={cancelClass}
             disabled={busy}
             onClick={onCancel}
           >

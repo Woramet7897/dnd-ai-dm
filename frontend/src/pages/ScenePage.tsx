@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import {
   apiClient,
   PrepareCheckResponse,
@@ -14,6 +14,7 @@ import { useGame } from '../context/GameContext';
 const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
 
 export function ScenePage() {
+  const navigate = useNavigate();
   const { session, setSession, sceneState, setSceneState, refreshSceneState, initializing } = useGame();
 
   const [runStatus, setRunStatus] = useState<SceneRunStatus>('idle');
@@ -92,9 +93,12 @@ export function ScenePage() {
         setSceneState(ev.state);
         setSession(ev.state.session);
         setRunStatus('idle');
+        if (ev.state.session.context_flags.is_combat_active) {
+          navigate('/combat');
+        }
       }
     },
-    [setSceneState, setSession],
+    [setSceneState, setSession, navigate],
   );
 
   const startStream = useCallback(
@@ -286,6 +290,23 @@ export function ScenePage() {
               <span>สรุปเหตุการณ์ล่าสุด {recapOpen ? '▴' : '▾'}</span>
             </button>
             {recapOpen && <p className="recap-bar__body th-prose">{sceneState.recap_text}</p>}
+          </div>
+        )}
+
+        {/* Active combat banner when viewing /scene during an ongoing fight */}
+        {(sceneState?.session.context_flags.is_combat_active ?? session.context_flags.is_combat_active) && (
+          <div className="stream-banner stream-banner--err" role="alert">
+            <div className="stream-banner__text">
+              <strong>กำลังอยู่ในการต่อสู้</strong>
+              <div className="stream-banner__sub">เข้าสู่หน้าจอการต่อสู้เพื่อเลือกคำสั่งและจบเทิร์น</div>
+            </div>
+            <button
+              type="button"
+              className="btn-gold btn-sm"
+              onClick={() => navigate('/combat')}
+            >
+              เข้าสู่หน้าต่อสู้
+            </button>
           </div>
         )}
 

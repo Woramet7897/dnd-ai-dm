@@ -64,7 +64,7 @@ export function StartLoadPage() {
     try {
       const sessionData = await apiClient.loadSave(name);
       setSession(sessionData);
-      navigate('/scene');
+      navigate(sessionData.context_flags.is_combat_active ? '/combat' : '/scene');
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'โหลดเซฟไม่สำเร็จ');
     } finally {
