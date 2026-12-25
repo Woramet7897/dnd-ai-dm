@@ -7,6 +7,7 @@ import codecs
 import datetime
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -437,6 +438,38 @@ def get_active_engine() -> str:
     return "ollama"
 
 
+def _groq_max_tokens(model: str, is_stream: bool = False, response_json: bool = False) -> int:
+    """Keep Groq qwen3 requests strictly under the 1,000 OTPM free-tier output ceiling."""
+    if "qwen3" in (model or "").lower():
+        return 600 if response_json else 850
+    return 2048 if is_stream else 4096
+
+
+def _parse_groq_short_wait_seconds(body_text: str, headers: Any = None) -> Optional[float]:
+    """Return short per-minute wait seconds (<= 12s) from Groq 429 responses, or None for daily/long limits."""
+    low = (body_text or "").lower()
+    if "per day" in low or "tpd" in low or "rpd" in low:
+        return None
+    m = re.search(r"try again in\s+(\d+(?:\.\d+)?)s", body_text or "", flags=re.IGNORECASE)
+    if m:
+        try:
+            val = float(m.group(1))
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    if headers is not None:
+        raw_ra = headers.get("retry-after") or headers.get("Retry-After")
+        if raw_ra is not None:
+            try:
+                val = float(raw_ra)
+                if 0 < val <= 12.0:
+                    return val
+            except (ValueError, TypeError):
+                pass
+    return None
+
+
 def call_groq_api(
     messages: List[Dict[str, str]],
     model: Optional[str] = None,
@@ -480,7 +513,7 @@ def call_groq_api(
         "model": chosen_model,
         "messages": messages,
         "temperature": temperature,
-        "max_tokens": 4096,
+        "max_tokens": _groq_max_tokens(chosen_model, is_stream=False, response_json=response_json),
     }
     if response_json:
         payload["response_format"] = {"type": "json_object"}
@@ -488,6 +521,19 @@ def call_groq_api(
     start_t = time.time()
     try:
         resp = requests.post(url, json=payload, headers=headers, timeout=25)
+        if resp.status_code == 429:
+            first_text = _redact(resp.text or "", key)
+            short_wait = _parse_groq_short_wait_seconds(first_text, resp.headers)
+            if short_wait is not None and 0 < short_wait <= 12.0:
+                sleep_s = min(short_wait + 0.35, 12.5)
+                logger.info(
+                    f"Groq short OTPM/TPM burst limit (retry in {short_wait:.2f}s). "
+                    f"Waiting {sleep_s:.2f}s and retrying once with reduced max_tokens."
+                )
+                time.sleep(sleep_s)
+                payload["max_tokens"] = min(int(payload["max_tokens"]), 650)
+                resp = requests.post(url, json=payload, headers=headers, timeout=25)
+
         elapsed = time.time() - start_t
         if resp.status_code != 200:
             resp_text = resp.text or ""
@@ -510,11 +556,15 @@ def call_groq_api(
                 logger.warning(_redact(f"Groq connection test failed ({error_type}, HTTP {resp.status_code}): {truncated_body}", key))
             else:
                 if error_type == "quota":
-                    retry_header = resp.headers.get("retry-after") or resp.headers.get("Retry-After")
-                    try:
-                        cooldown_secs = int(retry_header) if retry_header else 60
-                    except (ValueError, TypeError):
-                        cooldown_secs = 60
+                    parsed_wait = _parse_groq_short_wait_seconds(resp_text, resp.headers)
+                    if parsed_wait is not None and parsed_wait > 0:
+                        cooldown_secs = int(math.ceil(parsed_wait)) + 1
+                    else:
+                        retry_header = resp.headers.get("retry-after") or resp.headers.get("Retry-After")
+                        try:
+                            cooldown_secs = int(retry_header) if retry_header else 60
+                        except (ValueError, TypeError):
+                            cooldown_secs = 60
                     llm_handler._groq_cooldown_until = time.time() + cooldown_secs
                     llm_handler._groq_last_error_type = "quota"
                     logger.warning(_redact(f"Groq rate limit exceeded (HTTP 429). Cooldown activated for {cooldown_secs}s. Falling back to Ollama.", key))
@@ -977,48 +1027,69 @@ def stream_groq_api(
         "model": chosen_model,
         "messages": messages,
         "temperature": temperature,
-        "max_tokens": 2048,
+        "max_tokens": _groq_max_tokens(chosen_model, is_stream=True),
         "stream": True,
     }
 
     try:
-        with requests.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            json=payload,
-            headers=headers,
-            stream=True,
-            timeout=(10, 30),
-        ) as resp:
-            if resp.status_code != 200:
-                body = _redact(resp.text or "", key)[:300]
-                if resp.status_code == 429:
-                    err_t = "quota"
-                    llm_handler._groq_cooldown_until = time.time() + 60
-                elif resp.status_code in (401, 403):
-                    err_t = "auth"
-                    llm_handler._groq_session_disabled = True
-                    llm_handler._groq_disabled_reason = "Authentication failed (Invalid Groq API key)"
-                elif resp.status_code == 404:
-                    err_t = "not_found"
-                else:
-                    err_t = "other"
-                llm_handler._groq_last_error_type = err_t
-                raise LLMProviderError(f"HTTP {resp.status_code}: {body}", error_type=err_t, engine="groq")
+        for attempt in range(2):
+            with requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                json=payload,
+                headers=headers,
+                stream=True,
+                timeout=(10, 30),
+            ) as resp:
+                if resp.status_code == 429 and attempt == 0:
+                    body_first = _redact(resp.text or "", key)
+                    short_wait = _parse_groq_short_wait_seconds(body_first, resp.headers)
+                    if short_wait is not None and 0 < short_wait <= 12.0:
+                        sleep_s = min(short_wait + 0.35, 12.5)
+                        logger.info(
+                            f"Groq stream short OTPM/TPM burst limit (retry in {short_wait:.2f}s). "
+                            f"Waiting {sleep_s:.2f}s and retrying once."
+                        )
+                        if stop_event is not None:
+                            if stop_event.wait(sleep_s):
+                                return
+                        else:
+                            time.sleep(sleep_s)
+                        payload["max_tokens"] = min(int(payload["max_tokens"]), 650)
+                        continue
 
-            raw_iter = resp.raw.stream(256, decode_content=True)
-            for data_str in iter_sse_data_lines(raw_iter):
-                if stop_event is not None and stop_event.is_set():
-                    resp.close()
-                    return
-                try:
-                    obj = json.loads(data_str)
-                    choices = obj.get("choices") or []
-                    if choices:
-                        delta = choices[0].get("delta", {}).get("content")
-                        if delta:
-                            yield str(delta)
-                except Exception:
-                    continue
+                if resp.status_code != 200:
+                    body = _redact(resp.text or "", key)[:300]
+                    if resp.status_code == 429:
+                        err_t = "quota"
+                        parsed_wait = _parse_groq_short_wait_seconds(body, resp.headers)
+                        cooldown_secs = int(math.ceil(parsed_wait)) + 1 if parsed_wait else 60
+                        llm_handler._groq_cooldown_until = time.time() + cooldown_secs
+                    elif resp.status_code in (401, 403):
+                        err_t = "auth"
+                        llm_handler._groq_session_disabled = True
+                        llm_handler._groq_disabled_reason = "Authentication failed (Invalid Groq API key)"
+                    elif resp.status_code == 404:
+                        err_t = "not_found"
+                    else:
+                        err_t = "other"
+                    llm_handler._groq_last_error_type = err_t
+                    raise LLMProviderError(f"HTTP {resp.status_code}: {body}", error_type=err_t, engine="groq")
+
+                raw_iter = resp.raw.stream(256, decode_content=True)
+                for data_str in iter_sse_data_lines(raw_iter):
+                    if stop_event is not None and stop_event.is_set():
+                        resp.close()
+                        return
+                    try:
+                        obj = json.loads(data_str)
+                        choices = obj.get("choices") or []
+                        if choices:
+                            delta = choices[0].get("delta", {}).get("content")
+                            if delta:
+                                yield str(delta)
+                    except Exception:
+                        continue
+                return
     except LLMProviderError:
         raise
     except Exception as ex:

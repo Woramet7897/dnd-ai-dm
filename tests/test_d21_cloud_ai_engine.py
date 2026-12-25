@@ -366,6 +366,63 @@ class TestD21CloudAIEngine(unittest.TestCase):
         self.assertTrue(r.json()["ok"])
         self.assertEqual(captured["messages"][0]["content"], "คุณเป็นอัศวินพูดจาโบราณ")
 
+    def test_groq_qwen3_caps_max_tokens_under_otpm_1000(self):
+        mock_ok = MagicMock()
+        mock_ok.status_code = 200
+        mock_ok.json.return_value = {
+            "choices": [{"message": {"content": "OK"}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 2},
+        }
+        with patch("requests.post", return_value=mock_ok) as m_post:
+            llm_handler.call_groq_api(
+                messages=[{"role": "user", "content": "hi"}],
+                model="qwen/qwen3.8-27b",
+                api_key="gsk-cap-test",
+            )
+            self.assertLessEqual(m_post.call_args.kwargs["json"]["max_tokens"], 850)
+
+            llm_handler.call_groq_api(
+                messages=[{"role": "user", "content": "hi"}],
+                model="openai/gpt-oss-120b",
+                api_key="gsk-cap-test",
+            )
+            self.assertEqual(m_post.call_args.kwargs["json"]["max_tokens"], 4096)
+
+    def test_groq_short_otpm_wait_retries_automatically_once(self):
+        sent_max_tokens = []
+
+        def fake_post(url, json=None, headers=None, timeout=None):
+            sent_max_tokens.append(json["max_tokens"])
+            resp = MagicMock()
+            if len(sent_max_tokens) == 1:
+                resp.status_code = 429
+                resp.headers = {}
+                resp.text = (
+                    '{"error":{"message":"Rate limit reached for model `qwen/qwen3.8-27b` '
+                    'on output tokens per minute (OTPM): Limit 1000, Used 646, Requested 481. '
+                    'Please try again in 7.62s."}}'
+                )
+            else:
+                resp.status_code = 200
+                resp.json.return_value = {
+                    "choices": [{"message": {"content": "สำเร็จหลังรอสั้นๆ"}}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+                }
+            return resp
+
+        with patch("requests.post", side_effect=fake_post), \
+             patch("time.sleep") as m_sleep:
+            out, metrics = llm_handler.call_groq_api(
+                messages=[{"role": "user", "content": "test"}],
+                model="qwen/qwen3.8-27b",
+                api_key="gsk-retry-test",
+            )
+        self.assertEqual(out, "สำเร็จหลังรอสั้นๆ")
+        self.assertEqual(len(sent_max_tokens), 2)
+        self.assertLessEqual(sent_max_tokens[1], 650)
+        m_sleep.assert_called_once()
+        self.assertEqual(llm_handler.get_groq_status()["cooldown_seconds_remaining"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
