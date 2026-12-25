@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 import paths
-from api.routers import characters, combat, drawer, engine, npcs, rest, saves, scene, settings, town, travel
+from api.routers import characters, combat, drawer, engine, levelup, npcs, prison, rest, saves, scene, settings, town, travel
 from api.schemas import GameSessionDTO
 from api.serializers import serialize_game_session
 from api.session_store import session_store
@@ -45,6 +45,8 @@ app.include_router(town.router)
 app.include_router(travel.router)
 app.include_router(rest.router)
 app.include_router(settings.router)
+app.include_router(prison.router)
+app.include_router(levelup.router)
 
 
 @app.get("/api/session", response_model=GameSessionDTO)

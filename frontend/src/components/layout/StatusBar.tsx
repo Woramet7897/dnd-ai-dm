@@ -5,9 +5,11 @@ const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
 
 interface StatusBarProps {
   player: ShellPlayerDTO;
+  pendingLevelUpChoices?: number;
+  onOpenLevelUp?: () => void;
 }
 
-export function StatusBar({ player }: StatusBarProps) {
+export function StatusBar({ player, pendingLevelUpChoices = 0, onOpenLevelUp }: StatusBarProps) {
   const hpPct =
     player.hp_max > 0 ? Math.max(0, Math.min(100, Math.round((player.hp_current / player.hp_max) * 100))) : 0;
 
@@ -70,7 +72,7 @@ export function StatusBar({ player }: StatusBarProps) {
         <span className="tabular-nums">AC {player.ac}</span>
       </div>
 
-      <div className="status-bar__meter" title="ค่าประสบการณ์ (XP)">
+      <div className="status-bar__meter status-bar__meter--xp" title="ค่าประสบการณ์ (XP)">
         <span style={{ color: 'var(--text-muted)' }}>XP</span>
         <div className="status-bar__track">
           <div className="status-bar__fill-xp" style={{ width: `${xpPct}%` }} />
@@ -83,6 +85,16 @@ export function StatusBar({ player }: StatusBarProps) {
       <div className="status-bar__gold" title="เงินตรา (Gold / Silver / Copper)">
         <CurrencyBadge currency={player.currency} showAll />
       </div>
+
+      {pendingLevelUpChoices > 0 && onOpenLevelUp && (
+        <button
+          type="button"
+          className="status-bar__levelup-btn"
+          onClick={onOpenLevelUp}
+        >
+          เลเวลอัป!
+        </button>
+      )}
     </header>
   );
 }

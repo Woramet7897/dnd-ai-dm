@@ -95,6 +95,8 @@ export function ScenePage() {
         setRunStatus('idle');
         if (ev.state.session.context_flags.is_combat_active) {
           navigate('/combat');
+        } else if (ev.state.session.context_flags.is_captive) {
+          navigate('/prison');
         }
       }
     },
@@ -309,6 +311,41 @@ export function ScenePage() {
             </button>
           </div>
         )}
+
+        {/* Captive banner when viewing /scene while imprisoned/captured */}
+        {(sceneState?.session.context_flags.is_captive ?? session.context_flags.is_captive) && (
+          <div className="stream-banner stream-banner--err" role="alert">
+            <div className="stream-banner__text">
+              <strong>กำลังถูกคุมขัง</strong>
+              <div className="stream-banner__sub">เข้าสู่หน้าห้องขังเพื่อชดใช้โทษหรือหาทางหลบหนี</div>
+            </div>
+            <button
+              type="button"
+              className="btn-gold btn-sm"
+              onClick={() => navigate('/prison')}
+            >
+              ไปที่ห้องขัง
+            </button>
+          </div>
+        )}
+
+        {/* Wanted banner when player has an active bounty */}
+        {!(sceneState?.session.context_flags.is_captive ?? session.context_flags.is_captive) &&
+          (sceneState?.session.context_flags.is_wanted ?? session.context_flags.is_wanted) && (
+            <div className="stream-banner stream-banner--warn" role="alert">
+              <div className="stream-banner__text">
+                <strong>ถูกหมายหัว · ค่าหัว {(sceneState?.session.context_flags.bounty ?? session.context_flags.bounty)} G</strong>
+                <div className="stream-banner__sub">คุณสามารถไปเผชิญหน้าทหารยามเพื่อเจรจาหรือจ่ายค่าหัว</div>
+              </div>
+              <button
+                type="button"
+                className="btn-gold btn-sm"
+                onClick={() => navigate('/prison')}
+              >
+                จัดการค่าหัว
+              </button>
+            </div>
+          )}
 
         {/* Pending narration resume bar */}
         {sceneState?.pending_narration && runStatus === 'idle' && (

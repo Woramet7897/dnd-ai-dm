@@ -8,7 +8,7 @@ const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
 
 export function StartLoadPage() {
   const navigate = useNavigate();
-  const { setSession, setDevShellPreviewEnabled } = useGame();
+  const { setSession } = useGame();
 
   const [saves, setSaves] = useState<SaveSummaryDTO[]>([]);
   const [loadingSaves, setLoadingSaves] = useState(true);
@@ -26,9 +26,6 @@ export function StartLoadPage() {
       .getEngineStatus()
       .then((engRes) => {
         setEngineStatus(engRes);
-        if (engRes.dev_shell_preview_enabled) {
-          setDevShellPreviewEnabled(true);
-        }
       })
       .catch(() => {
         setEngineStatus({
@@ -52,7 +49,7 @@ export function StartLoadPage() {
     } finally {
       setLoadingSaves(false);
     }
-  }, [setDevShellPreviewEnabled]);
+  }, []);
 
   useEffect(() => {
     void fetchInitialData();
@@ -64,7 +61,13 @@ export function StartLoadPage() {
     try {
       const sessionData = await apiClient.loadSave(name);
       setSession(sessionData);
-      navigate(sessionData.context_flags.is_combat_active ? '/combat' : '/scene');
+      navigate(
+        sessionData.context_flags.is_combat_active
+          ? '/combat'
+          : sessionData.context_flags.is_captive
+            ? '/prison'
+            : '/scene',
+      );
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'โหลดเซฟไม่สำเร็จ');
     } finally {

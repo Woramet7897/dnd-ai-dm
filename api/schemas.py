@@ -66,6 +66,12 @@ class ShellContextFlagsDTO(BaseModel):
     has_notice_board: bool = False
     is_combat_active: bool = False
     combat_lock_reason: Optional[str] = None
+    is_captive: bool = False
+    captive_reason: Optional[str] = None
+    captive_lock_reason: Optional[str] = None
+    is_wanted: bool = False
+    bounty: int = 0
+    pending_level_up_choices: int = 0
     has_pending_narration: bool = False
     pending_narration_status: Optional[str] = None
 
@@ -1063,3 +1069,111 @@ class DebugCheckResponse(BaseModel):
     critical: bool = False
     fumble: bool = False
     nat_badge: Optional[str] = None
+
+
+# ── Phase 6: Prison / Captivity (D9) & Level Up (D4) DTOs ───────────────────
+
+
+class PrisonConfiscatedItemDTO(BaseModel):
+    id: str
+    name: str
+    stolen: bool = False
+
+
+class PrisonPendingRerollDTO(BaseModel):
+    stat: str = "DEX"
+    dc: int = 15
+    modifier: int = 0
+    original_roll: int = 1
+    original_total: int = 1
+    inspiration_available: int = 0
+
+
+class PrisonRollResultDTO(BaseModel):
+    label_th: str
+    step: Optional[str] = None
+    raw_roll: int
+    modifier: int
+    total: int
+    dc: int
+    success: bool
+    critical: bool = False
+    fumble: bool = False
+    reroll_die: Optional[int] = None
+    final_die: Optional[int] = None
+
+
+class PrisonStateDTO(BaseModel):
+    mode: str = "none"  # "crime_cell" | "combat_captive" | "wanted_guards" | "none"
+    location_name: str = ""
+    prison_days_left: int = 0
+    bounty: int = 0
+    bounty_text: str = "0 G"
+    can_afford_bounty: bool = False
+    player_currency: CurrencyDTO = Field(default_factory=CurrencyDTO)
+    confiscated_items: List[PrisonConfiscatedItemDTO] = Field(default_factory=list)
+    has_stolen_items: bool = False
+    can_pay_bounty: bool = False
+    lockpick_soh_chance: int = 0
+    lockpick_stealth_chance: int = 0
+    escape_dex_chance: int = 0
+    persuade_cha_chance: int = 0
+    inspiration_current: int = 0
+    pending_escape_reroll: Optional[PrisonPendingRerollDTO] = None
+    session: GameSessionDTO
+
+
+class PrisonActionResponse(BaseModel):
+    ok: bool = True
+    action: str
+    freed: bool = False
+    imprisoned: bool = False
+    message_th: str
+    roll: Optional[PrisonRollResultDTO] = None
+    prison: PrisonStateDTO
+    state: SceneStateDTO
+
+
+class LevelUpStatOptionDTO(BaseModel):
+    stat: str
+    label_th: str
+    current: int
+    modifier: int
+    can_add_1: bool
+    can_add_2: bool
+
+
+class FeatOptionDTO(BaseModel):
+    id: str
+    name: str
+    description_th: str
+    already_owned: bool = False
+
+
+class LevelUpStatusDTO(BaseModel):
+    level: int
+    hp_current: int
+    hp_max: int
+    proficiency_bonus: int
+    subclass_name: str = ""
+    class_features: List[str] = Field(default_factory=list)
+    known_spells: List[str] = Field(default_factory=list)
+    pending_choices: int = 0
+    stats: List[LevelUpStatOptionDTO] = Field(default_factory=list)
+    feats: List[FeatOptionDTO] = Field(default_factory=list)
+    owned_feats: List[str] = Field(default_factory=list)
+    session: GameSessionDTO
+
+
+class LevelUpChoiceRequest(BaseModel):
+    choice_type: str  # "asi" | "feat"
+    feat_id: Optional[str] = None
+    stat_1: Optional[str] = None
+    stat_2: Optional[str] = None
+
+
+class LevelUpChoiceResponse(BaseModel):
+    ok: bool = True
+    message_th: str
+    levelup: LevelUpStatusDTO
+    state: SceneStateDTO

@@ -31,13 +31,18 @@ export function Drawer() {
     if (!sceneState && session?.active) {
       void refreshSceneState();
     }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         closeDrawer();
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [drawerOpen, sceneState, session?.active, refreshSceneState, closeDrawer]);
 
   if (!drawerOpen) {

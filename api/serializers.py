@@ -52,8 +52,11 @@ from api.schemas import (
     DrawerQuestsDTO,
     DrawerSpellDTO,
     DrawerSpellsDTO,
+    FeatOptionDTO,
     FightingStyleOptionDTO,
     GameSessionDTO,
+    LevelUpStatOptionDTO,
+    LevelUpStatusDTO,
     NarrativeEntryDTO,
     NoticeBoardCardDTO,
     NpcDetailDTO,
@@ -63,6 +66,9 @@ from api.schemas import (
     PendingStateExtractionDTO,
     PickpocketTargetItemDTO,
     PointBuyMetaDTO,
+    PrisonConfiscatedItemDTO,
+    PrisonPendingRerollDTO,
+    PrisonStateDTO,
     QuestObjectiveDTO,
     RaceOptionDTO,
     RestOptionDTO,
@@ -116,6 +122,7 @@ CLASS_LABELS_TH: Dict[str, str] = {
 }
 
 COMBAT_LOCK_REASON_TH = "ใช้งานไม่ได้ขณะต่อสู้"
+CAPTIVE_LOCK_REASON_TH = "ใช้งานไม่ได้ขณะถูกขัง"
 
 
 def _norm_key(val: Any) -> str:
@@ -294,6 +301,25 @@ def serialize_game_session(
     cs = world.get("combat_state")
     combat_active = isinstance(cs, dict) and cs.get("status") == "active"
 
+    crime_st = player.get("crime_state") if isinstance(player.get("crime_state"), dict) else {}
+    is_captive = (
+        player.get("status") == "captive"
+        or bool(crime_st.get("imprisoned"))
+        or bool(world.get("is_imprisoned"))
+    )
+    if is_captive:
+        raw_reason = str(player.get("captivity_reason") or "").strip().lower()
+        if raw_reason == "crime" or bool(crime_st.get("imprisoned")) or bool(world.get("is_imprisoned")):
+            captive_reason: Optional[str] = "crime"
+        else:
+            captive_reason = "combat"
+    else:
+        captive_reason = None
+
+    bounty = max(0, int(player.get("bounty", 0) or 0))
+    is_wanted = bool(player.get("is_wanted", False)) and not is_captive
+    pending_lvl = max(0, int(player.get("pending_level_up_choices", 0) or 0))
+
     pending = world.get("pending_narration")
     has_pending = isinstance(pending, dict) and bool(
         pending.get("user_input") or pending.get("roll_result") or pending.get("round_result")
@@ -325,6 +351,12 @@ def serialize_game_session(
         has_notice_board=svc["has_notice_board"],
         is_combat_active=combat_active,
         combat_lock_reason=COMBAT_LOCK_REASON_TH if combat_active else None,
+        is_captive=is_captive,
+        captive_reason=captive_reason,
+        captive_lock_reason=CAPTIVE_LOCK_REASON_TH if is_captive else None,
+        is_wanted=is_wanted,
+        bounty=bounty,
+        pending_level_up_choices=pending_lvl,
         has_pending_narration=has_pending,
         pending_narration_status=state_manager.PENDING_NARRATION_STATUS_TEXT if has_pending else None,
     )
@@ -3226,5 +3258,186 @@ def serialize_rest_preview(
         hp_max=hp_max,
         short_rest=short_dto,
         long_rest=long_dto,
+        session=session_dto,
+    )
+
+
+# ── Phase 6: Prison / Captivity (D9) & Level Up (D4) Serializers ────────────
+
+STAT_LABELS_TH_MAP: Dict[str, str] = {
+    "STR": "พละกำลัง (Strength)",
+    "DEX": "ความคล่องแคล่ว (Dexterity)",
+    "CON": "ความทรหด (Constitution)",
+    "INT": "สติปัญญา (Intelligence)",
+    "WIS": "ปัญญาญาณ (Wisdom)",
+    "CHA": "เสน่ห์ (Charisma)",
+}
+
+
+def _calc_d20_chance(total_mod: int, dc: int) -> int:
+    """Exact D&D 5e d20 success chance (Nat 20 always passes, Nat 1 always fails)."""
+    wins = 0
+    for die in range(1, 21):
+        if die == 20:
+            wins += 1
+        elif die == 1:
+            continue
+        elif (die + total_mod) >= dc:
+            wins += 1
+    return int(round((wins / 20.0) * 100))
+
+
+def serialize_prison_state(
+    char_name: str,
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+) -> PrisonStateDTO:
+    session_dto = serialize_game_session(char_name, player, world)
+    flags = session_dto.context_flags
+
+    if flags.is_captive and flags.captive_reason == "crime":
+        mode = "crime_cell"
+    elif flags.is_captive:
+        mode = "combat_captive"
+    elif flags.is_wanted:
+        mode = "wanted_guards"
+    else:
+        mode = "none"
+
+    bounty = max(0, int(player.get("bounty", 0) or 0))
+    prison_days_left = max(0, int(player.get("prison_days_left", 0) or 0))
+    cur_dto = serialize_currency(player)
+    total_cp = cur_dto.gp * 100 + cur_dto.sp * 10 + cur_dto.cp
+    can_afford_bounty = (bounty > 0) and (total_cp >= bounty * 100)
+
+    # D9: strictly forbid paying bounty while inside the jail cell
+    can_pay_bounty = (mode == "wanted_guards") and (bounty > 0)
+
+    item_cat = character_creator._load_catalog("item_catalog.json")
+    stolen_ids = {str(x) for x in (player.get("stolen_items") or [])}
+    conf_items: List[PrisonConfiscatedItemDTO] = []
+    for raw_item in (player.get("confiscated_items") or []):
+        if isinstance(raw_item, dict):
+            iid = str(raw_item.get("item_id") or raw_item.get("id") or "")
+            cat_entry = item_cat.get(iid, {}) if isinstance(item_cat, dict) else {}
+            display_name = str(
+                raw_item.get("name")
+                or cat_entry.get("name")
+                or iid.replace("_", " ").title()
+                or "สิ่งของ"
+            )
+            qty = int(raw_item.get("quantity", 1) or 1)
+            if qty > 1:
+                display_name = f"{display_name} ×{qty}"
+            is_stolen = bool(raw_item.get("stolen")) or (iid in stolen_ids)
+        else:
+            iid = str(raw_item)
+            cat_entry = item_cat.get(iid, {}) if isinstance(item_cat, dict) else {}
+            display_name = str(cat_entry.get("name") or iid.replace("_", " ").title() or "สิ่งของ")
+            is_stolen = iid in stolen_ids
+        conf_items.append(PrisonConfiscatedItemDTO(id=iid, name=display_name, stolen=is_stolen))
+
+    stats = player.get("stats") if isinstance(player.get("stats"), dict) else {}
+    dex_mod = state_manager.get_modifier(int(stats.get("DEX", 10) or 10))
+    cha_mod = state_manager.get_modifier(int(stats.get("CHA", 10) or 10))
+    prof = int(player.get("proficiency_bonus", 2) or 2)
+    eff = state_manager.get_active_effects(player)
+    skill_bonuses = eff.get("skill_bonus", {}) if isinstance(eff, dict) else {}
+
+    soh_mod = dex_mod + (prof if state_manager.is_proficient("Sleight of Hand", player) else 0)
+    stealth_mod = dex_mod + (prof if state_manager.is_proficient("Stealth", player) else 0)
+    persuade_mod = (
+        cha_mod
+        + (prof if state_manager.is_proficient("Persuasion", player) else 0)
+        + int(skill_bonuses.get("Persuasion", 0) or 0)
+    )
+
+    insp_cur = int(state_manager.get_inspiration(player) or 0)
+    pending_raw = world.get("pending_escape_reroll")
+    pending_dto: Optional[PrisonPendingRerollDTO] = None
+    if mode == "combat_captive" and isinstance(pending_raw, dict) and insp_cur > 0:
+        pending_dto = PrisonPendingRerollDTO(
+            stat=str(pending_raw.get("stat") or "DEX"),
+            dc=int(pending_raw.get("dc", 15) or 15),
+            modifier=int(pending_raw.get("modifier", dex_mod) or 0),
+            original_roll=int(pending_raw.get("original_roll", 1) or 1),
+            original_total=int(pending_raw.get("original_total", 1) or 1),
+            inspiration_available=insp_cur,
+        )
+
+    return PrisonStateDTO(
+        mode=mode,
+        location_name=session_dto.location_name,
+        prison_days_left=prison_days_left,
+        bounty=bounty,
+        bounty_text=format_gsc(bounty, 0, 0),
+        can_afford_bounty=can_afford_bounty,
+        player_currency=cur_dto,
+        confiscated_items=conf_items,
+        has_stolen_items=any(it.stolen for it in conf_items),
+        can_pay_bounty=can_pay_bounty,
+        lockpick_soh_chance=_calc_d20_chance(soh_mod, 14),
+        lockpick_stealth_chance=_calc_d20_chance(stealth_mod, 13),
+        escape_dex_chance=_calc_d20_chance(dex_mod, 15),
+        persuade_cha_chance=_calc_d20_chance(persuade_mod, 15),
+        inspiration_current=insp_cur,
+        pending_escape_reroll=pending_dto,
+        session=session_dto,
+    )
+
+
+def serialize_levelup_status(
+    char_name: str,
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+) -> LevelUpStatusDTO:
+    session_dto = serialize_game_session(char_name, player, world)
+    stats_dict = player.get("stats") if isinstance(player.get("stats"), dict) else {}
+    owned_feats = [str(f) for f in (player.get("feats") or [])]
+
+    stat_options: List[LevelUpStatOptionDTO] = []
+    for key in ("STR", "DEX", "CON", "INT", "WIS", "CHA"):
+        cur = int(stats_dict.get(key, 10) or 10)
+        stat_options.append(
+            LevelUpStatOptionDTO(
+                stat=key,
+                label_th=STAT_LABELS_TH_MAP.get(key, key),
+                current=cur,
+                modifier=state_manager.get_modifier(cur),
+                can_add_1=(cur < 20),
+                can_add_2=(cur <= 18),
+            )
+        )
+
+    feat_options: List[FeatOptionDTO] = []
+    for fid, info in state_manager.BG3_FEATS.items():
+        feat_options.append(
+            FeatOptionDTO(
+                id=fid,
+                name=str(info.get("name") or fid),
+                description_th=str(info.get("description") or ""),
+                already_owned=(fid in owned_feats),
+            )
+        )
+
+    hp_dict = player.get("hp") if isinstance(player.get("hp"), dict) else {}
+    spell_cat = character_creator._load_catalog("spell_catalog.json")
+    known_spells: List[str] = []
+    for sp_id in (player.get("known_spells") or []):
+        entry = spell_cat.get(str(sp_id), {}) if isinstance(spell_cat, dict) else {}
+        known_spells.append(str(entry.get("name") or str(sp_id).replace("_", " ").title()))
+
+    return LevelUpStatusDTO(
+        level=int(player.get("level", 1) or 1),
+        hp_current=int(hp_dict.get("current", 10) or 0),
+        hp_max=int(hp_dict.get("max", 10) or 10),
+        proficiency_bonus=int(player.get("proficiency_bonus", 2) or 2),
+        subclass_name=str(player.get("subclass_name") or ""),
+        class_features=[str(f) for f in (player.get("class_features") or [])],
+        known_spells=known_spells,
+        pending_choices=max(0, int(player.get("pending_level_up_choices", 0) or 0)),
+        stats=stat_options,
+        feats=feat_options,
+        owned_feats=owned_feats,
         session=session_dto,
     )

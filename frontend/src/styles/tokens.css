@@ -268,6 +268,10 @@ a:focus-visible {
   gap: 4px;
 }
 
+.side-rail__btn:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .side-rail__btn--active {
   background-color: var(--bg-elevated);
   border-color: var(--accent-gold);
@@ -4501,5 +4505,384 @@ button.tag-pill:hover:not(:disabled),
 
   .rest-timeline {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .btn-sm,
+  .collapsible-card__toggle {
+    min-height: 44px;
+  }
+}
+
+/* ── Phase 6: Prison (/prison), Level Up Modal, StatusBar Pill & 390px Mobile Polish ── */
+.status-bar__levelup-btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--accent-gold);
+  background-color: rgba(201, 169, 106, 0.18);
+  color: var(--accent-gold);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.prison-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.prison-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.prison-stat-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-base);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.prison-stat-box__label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.prison-stat-box__val {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.prison-items-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prison-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-base);
+  font-size: 14px;
+}
+
+.prison-action-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.prison-action-card__foot {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.prison-roll-banner {
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-panel);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.prison-reroll-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-gold-muted);
+  background-color: rgba(201, 169, 106, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.levelup-modal {
+  width: 100%;
+  max-width: 720px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-gold-muted);
+  border-radius: var(--radius-xl);
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+}
+
+.levelup-modal__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.levelup-modal__title {
+  margin: 2px 0 0;
+  font-size: 20px;
+  color: var(--text-heading);
+}
+
+.levelup-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.levelup-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.levelup-tab {
+  min-height: 44px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-base);
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.levelup-tab--active {
+  border-color: var(--accent-gold);
+  background-color: rgba(201, 169, 106, 0.14);
+  color: var(--accent-gold);
+}
+
+.levelup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.levelup-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.levelup-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.levelup-stat-card {
+  min-height: 76px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.levelup-stat-card--selected {
+  border-color: var(--accent-gold);
+  background-color: rgba(201, 169, 106, 0.12);
+}
+
+.levelup-stat-card:disabled {
+  opacity: 0.45;
+}
+
+.levelup-stat-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.levelup-stat-card__code {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.levelup-stat-card__label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.levelup-stat-card__vals {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.levelup-stat-card__after {
+  color: var(--color-safe);
+}
+
+.levelup-feats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.levelup-feat-card {
+  min-height: 82px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.levelup-feat-card--selected {
+  border-color: var(--accent-gold);
+  background-color: rgba(201, 169, 106, 0.12);
+}
+
+.levelup-feat-card:disabled {
+  opacity: 0.5;
+}
+
+.levelup-feat-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-heading);
+}
+
+.levelup-feat-card__desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.levelup-modal__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 767px) {
+  .prison-grid,
+  .levelup-summary,
+  .levelup-feats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .levelup-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .levelup-modal {
+    padding: 16px;
+    max-height: 92vh;
+  }
+}
+
+@media (max-width: 600px) {
+  .status-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'identity gold'
+      'hp ac';
+    align-items: center;
+    padding: 10px 14px;
+    gap: 6px 12px;
+  }
+
+  .status-bar__identity {
+    grid-area: identity;
+    min-width: 0;
+    margin-right: 0;
+    gap: 6px;
+  }
+
+  .status-bar__name {
+    font-size: 14px;
+    max-width: none;
+  }
+
+  .status-bar__meta,
+  .status-bar__meter--xp {
+    display: none;
+  }
+
+  .status-bar__gold {
+    grid-area: gold;
+    justify-self: end;
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+
+  .status-bar__meter {
+    grid-area: hp;
+    min-width: 0;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .status-bar__track {
+    min-width: 48px;
+  }
+
+  .status-bar__stat {
+    grid-area: ac;
+    justify-self: end;
+    font-size: 12px;
+    gap: 4px;
+  }
+
+  .status-bar__levelup-btn {
+    grid-column: 1 / -1;
+    justify-self: start;
+    min-height: 36px;
+    padding: 5px 14px;
+    font-size: 12px;
+  }
+
+  .mobile-nav__btn {
+    font-size: 11px;
+    min-height: 48px;
+  }
+
+  .combat-page {
+    padding: 14px 12px 96px;
+  }
+
+  .combat-enemy-grid,
+  .combat-actions-grid {
+    grid-template-columns: 1fr;
   }
 }

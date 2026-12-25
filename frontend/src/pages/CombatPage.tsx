@@ -85,8 +85,10 @@ export function CombatPage() {
       if (res.last_roll) {
         setLastCombatRoll(res.last_roll);
         setCombatRollKey((k) => k + 1);
-      }
-      if (res.message_th) {
+        // Avoid duplicating the same roll message above CombatRollBanner
+        setToast(null);
+      } else if (res.message_th) {
+        setLastCombatRoll(null);
         setToast(res.message_th);
       }
       if (res.combat_ended) {
@@ -185,7 +187,16 @@ export function CombatPage() {
     return (
       <div className="combat-page">
         <div className="combat-container">
-          <DefeatOutcomeView defeat={defeat} onContinue={() => navigate('/scene')} />
+          <DefeatOutcomeView
+            defeat={defeat}
+            onContinue={() =>
+              navigate(
+                defeat.outcome === 'captured' || session.context_flags.is_captive
+                  ? '/prison'
+                  : '/scene',
+              )
+            }
+          />
         </div>
       </div>
     );

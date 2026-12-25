@@ -11,8 +11,6 @@ interface GameContextValue {
   refreshSession: () => Promise<void>;
   refreshSceneState: () => Promise<SceneStateDTO | null>;
   initializing: boolean;
-  devShellPreviewEnabled: boolean;
-  setDevShellPreviewEnabled: React.Dispatch<React.SetStateAction<boolean>>;
   drawerOpen: boolean;
   drawerTab: DrawerTabId;
   openDrawer: (tab: DrawerTabId) => void;
@@ -27,10 +25,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [initializing, setInitializing] = useState<boolean>(true);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTabId>('character');
-  // TODO(REMOVE-BEFORE-FINAL-RELEASE): Remove devShellPreviewEnabled & /shell-preview in Phase 6.
-  const [devShellPreviewEnabled, setDevShellPreviewEnabled] = useState<boolean>(
-    Boolean(import.meta.env.DEV || import.meta.env.VITE_DEV_SHELL_PREVIEW === 'true'),
-  );
 
   const refreshSceneState = useCallback(async (): Promise<SceneStateDTO | null> => {
     try {
@@ -45,7 +39,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const refreshSession = useCallback(async () => {
     try {
-      const [data, eng] = await Promise.all([apiClient.getSession(), apiClient.getEngineStatus()]);
+      const data = await apiClient.getSession();
       setSession(data);
       if (data.active) {
         try {
@@ -57,9 +51,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         }
       } else {
         setSceneState(null);
-      }
-      if (eng.dev_shell_preview_enabled) {
-        setDevShellPreviewEnabled(true);
       }
     } catch {
       // keep existing state when offline/unreachable
@@ -95,8 +86,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         refreshSession,
         refreshSceneState,
         initializing,
-        devShellPreviewEnabled,
-        setDevShellPreviewEnabled,
         drawerOpen,
         drawerTab,
         openDrawer,

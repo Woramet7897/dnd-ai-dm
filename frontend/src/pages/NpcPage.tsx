@@ -269,6 +269,28 @@ export function NpcPage() {
                     d20 ({ppResult.roll}) {ppResult.modifier >= 0 ? `+ ${ppResult.modifier}` : `- ${Math.abs(ppResult.modifier)}`} = {ppResult.total} vs DC {ppResult.dc}
                   </div>
                   <div className="pp-result-card__msg">{ppResult.message_th}</div>
+                  {session.context_flags.is_captive && (
+                    <div style={{ marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="btn-gold btn-sm"
+                        onClick={() => navigate('/prison')}
+                      >
+                        ไปที่ห้องขัง
+                      </button>
+                    </div>
+                  )}
+                  {!session.context_flags.is_captive && session.context_flags.is_wanted && (
+                    <div style={{ marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="btn-gold btn-sm"
+                        onClick={() => navigate('/prison')}
+                      >
+                        เผชิญหน้าทหารยาม / จ่ายค่าหัว
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

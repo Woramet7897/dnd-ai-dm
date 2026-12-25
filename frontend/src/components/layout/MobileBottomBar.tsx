@@ -20,8 +20,10 @@ export function MobileBottomBar({
   onExitToMenu,
 }: MobileBottomBarProps) {
   const [moreOpen, setMoreOpen] = useState(false);
-  const combatLocked = flags.is_combat_active;
-  const lockReason = flags.combat_lock_reason || 'ใช้งานไม่ได้ขณะต่อสู้';
+  const navLocked = flags.is_combat_active || flags.is_captive;
+  const lockReason = flags.is_combat_active
+    ? flags.combat_lock_reason || 'ใช้งานไม่ได้ขณะต่อสู้'
+    : flags.captive_lock_reason || 'ใช้งานไม่ได้ขณะถูกขัง';
 
   return (
     <>
@@ -31,14 +33,14 @@ export function MobileBottomBar({
             <button
               type="button"
               className="mobile-more-sheet__item"
-              disabled={combatLocked}
+              disabled={navLocked}
               onClick={() => {
                 setMoreOpen(false);
                 onSelectSection('town');
               }}
             >
               <span>ร้านค้า / กระดานภารกิจ</span>
-              {combatLocked && <span style={{ color: 'var(--color-hp)', fontSize: 12 }}>{lockReason}</span>}
+              {navLocked && <span style={{ color: 'var(--color-hp)', fontSize: 12 }}>{lockReason}</span>}
             </button>
           )}
           <button
@@ -100,13 +102,13 @@ export function MobileBottomBar({
 
         <button
           type="button"
-          aria-disabled={combatLocked}
-          title={combatLocked ? lockReason : 'เดินทาง'}
+          aria-disabled={navLocked}
+          title={navLocked ? lockReason : 'เดินทาง'}
           className={`mobile-nav__btn ${activeSection === 'travel' ? 'mobile-nav__btn--active' : ''} ${
-            combatLocked ? 'mobile-nav__btn--locked' : ''
+            navLocked ? 'mobile-nav__btn--locked' : ''
           }`}
           onClick={() => {
-            if (!combatLocked) {
+            if (!navLocked) {
               setMoreOpen(false);
               onSelectSection('travel');
             }
@@ -117,13 +119,13 @@ export function MobileBottomBar({
 
         <button
           type="button"
-          aria-disabled={combatLocked}
-          title={combatLocked ? lockReason : 'พัก'}
+          aria-disabled={navLocked}
+          title={navLocked ? lockReason : 'พัก'}
           className={`mobile-nav__btn ${activeSection === 'rest' ? 'mobile-nav__btn--active' : ''} ${
-            combatLocked ? 'mobile-nav__btn--locked' : ''
+            navLocked ? 'mobile-nav__btn--locked' : ''
           }`}
           onClick={() => {
-            if (!combatLocked) {
+            if (!navLocked) {
               setMoreOpen(false);
               onSelectSection('rest');
             }

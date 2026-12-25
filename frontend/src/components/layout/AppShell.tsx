@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { apiClient } from '../../api/client';
 import { useGame } from '../../context/GameContext';
 import { Drawer } from '../drawer/Drawer';
+import { LevelUpModal } from '../shared/LevelUpModal';
 import { MobileBottomBar } from './MobileBottomBar';
 import { SideRail } from './SideRail';
 import { StatusBar } from './StatusBar';
@@ -12,6 +13,19 @@ export function AppShell() {
   const navigate = useNavigate();
   const { session, setSession, setSceneState, openDrawer, closeDrawer } = useGame();
   const [shellToast, setShellToast] = useState<string | null>(null);
+  const [levelUpOpen, setLevelUpOpen] = useState(false);
+  const prevPendingLvlRef = useRef(0);
+
+  const pendingLvlChoices = session?.context_flags.pending_level_up_choices ?? 0;
+  useEffect(() => {
+    if (pendingLvlChoices > prevPendingLvlRef.current) {
+      setLevelUpOpen(true);
+    }
+    if (pendingLvlChoices === 0) {
+      setLevelUpOpen(false);
+    }
+    prevPendingLvlRef.current = pendingLvlChoices;
+  }, [pendingLvlChoices]);
 
   const isBareScreen =
     location.pathname === '/' ||
@@ -40,7 +54,13 @@ export function AppShell() {
   const handleSelectSection = (sec: string) => {
     setShellToast(null);
     if (sec === 'scene') {
-      navigate(session.context_flags.is_combat_active ? '/combat' : '/scene');
+      navigate(
+        session.context_flags.is_combat_active
+          ? '/combat'
+          : session.context_flags.is_captive
+            ? '/prison'
+            : '/scene',
+      );
       return;
     }
     if (sec === 'travel') {
@@ -81,7 +101,11 @@ export function AppShell() {
 
   return (
     <div className="app-shell">
-      <StatusBar player={session.player} />
+      <StatusBar
+        player={session.player}
+        pendingLevelUpChoices={pendingLvlChoices}
+        onOpenLevelUp={() => setLevelUpOpen(true)}
+      />
 
       <div className="app-shell__body">
         <SideRail
@@ -121,6 +145,8 @@ export function AppShell() {
         onSaveGame={() => void handleSaveGame()}
         onExitToMenu={() => void handleExitToMenu()}
       />
+
+      <LevelUpModal open={levelUpOpen} onClose={() => setLevelUpOpen(false)} />
     </div>
   );
 }

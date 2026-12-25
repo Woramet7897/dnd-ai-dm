@@ -58,6 +58,12 @@ export interface ShellContextFlagsDTO {
   has_notice_board: boolean;
   is_combat_active: boolean;
   combat_lock_reason: string | null;
+  is_captive: boolean;
+  captive_reason: 'crime' | 'combat' | null;
+  captive_lock_reason: string | null;
+  is_wanted: boolean;
+  bounty: number;
+  pending_level_up_choices: number;
   has_pending_narration: boolean;
   pending_narration_status: string | null;
 }
@@ -1008,6 +1014,113 @@ export interface DebugCheckResponse {
   nat_badge: string | null;
 }
 
+// ── Phase 6: Prison / Captivity (D9) & Level Up (D4) DTOs ───────────────────
+
+export interface PrisonConfiscatedItemDTO {
+  id: string;
+  name: string;
+  stolen: boolean;
+}
+
+export interface PrisonPendingRerollDTO {
+  stat: string;
+  dc: number;
+  modifier: number;
+  original_roll: number;
+  original_total: number;
+  inspiration_available: number;
+}
+
+export interface PrisonRollResultDTO {
+  label_th: string;
+  step: string | null;
+  raw_roll: number;
+  modifier: number;
+  total: number;
+  dc: number;
+  success: boolean;
+  critical: boolean;
+  fumble: boolean;
+  reroll_die: number | null;
+  final_die: number | null;
+}
+
+export interface PrisonStateDTO {
+  mode: 'crime_cell' | 'combat_captive' | 'wanted_guards' | 'none';
+  location_name: string;
+  prison_days_left: number;
+  bounty: number;
+  bounty_text: string;
+  can_afford_bounty: boolean;
+  player_currency: CurrencyDTO;
+  confiscated_items: PrisonConfiscatedItemDTO[];
+  has_stolen_items: boolean;
+  can_pay_bounty: boolean;
+  lockpick_soh_chance: number;
+  lockpick_stealth_chance: number;
+  escape_dex_chance: number;
+  persuade_cha_chance: number;
+  inspiration_current: number;
+  pending_escape_reroll: PrisonPendingRerollDTO | null;
+  session: GameSessionDTO;
+}
+
+export interface PrisonActionResponse {
+  ok: boolean;
+  action: string;
+  freed: boolean;
+  imprisoned: boolean;
+  message_th: string;
+  roll: PrisonRollResultDTO | null;
+  prison: PrisonStateDTO;
+  state: SceneStateDTO;
+}
+
+export interface LevelUpStatOptionDTO {
+  stat: string;
+  label_th: string;
+  current: number;
+  modifier: number;
+  can_add_1: boolean;
+  can_add_2: boolean;
+}
+
+export interface FeatOptionDTO {
+  id: string;
+  name: string;
+  description_th: string;
+  already_owned: boolean;
+}
+
+export interface LevelUpStatusDTO {
+  level: number;
+  hp_current: number;
+  hp_max: number;
+  proficiency_bonus: number;
+  subclass_name: string;
+  class_features: string[];
+  known_spells: string[];
+  pending_choices: number;
+  stats: LevelUpStatOptionDTO[];
+  feats: FeatOptionDTO[];
+  owned_feats: string[];
+  session: GameSessionDTO;
+}
+
+export interface LevelUpChoiceRequest {
+  choice_type: 'asi' | 'feat';
+  feat_id?: string | null;
+  stat_1?: string | null;
+  stat_2?: string | null;
+}
+
+export interface LevelUpChoiceResponse {
+  ok: boolean;
+  message_th: string;
+  levelup: LevelUpStatusDTO;
+  state: SceneStateDTO;
+}
+
 export interface SseErrorInfo {
   type: string;
   message: string;
@@ -1252,6 +1365,25 @@ export const apiClient = {
     requestJson<TestLlmResponse>('/api/settings/llm/test', { method: 'POST' }),
   runDebugCheck: (req: DebugCheckRequest) =>
     requestJson<DebugCheckResponse>('/api/debug/check', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
+  getPrisonState: () => requestJson<PrisonStateDTO>('/api/prison'),
+  servePrisonTime: () =>
+    requestJson<PrisonActionResponse>('/api/prison/serve', { method: 'POST' }),
+  attemptLockpickEscape: () =>
+    requestJson<PrisonActionResponse>('/api/prison/lockpick', { method: 'POST' }),
+  attemptCaptiveEscape: () =>
+    requestJson<PrisonActionResponse>('/api/prison/escape', { method: 'POST' }),
+  rerollCaptiveEscape: () =>
+    requestJson<PrisonActionResponse>('/api/prison/escape/reroll', { method: 'POST' }),
+  persuadeGuards: () =>
+    requestJson<PrisonActionResponse>('/api/prison/guard-persuade', { method: 'POST' }),
+  payBounty: () =>
+    requestJson<PrisonActionResponse>('/api/prison/pay-bounty', { method: 'POST' }),
+  getLevelUpStatus: () => requestJson<LevelUpStatusDTO>('/api/levelup'),
+  applyLevelUpChoice: (req: LevelUpChoiceRequest) =>
+    requestJson<LevelUpChoiceResponse>('/api/levelup/apply', {
       method: 'POST',
       body: JSON.stringify(req),
     }),

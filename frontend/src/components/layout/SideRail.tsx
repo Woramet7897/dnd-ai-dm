@@ -16,8 +16,11 @@ export function SideRail({
   onOpenDrawer,
   onSaveGame,
 }: SideRailProps) {
-  const combatLocked = flags.is_combat_active;
-  const lockReason = flags.combat_lock_reason || 'ใช้งานไม่ได้ขณะต่อสู้';
+  const navLocked = flags.is_combat_active || flags.is_captive;
+  const lockReason = flags.is_combat_active
+    ? flags.combat_lock_reason || 'ใช้งานไม่ได้ขณะต่อสู้'
+    : flags.captive_lock_reason || 'ใช้งานไม่ได้ขณะถูกขัง';
+  const lockHint = flags.is_combat_active ? 'กำลังสู้' : 'ถูกขัง';
 
   return (
     <nav className="side-rail" aria-label="เมนูหลัก">
@@ -87,16 +90,16 @@ export function SideRail({
         </button>
       )}
 
-      {/* 6. เดินทาง — ขณะต่อสู้ต้องเทาและบอกเหตุผล ห้ามซ่อน */}
+      {/* 6. เดินทาง — ขณะต่อสู้/ถูกขังต้องเทาและบอกเหตุผล ห้ามซ่อน */}
       <button
         type="button"
-        aria-disabled={combatLocked}
-        title={combatLocked ? lockReason : 'เดินทาง'}
+        aria-disabled={navLocked}
+        title={navLocked ? lockReason : 'เดินทาง'}
         className={`side-rail__btn ${activeSection === 'travel' ? 'side-rail__btn--active' : ''} ${
-          combatLocked ? 'side-rail__btn--locked' : ''
+          navLocked ? 'side-rail__btn--locked' : ''
         }`}
         onClick={() => {
-          if (!combatLocked) onSelectSection('travel');
+          if (!navLocked) onSelectSection('travel');
         }}
       >
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -104,20 +107,20 @@ export function SideRail({
           <path d="M15 9l-2 6-4 2 2-6z" />
         </svg>
         <span>เดินทาง</span>
-        {combatLocked && <span className="side-rail__lock-hint">กำลังสู้</span>}
+        {navLocked && <span className="side-rail__lock-hint">{lockHint}</span>}
       </button>
 
-      {/* 7. ร้านค้า/กระดาน — ซ่อนถ้าไม่ใช่เมืองที่มีร้าน/กระดาน; ถ้าอยู่ในเมืองและกำลังสู้ ให้เทาและบอกเหตุผล */}
+      {/* 7. ร้านค้า/กระดาน — ซ่อนถ้าไม่ใช่เมืองที่มีร้าน/กระดาน; ถ้าอยู่ในเมืองและกำลังสู้/ถูกขัง ให้เทาและบอกเหตุผล */}
       {flags.can_access_town_services && (
         <button
           type="button"
-          aria-disabled={combatLocked}
-          title={combatLocked ? lockReason : 'ร้านค้าและกระดานภารกิจ'}
+          aria-disabled={navLocked}
+          title={navLocked ? lockReason : 'ร้านค้าและกระดานภารกิจ'}
           className={`side-rail__btn ${activeSection === 'town' ? 'side-rail__btn--active' : ''} ${
-            combatLocked ? 'side-rail__btn--locked' : ''
+            navLocked ? 'side-rail__btn--locked' : ''
           }`}
           onClick={() => {
-            if (!combatLocked) onSelectSection('town');
+            if (!navLocked) onSelectSection('town');
           }}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -126,20 +129,20 @@ export function SideRail({
             <path d="M9 20v-6h6v6" />
           </svg>
           <span>ร้านค้า/กระดาน</span>
-          {combatLocked && <span className="side-rail__lock-hint">กำลังสู้</span>}
+          {navLocked && <span className="side-rail__lock-hint">{lockHint}</span>}
         </button>
       )}
 
-      {/* 8. พัก — ขณะต่อสู้ต้องเทาและบอกเหตุผล ห้ามซ่อน */}
+      {/* 8. พัก — ขณะต่อสู้/ถูกขังต้องเทาและบอกเหตุผล ห้ามซ่อน */}
       <button
         type="button"
-        aria-disabled={combatLocked}
-        title={combatLocked ? lockReason : 'พักผ่อน'}
+        aria-disabled={navLocked}
+        title={navLocked ? lockReason : 'พักผ่อน'}
         className={`side-rail__btn ${activeSection === 'rest' ? 'side-rail__btn--active' : ''} ${
-          combatLocked ? 'side-rail__btn--locked' : ''
+          navLocked ? 'side-rail__btn--locked' : ''
         }`}
         onClick={() => {
-          if (!combatLocked) onSelectSection('rest');
+          if (!navLocked) onSelectSection('rest');
         }}
       >
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -147,7 +150,7 @@ export function SideRail({
           <path d="M10 20l2-4 2 4" />
         </svg>
         <span>พัก</span>
-        {combatLocked && <span className="side-rail__lock-hint">กำลังสู้</span>}
+        {navLocked && <span className="side-rail__lock-hint">{lockHint}</span>}
       </button>
 
       <div className="side-rail__spacer" />
