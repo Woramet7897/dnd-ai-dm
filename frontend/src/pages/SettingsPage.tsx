@@ -3,10 +3,23 @@ import { useNavigate } from 'react-router-dom';
 import { apiClient, DebugCheckResponse, LlmSettingsDTO } from '../api/client';
 import { ConfirmDialog } from '../components/shared/ConfirmDialog';
 import { D20Die } from '../components/shared/D20Die';
+import { ProseText } from '../components/shared/ProseText';
 import { useGame } from '../context/GameContext';
 
 const STATS = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
 const DIFFICULTIES = ['easy', 'medium', 'hard', 'very_hard'];
+const CONSOLE_QUICK_PROMPTS = [
+  'แนะนำตัวในฐานะ DM และเล่าบรรยากาศโรงเตี๊ยม',
+  'จำลองบทสนทนาคุยกับ Innkeeper Mira',
+  'ทดสอบโทนผู้ใหญ่/โรแมนติกในกรอบบทบาทสมมติ',
+];
+
+interface ConsoleEntry {
+  role: 'user' | 'assistant';
+  content: string;
+  meta?: string;
+  isError?: boolean;
+}
 
 export function SettingsPage() {
   const navigate = useNavigate();
@@ -41,6 +54,15 @@ export function SettingsPage() {
   const [dbgBusy, setDbgBusy] = useState(false);
   const [dbgResult, setDbgResult] = useState<DebugCheckResponse | null>(null);
   const [dbgRollKey, setDbgRollKey] = useState(0);
+
+  // In-game AI Playground / Test Console state
+  const [consoleUseGamePrompt, setConsoleUseGamePrompt] = useState(true);
+  const [consoleCustomPrompt, setConsoleCustomPrompt] = useState('ตอบเป็นภาษาไทยธรรมชาติ เป็นกันเอง');
+  const [consoleInput, setConsoleInput] = useState('');
+  const [consoleBusy, setConsoleBusy] = useState(false);
+  const [consoleLog, setConsoleLog] = useState<ConsoleEntry[]>([]);
+  const [consolePromptPreview, setConsolePromptPreview] = useState('');
+  const [showPromptPreview, setShowPromptPreview] = useState(false);
 
   const applySettings = useCallback((data: LlmSettingsDTO) => {
     setSettings(data);
@@ -186,6 +208,65 @@ export function SettingsPage() {
       setErrorMsg(err instanceof Error ? err.message : 'ทอยทดสอบไม่สำเร็จ');
     } finally {
       setDbgBusy(false);
+    }
+  };
+
+  const handleSendConsole = async (textOverride?: string) => {
+    const prompt = (textOverride ?? consoleInput).trim();
+    if (!prompt || consoleBusy) return;
+    const historyForApi = consoleLog
+      .filter((e) => !e.isError)
+      .map((e) => ({ role: e.role, content: e.content }));
+
+    setConsoleLog((prev) => [...prev, { role: 'user', content: prompt }]);
+    if (textOverride === undefined) setConsoleInput('');
+    setConsoleBusy(true);
+    try {
+      const res = await apiClient.runLlmConsole({
+        prompt,
+        history: historyForApi,
+        use_game_prompt: consoleUseGamePrompt,
+        custom_system_prompt: consoleUseGamePrompt ? null : consoleCustomPrompt.trim() || null,
+        engine: selectedEngine,
+        model: modelInput.trim() || null,
+        base_url: selectedEngine === 'openai_compat' ? baseUrlInput.trim() || null : null,
+        content_mode: contentMode,
+        thai_language_strict: thaiStrict,
+      });
+      if (res.system_prompt_preview) {
+        setConsolePromptPreview(res.system_prompt_preview);
+      }
+      if (res.ok) {
+        const metaParts = [`${res.engine} · ${res.model}`, `${res.latency_ms} ms`];
+        if (res.prompt_tokens > 0 || res.completion_tokens > 0) {
+          metaParts.push(`${res.prompt_tokens} in / ${res.completion_tokens} out tokens`);
+        }
+        setConsoleLog((prev) => [
+          ...prev,
+          { role: 'assistant', content: res.reply, meta: metaParts.join(' · ') },
+        ]);
+      } else {
+        setConsoleLog((prev) => [
+          ...prev,
+          {
+            role: 'assistant',
+            content: res.error_th || 'ทดสอบไม่สำเร็จ',
+            meta: `${res.engine} · ${res.model} · ${res.latency_ms} ms`,
+            isError: true,
+          },
+        ]);
+      }
+    } catch (err) {
+      setConsoleLog((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: err instanceof Error ? err.message : 'เชื่อมต่อคอนโซลไม่สำเร็จ',
+          isError: true,
+        },
+      ]);
+    } finally {
+      setConsoleBusy(false);
     }
   };
 
@@ -477,6 +558,143 @@ export function SettingsPage() {
                   </button>
                 </div>
               </div>
+            </section>
+
+            {/* In-game AI Playground / Test Console (aware of game DM concept, Thai & 18+ mode) */}
+            <section className="panel-card" aria-label="คอนโซลทดสอบ AI ในเกม">
+              <div className="settings-status-row">
+                <div>
+                  <div className="en-kicker" style={{ fontSize: 11, color: 'var(--accent-gold)' }}>
+                    IN-GAME AI PLAYGROUND
+                  </div>
+                  <h2 className="section-heading" style={{ margin: '2px 0 0' }}>
+                    คอนโซลทดสอบ AI ในเกม
+                  </h2>
+                </div>
+                <span className="tag-pill tag-pill--gold">
+                  {selectedEngine} · {modelInput || 'default'} ·{' '}
+                  {contentMode === 'mature' ? '18+ / Mature' : 'มาตรฐาน'}
+                </span>
+              </div>
+
+              <div className="debug-panel__desc">
+                โหมดทดลอง — ไม่บันทึกทับเซฟเกมและไม่เปลี่ยนค่าสถานะตัวละคร (ทดสอบตามการ์ด Engine และโหมดที่เลือกด้านบนได้ทันที)
+              </div>
+
+              <label className="combat-mod-check">
+                <input
+                  type="checkbox"
+                  checked={consoleUseGamePrompt}
+                  onChange={(e) => setConsoleUseGamePrompt(e.target.checked)}
+                />
+                <span>ใช้บริบทและกฎ DM ของเกม (รู้เนื้อเรื่อง / ตัวละคร / โหมด 18+ / ภาษาไทย)</span>
+              </label>
+
+              {!consoleUseGamePrompt && (
+                <label className="settings-field">
+                  <span>System Prompt กำหนดเอง</span>
+                  <textarea
+                    className="drawer-search-input console-textarea"
+                    rows={2}
+                    value={consoleCustomPrompt}
+                    onChange={(e) => setConsoleCustomPrompt(e.target.value)}
+                  />
+                </label>
+              )}
+
+              <div className="console-quick-pills">
+                {CONSOLE_QUICK_PROMPTS.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    className="drawer-filter-pill"
+                    disabled={consoleBusy}
+                    onClick={() => void handleSendConsole(q)}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+
+              <div className="console-chat-log" role="log" aria-live="polite">
+                {consoleLog.length === 0 ? (
+                  <div className="empty-box" style={{ padding: '16px' }}>
+                    กดปุ่มคำสั่งทดสอบด้านบน หรือพิมพ์ข้อความเพื่อทดลองคุยกับโมเดลได้เลย
+                  </div>
+                ) : (
+                  consoleLog.map((entry, idx) => (
+                    <div
+                      key={idx}
+                      className={`console-msg ${
+                        entry.role === 'user'
+                          ? 'console-msg--user'
+                          : entry.isError
+                            ? 'console-msg--err'
+                            : 'console-msg--ai'
+                      }`}
+                    >
+                      <div className="console-msg__text th-prose">
+                        {entry.role === 'assistant' ? (
+                          <ProseText text={entry.content} />
+                        ) : (
+                          entry.content
+                        )}
+                      </div>
+                      {entry.meta && <div className="console-msg__meta tabular-nums">{entry.meta}</div>}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {consolePromptPreview && (
+                <div>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => setShowPromptPreview((v) => !v)}
+                  >
+                    {showPromptPreview ? 'ซ่อน System Prompt ที่ส่งจริง ▴' : 'ดู System Prompt ที่ส่งจริง ▾'}
+                  </button>
+                  {showPromptPreview && (
+                    <pre className="console-prompt-preview">{consolePromptPreview}</pre>
+                  )}
+                </div>
+              )}
+
+              <form
+                className="console-composer"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleSendConsole();
+                }}
+              >
+                <input
+                  type="text"
+                  className="drawer-search-input"
+                  value={consoleInput}
+                  disabled={consoleBusy}
+                  placeholder="พิมพ์ทดสอบคุยกับ AI..."
+                  onChange={(e) => setConsoleInput(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="btn-gold"
+                  disabled={consoleBusy || !consoleInput.trim()}
+                >
+                  {consoleBusy ? 'กำลังส่ง...' : 'ส่ง'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  disabled={consoleBusy || consoleLog.length === 0}
+                  onClick={() => {
+                    setConsoleLog([]);
+                    setConsolePromptPreview('');
+                  }}
+                >
+                  ล้างแชต
+                </button>
+              </form>
             </section>
 
             {/* §7: Debug check roller lives ONLY inside collapsible Advanced Tools */}

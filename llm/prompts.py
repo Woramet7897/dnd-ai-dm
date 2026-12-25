@@ -113,6 +113,7 @@ def build_system_prompt_tiers(
     world_state: Dict[str, Any],
     lore_entries: Optional[List[Any]] = None,
     companions_present: Optional[List[Dict[str, Any]]] = None,
+    prefs_override: Optional[Dict[str, Any]] = None,
 ) -> Dict[int, str]:
     """Build system prompt components in priority tiers (0 to 4) per Spec Section 12a."""
     tier_0 = (
@@ -140,9 +141,13 @@ def build_system_prompt_tiers(
     extra_rules = []
     try:
         import llm_handler
-        prefs = llm_handler.load_llm_preferences()
+        prefs = dict(llm_handler.load_llm_preferences())
     except Exception:
         prefs = {}
+    if isinstance(prefs_override, dict):
+        for k, v in prefs_override.items():
+            if v is not None:
+                prefs[k] = v
     rule_num = 6
     if prefs.get("thai_language_strict", True):
         extra_rules.append(
@@ -347,9 +352,16 @@ def assemble_system_prompt(
     companions_present: Optional[List[Dict[str, Any]]] = None,
     num_ctx: int = DEFAULT_NUM_CTX,
     max_ratio: float = MAX_PROMPT_RATIO,
+    prefs_override: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, Dict[int, int], List[str]]:
     """Build, budget-check, and assemble the final system prompt string."""
-    raw_tiers = build_system_prompt_tiers(player_state, world_state, lore_entries, companions_present)
+    raw_tiers = build_system_prompt_tiers(
+        player_state,
+        world_state,
+        lore_entries,
+        companions_present,
+        prefs_override=prefs_override,
+    )
     tier_costs = {t: count_tokens(text) for t, text in raw_tiers.items()}
 
     logger.debug(

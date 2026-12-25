@@ -291,6 +291,81 @@ class TestD21CloudAIEngine(unittest.TestCase):
         done_ev = next(e for e in evs if e["type"] == "done")
         self.assertEqual(done_ev["state"]["drawer_inventory"]["currency"]["gp"], 17)
 
+    def test_llm_console_game_prompt_preview_strips_think_and_redacts(self):
+        secret = "sk-or-v1-CONSOLE_SECRET_KEY"
+        llm_handler.save_llm_preferences(content_mode="standard", thai_language_strict=True)
+        llm_handler.save_openai_compat_config(
+            api_key=secret,
+            model="deepseek/deepseek-v3.2",
+            base_url="https://openrouter.ai/api/v1",
+            engine="openai_compat",
+        )
+        captured = {}
+
+        def fake_call(messages, **kwargs):
+            captured["messages"] = messages
+            captured["bypass_state"] = kwargs.get("bypass_state")
+            return "<think>hmm</think>สวัสดีจากโรงเตี๊ยม!", {
+                "prompt_eval_count": 420,
+                "eval_count": 35,
+            }
+
+        with patch("llm_handler.call_openai_compat_api", side_effect=fake_call):
+            r = self.client.post(
+                "/api/settings/llm/console",
+                json={
+                    "prompt": "แนะนำตัวหน่อย",
+                    "use_game_prompt": True,
+                    "engine": "openai_compat",
+                    "model": "deepseek/deepseek-v3.2",
+                    "content_mode": "mature",
+                    "thai_language_strict": True,
+                },
+            )
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["reply"], "สวัสดีจากโรงเตี๊ยม!")
+        self.assertEqual(body["prompt_tokens"], 420)
+        self.assertEqual(body["completion_tokens"], 35)
+        self.assertTrue(captured["bypass_state"])
+        sys_msg = captured["messages"][0]["content"]
+        self.assertIn("ADULT / MATURE CAMPAIGN (18+)", sys_msg)
+        self.assertIn("THAI LANGUAGE PURITY", sys_msg)
+        # Preview override must NOT overwrite saved prefs on disk
+        self.assertEqual(llm_handler.load_llm_preferences()["content_mode"], "standard")
+
+        # Key must be redacted on error
+        with patch("llm_handler.call_openai_compat_api", return_value=(None, {"error": f"bad key {secret}"})):
+            r_err = self.client.post(
+                "/api/settings/llm/console",
+                json={"prompt": "test", "engine": "openai_compat"},
+            )
+        self.assertFalse(r_err.json()["ok"])
+        self.assertNotIn(secret, r_err.text)
+
+    def test_llm_console_custom_system_prompt(self):
+        captured = {}
+
+        def fake_groq(messages, **kwargs):
+            captured["messages"] = messages
+            return "รับทราบครับ", {"prompt_eval_count": 50, "eval_count": 10}
+
+        llm_handler.save_groq_config(api_key="gsk-console-test", model="qwen/qwen3.8-27b", engine="groq")
+        with patch("llm_handler.call_groq_api", side_effect=fake_groq):
+            r = self.client.post(
+                "/api/settings/llm/console",
+                json={
+                    "prompt": "สวัสดี",
+                    "use_game_prompt": False,
+                    "custom_system_prompt": "คุณเป็นอัศวินพูดจาโบราณ",
+                    "engine": "groq",
+                },
+            )
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["ok"])
+        self.assertEqual(captured["messages"][0]["content"], "คุณเป็นอัศวินพูดจาโบราณ")
+
 
 if __name__ == "__main__":
     unittest.main()

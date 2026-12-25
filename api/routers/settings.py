@@ -7,6 +7,7 @@ Security Rules:
 """
 
 import os
+import re
 import time
 
 from fastapi import APIRouter, HTTPException
@@ -17,6 +18,8 @@ from api.routers.engine import get_configured_engine, get_engine_status, probe_o
 from api.schemas import (
     DebugCheckRequest,
     DebugCheckResponse,
+    LlmConsoleRequest,
+    LlmConsoleResponse,
     LlmSettingsDTO,
     OpenAICompatPresetDTO,
     TestLlmResponse,
@@ -335,6 +338,172 @@ def test_llm_connection() -> TestLlmResponse:
         model=model,
         message_th=f"เชื่อมต่อ Groq สำเร็จ ({model})",
         latency_ms=ms,
+    )
+
+
+@router.post("/settings/llm/console", response_model=LlmConsoleResponse)
+def run_llm_console(req: LlmConsoleRequest) -> LlmConsoleResponse:
+    """
+    In-game AI Playground / Test Console:
+    - Uses game DM system prompt (with optional content_mode / thai_language_strict preview overrides
+      WITHOUT writing to disk or mutating saves).
+    - Always runs with bypass_state=True so sandbox tests never trigger cooldown/disable on active gameplay.
+    - Strips <think>...</think> blocks and redacts API keys on error.
+    """
+    prompt = (req.prompt or "").strip()
+    if not prompt:
+        raise HTTPException(status_code=400, detail="กรุณาพิมพ์ข้อความทดสอบ")
+
+    engine = (req.engine or get_configured_engine() or "ollama").strip().lower()
+    if engine not in ("openai_compat", "groq", "gemini", "ollama"):
+        raise HTTPException(status_code=400, detail="Engine ต้องเป็น openai_compat, groq, gemini หรือ ollama")
+
+    if req.content_mode is not None and req.content_mode not in ("standard", "mature"):
+        raise HTTPException(status_code=400, detail="content_mode ต้องเป็น 'standard' หรือ 'mature'")
+
+    # Resolve target model & system prompt
+    if req.use_game_prompt:
+        _, player, world = session_store.get_session()
+        sample_player = player if isinstance(player, dict) else {
+            "name": "Adventurer",
+            "race": "Human",
+            "class": "Fighter",
+            "level": 1,
+            "background": "Soldier",
+        }
+        sample_world = world if isinstance(world, dict) else {
+            "current_location": "town_riverside",
+            "game_time": {"day": 1, "period": "evening"},
+        }
+        prefs_override = {}
+        if req.content_mode is not None:
+            prefs_override["content_mode"] = req.content_mode
+        if req.thai_language_strict is not None:
+            prefs_override["thai_language_strict"] = req.thai_language_strict
+        system_prompt, _, _ = llm_handler.assemble_system_prompt(
+            player_state=sample_player,
+            world_state=sample_world,
+            prefs_override=prefs_override or None,
+        )
+        if req.custom_system_prompt and req.custom_system_prompt.strip():
+            system_prompt = f"{system_prompt}\n\n{req.custom_system_prompt.strip()}"
+    else:
+        system_prompt = (req.custom_system_prompt or "ตอบเป็นภาษาไทยธรรมชาติ เป็นกันเอง").strip()
+
+    prompt_preview = system_prompt[:600] + ("..." if len(system_prompt) > 600 else "")
+    trimmed_history = [
+        {"role": ("assistant" if m.role == "assistant" else "user"), "content": str(m.content or "")}
+        for m in (req.history or [])[-20:]
+        if str(m.content or "").strip()
+    ]
+    messages = [{"role": "system", "content": system_prompt}, *trimmed_history, {"role": "user", "content": prompt}]
+
+    t0 = time.time()
+    raw_text = None
+    info = {}
+    target_model = (req.model or "").strip()
+
+    if engine == "openai_compat":
+        cfg = llm_handler.load_openai_compat_config()
+        target_model = target_model or str(cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL)
+        target_url = (req.base_url or cfg.get("base_url") or llm_handler.DEFAULT_OPENAI_COMPAT_BASE_URL).strip()
+        key = llm_handler.get_openai_compat_api_key()
+        if not key:
+            return LlmConsoleResponse(
+                ok=False,
+                engine=engine,
+                model=target_model,
+                error_th="ยังไม่ได้ตั้งค่า API key ของ OpenAI-Compatible (ใส่คีย์แล้วกดบันทึกก่อนทดสอบ)",
+                latency_ms=int((time.time() - t0) * 1000),
+                system_prompt_preview=prompt_preview,
+            )
+        raw_text, info = llm_handler.call_openai_compat_api(
+            messages=messages,
+            model=target_model,
+            base_url=target_url,
+            api_key=key,
+            bypass_state=True,
+        )
+    elif engine == "groq":
+        cfg = llm_handler.load_groq_config()
+        target_model = target_model or str(cfg.get("model") or llm_handler.DEFAULT_GROQ_MODEL)
+        key = llm_handler.get_groq_api_key()
+        if not key:
+            return LlmConsoleResponse(
+                ok=False,
+                engine=engine,
+                model=target_model,
+                error_th="ยังไม่ได้ตั้งค่า API key ของ Groq",
+                latency_ms=int((time.time() - t0) * 1000),
+                system_prompt_preview=prompt_preview,
+            )
+        raw_text, info = llm_handler.call_groq_api(
+            messages=messages,
+            model=target_model,
+            api_key=key,
+            bypass_state=True,
+        )
+    elif engine == "gemini":
+        cfg = llm_handler.load_gemini_config()
+        target_model = target_model or str(cfg.get("model") or llm_handler.DEFAULT_GEMINI_MODEL)
+        key = llm_handler.get_gemini_api_key()
+        if not key:
+            return LlmConsoleResponse(
+                ok=False,
+                engine=engine,
+                model=target_model,
+                error_th="ยังไม่ได้ตั้งค่า API key ของ Gemini",
+                latency_ms=int((time.time() - t0) * 1000),
+                system_prompt_preview=prompt_preview,
+            )
+        contents = [
+            {"role": ("model" if m["role"] == "assistant" else "user"), "parts": [{"text": m["content"]}]}
+            for m in trimmed_history
+        ]
+        contents.append({"role": "user", "parts": [{"text": prompt}]})
+        raw_text, info = llm_handler.call_gemini_api(
+            contents=contents,
+            system_instruction=system_prompt,
+            model=target_model,
+            api_key=key,
+            bypass_state=True,
+        )
+    else:
+        target_model = target_model or str(llm_handler.resolve_model())
+        try:
+            import ollama  # type: ignore
+            resp = ollama.chat(model=target_model, messages=messages)
+            raw_text = str(resp.get("message", {}).get("content", "") or "")
+            info = {
+                "prompt_eval_count": int(resp.get("prompt_eval_count", 0) or 0),
+                "eval_count": int(resp.get("eval_count", 0) or 0),
+            }
+        except Exception as exc:
+            raw_text = None
+            info = {"error": str(exc)}
+
+    ms = int((time.time() - t0) * 1000)
+    if raw_text is None or info.get("error"):
+        err_clean = llm_handler._redact(info.get("error") or "เรียกโมเดลไม่สำเร็จ")[:260]
+        return LlmConsoleResponse(
+            ok=False,
+            engine=engine,
+            model=target_model,
+            error_th=f"ทดสอบไม่สำเร็จ: {err_clean}",
+            latency_ms=ms,
+            system_prompt_preview=prompt_preview,
+        )
+
+    clean_reply = re.sub(r"<think>[\s\S]*?</think>", "", str(raw_text), flags=re.IGNORECASE).strip()
+    return LlmConsoleResponse(
+        ok=True,
+        engine=engine,
+        model=target_model,
+        reply=clean_reply,
+        latency_ms=ms,
+        prompt_tokens=int(info.get("prompt_eval_count", 0) or 0),
+        completion_tokens=int(info.get("eval_count", 0) or 0),
+        system_prompt_preview=prompt_preview,
     )
 
 

@@ -4575,6 +4575,119 @@ button.tag-pill:hover:not(:disabled),
   flex-shrink: 0;
 }
 
+/* In-game AI Playground / Test Console */
+.console-textarea {
+  resize: vertical;
+  min-height: 60px;
+}
+
+.console-quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.console-quick-pills .drawer-filter-pill {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 12px;
+  text-align: left;
+}
+
+.console-chat-log {
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-base);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.console-msg {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.console-msg--user {
+  align-self: flex-end;
+  max-width: 85%;
+  background-color: rgba(201, 169, 106, 0.14);
+  border: 1px solid var(--border-gold-muted);
+  color: var(--text-heading);
+}
+
+.console-msg--ai {
+  align-self: flex-start;
+  max-width: 94%;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-default);
+  color: var(--text-prose);
+}
+
+.console-msg--err {
+  align-self: stretch;
+  background-color: var(--bg-error);
+  border: 1px solid var(--border-danger);
+  color: var(--color-hp);
+}
+
+.console-msg__text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.console-msg__meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.console-prompt-preview {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-base);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.console-composer {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.console-composer .drawer-search-input {
+  flex: 1 1 220px;
+  min-height: 44px;
+}
+
+@media (max-width: 767px) {
+  .console-quick-pills .drawer-filter-pill {
+    min-height: 44px;
+  }
+
+  .console-composer .btn-gold,
+  .console-composer .btn-ghost {
+    flex: 1 1 120px;
+  }
+}
+
 @media (max-width: 767px) {
   .engine-cards--4,
   .content-mode-grid {

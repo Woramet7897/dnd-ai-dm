@@ -58,13 +58,12 @@ OPENAI_COMPAT_PRESETS: Dict[str, Dict[str, Any]] = {
         "label": "OpenRouter (แนะนำ · ฟรี/ถูก หลายโมเดล · รองรับ 18+)",
         "base_url": "https://openrouter.ai/api/v1",
         "models": [
-            "deepseek/deepseek-chat-v3-0324:free",
-            "meta-llama/llama-3.3-70b-instruct:free",
-            "mistralai/mistral-small-3.1-24b-instruct:free",
-            "qwen/qwen3-32b:free",
-            "google/gemma-3-27b-it:free",
-            "deepseek/deepseek-chat-v3-0324",
+            "openrouter/free",
+            "deepseek/deepseek-v3.2",
+            "mistralai/mistral-nemo",
+            "sao10k/l3.3-euryale-70b",
             "gryphe/mythomax-l2-13b",
+            "deepseek/deepseek-chat-v3-0324:free",
         ],
     },
     "typhoon": {

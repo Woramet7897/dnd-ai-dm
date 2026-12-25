@@ -1019,6 +1019,35 @@ export interface TestLlmResponse {
   latency_ms: number;
 }
 
+export interface LlmConsoleMessageDTO {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface LlmConsoleRequest {
+  prompt: string;
+  history: LlmConsoleMessageDTO[];
+  use_game_prompt: boolean;
+  custom_system_prompt?: string | null;
+  engine?: string | null;
+  model?: string | null;
+  base_url?: string | null;
+  content_mode?: 'standard' | 'mature' | null;
+  thai_language_strict?: boolean | null;
+}
+
+export interface LlmConsoleResponse {
+  ok: boolean;
+  engine: string;
+  model: string;
+  reply: string;
+  error_th: string | null;
+  latency_ms: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  system_prompt_preview: string;
+}
+
 export interface DebugCheckRequest {
   stat: string;
   difficulty: string;
@@ -1389,6 +1418,11 @@ export const apiClient = {
     }),
   testLlmConnection: () =>
     requestJson<TestLlmResponse>('/api/settings/llm/test', { method: 'POST' }),
+  runLlmConsole: (req: LlmConsoleRequest) =>
+    requestJson<LlmConsoleResponse>('/api/settings/llm/console', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
   runDebugCheck: (req: DebugCheckRequest) =>
     requestJson<DebugCheckResponse>('/api/debug/check', {
       method: 'POST',

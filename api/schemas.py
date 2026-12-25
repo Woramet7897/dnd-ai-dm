@@ -1076,6 +1076,35 @@ class TestLlmResponse(BaseModel):
     latency_ms: int = 0
 
 
+class LlmConsoleMessageDTO(BaseModel):
+    role: str
+    content: str
+
+
+class LlmConsoleRequest(BaseModel):
+    prompt: str
+    history: List[LlmConsoleMessageDTO] = Field(default_factory=list)
+    use_game_prompt: bool = True
+    custom_system_prompt: Optional[str] = None
+    engine: Optional[str] = None
+    model: Optional[str] = None
+    base_url: Optional[str] = None
+    content_mode: Optional[str] = None
+    thai_language_strict: Optional[bool] = None
+
+
+class LlmConsoleResponse(BaseModel):
+    ok: bool = False
+    engine: str
+    model: str
+    reply: str = ""
+    error_th: Optional[str] = None
+    latency_ms: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    system_prompt_preview: str = ""
+
+
 class DebugCheckRequest(BaseModel):
     stat: str = "STR"
     difficulty: str = "medium"
