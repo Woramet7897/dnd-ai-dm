@@ -29,6 +29,18 @@ export function MobileBottomBar({
     <>
       {moreOpen && (
         <div className="mobile-more-sheet" role="menu" aria-label="เมนูเพิ่มเติม">
+          <button
+            type="button"
+            className="mobile-more-sheet__item"
+            onClick={() => {
+              setMoreOpen(false);
+              onOpenDrawer('party');
+            }}
+          >
+            <span>
+              ปาร์ตี้{(flags.party_count ?? 0) > 0 ? ` (${flags.party_count})` : ''}
+            </span>
+          </button>
           {flags.can_access_town_services && (
             <button
               type="button"

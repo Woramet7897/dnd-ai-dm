@@ -34,6 +34,8 @@ export function NpcPage() {
   const [ppBusy, setPpBusy] = useState(false);
   const [ppResult, setPpResult] = useState<PickpocketResponse | null>(null);
   const [ppRollKey, setPpRollKey] = useState(0);
+  const [partyBusy, setPartyBusy] = useState(false);
+  const [partyNotice, setPartyNotice] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -162,6 +164,42 @@ export function NpcPage() {
     },
     [id, runStatus, handleSseEvent],
   );
+
+  const handleRecruit = async () => {
+    if (!id) return;
+    setPartyBusy(true);
+    setErrorMsg(null);
+    setPartyNotice(null);
+    try {
+      const res = await apiClient.recruitNpc(id);
+      setSceneState(res.state);
+      setSession(res.state.session);
+      setNpcState((prev) => (prev ? { ...prev, npc: res.npc, session: res.state.session } : prev));
+      setPartyNotice(res.message_th);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ชวนเข้าปาร์ตี้ไม่สำเร็จ');
+    } finally {
+      setPartyBusy(false);
+    }
+  };
+
+  const handleDismiss = async () => {
+    if (!id) return;
+    setPartyBusy(true);
+    setErrorMsg(null);
+    setPartyNotice(null);
+    try {
+      const res = await apiClient.dismissNpc(id);
+      setSceneState(res.state);
+      setSession(res.state.session);
+      setNpcState((prev) => (prev ? { ...prev, npc: res.npc, session: res.state.session } : prev));
+      setPartyNotice(res.message_th);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ปลดออกจากปาร์ตี้ไม่สำเร็จ');
+    } finally {
+      setPartyBusy(false);
+    }
+  };
 
   const handleConfirmPickpocket = async () => {
     if (!id || !selectedTargetItemId) return;
@@ -531,6 +569,49 @@ export function NpcPage() {
               </button>
             ))}
           </div>
+
+          <div className="npc-sidebar__divider" />
+          {partyNotice && (
+            <div className="info-banner" role="status" style={{ fontSize: 12, padding: '8px 10px' }}>
+              {partyNotice}
+            </div>
+          )}
+          {npc.is_companion ? (
+            <>
+              <div className="tag-pill tag-pill--safe" style={{ justifyContent: 'center' }}>
+                อยู่ในปาร์ตี้แล้ว
+              </div>
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={!npc.can_dismiss || partyBusy}
+                aria-disabled={!npc.can_dismiss || partyBusy}
+                title={npc.dismiss_disabled_reason || `ปลด ${npc.name} ออกจากปาร์ตี้`}
+                onClick={() => void handleDismiss()}
+              >
+                {partyBusy ? 'กำลังดำเนินการ...' : 'ปลดออกจากปาร์ตี้'}
+              </button>
+              {!npc.can_dismiss && npc.dismiss_disabled_reason && (
+                <div className="npc-sidebar__hint">{npc.dismiss_disabled_reason}</div>
+              )}
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn-gold"
+                disabled={!npc.can_recruit || partyBusy}
+                aria-disabled={!npc.can_recruit || partyBusy}
+                title={npc.recruit_disabled_reason || `ชวน ${npc.name} เข้าปาร์ตี้`}
+                onClick={() => void handleRecruit()}
+              >
+                {partyBusy ? 'กำลังดำเนินการ...' : 'ชวนเข้าปาร์ตี้'}
+              </button>
+              {!npc.can_recruit && npc.recruit_disabled_reason && (
+                <div className="npc-sidebar__hint">{npc.recruit_disabled_reason}</div>
+              )}
+            </>
+          )}
 
           <div className="npc-sidebar__divider" />
           <button

@@ -316,7 +316,9 @@ def get_scene_state() -> SceneStateDTO:
 def prepare_check(req: PrepareCheckRequest) -> PrepareCheckResponse:
     _, player, _ = _require_session()
     action_text = (req.action_text or "").strip()
-    spec = check_manager.detect_action_skill_check(action_text, player_state=player)
+    spec = check_manager.detect_action_skill_check(
+        action_text, player_state=player, is_freeform=req.is_freeform
+    )
     insp_cur = state_manager.get_inspiration(player)
     insp_max = int(player.get("max_inspiration", state_manager.MAX_INSPIRATION) or state_manager.MAX_INSPIRATION)
     if not spec:
@@ -341,6 +343,19 @@ def prepare_check(req: PrepareCheckRequest) -> PrepareCheckResponse:
 @router.post("/scene/check/begin", response_model=PendingCheckResultDTO)
 def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
     _, player, world = _require_session()
+    bonus_ids = list(req.bonus_ids or [])
+    use_bardic = "bardic_inspiration" in bonus_ids
+    use_guidance = "guidance" in bonus_ids
+    if use_bardic:
+        cond_set = {
+            (c.get("condition") or c.get("name")) if isinstance(c, dict) else str(c)
+            for c in (player.get("active_conditions") or [])
+        }
+        bi = player.get("bardic_inspiration") or (player.get("class_resources") or {}).get("bardic_inspiration")
+        bi_cur = int(bi.get("current", 0) or 0) if isinstance(bi, dict) else 0
+        if bi_cur <= 0 and "bardic_inspired" not in cond_set:
+            raise HTTPException(status_code=400, detail="แรงบันดาลใจกวี (Bardic Inspiration) หมดแล้ว")
+    legacy_bonus_dice = None if (use_bardic or use_guidance) else req.bonus_dice
     state_manager.begin_pending_check(
         player_state=player,
         world_state=world,
@@ -348,8 +363,12 @@ def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
         stat=req.stat,
         difficulty=req.difficulty,
         advantage=req.advantage,
-        bonus_dice=req.bonus_dice,
+        bonus_dice=legacy_bonus_dice,
         skill=req.skill,
+        use_bardic_inspiration=use_bardic,
+        use_guidance=use_guidance,
+        dc_adjustment=req.dc_adjustment,
+        dc_adjustment_reason=req.dc_adjustment_reason,
     )
     if isinstance(world.get("pending_check"), dict):
         world["pending_check"]["previous_roll"] = None

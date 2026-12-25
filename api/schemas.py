@@ -72,6 +72,7 @@ class ShellContextFlagsDTO(BaseModel):
     is_wanted: bool = False
     bounty: int = 0
     pending_level_up_choices: int = 0
+    party_count: int = 0
     has_pending_narration: bool = False
     pending_narration_status: Optional[str] = None
 
@@ -326,6 +327,8 @@ class ChoiceCheckPreviewDTO(BaseModel):
     total_modifier: int
     chance_pct: int
     has_advantage: bool = False
+    dc_adjustment: int = 0
+    dc_adjustment_reason: Optional[str] = None
 
 
 class SceneChoiceDTO(BaseModel):
@@ -352,6 +355,8 @@ class CheckBonusOptionDTO(BaseModel):
     description: str = ""
     kind: str  # "bonus_dice" | "advantage"
     value: str
+    remaining: Optional[int] = None
+    max_charges: Optional[int] = None
 
 
 class PendingCheckResultDTO(BaseModel):
@@ -364,6 +369,12 @@ class PendingCheckResultDTO(BaseModel):
     modifier: int = 0
     proficiency: int = 0
     bonus: int = 0
+    bardic_bonus: int = 0
+    guidance_bonus: int = 0
+    other_bonus: int = 0
+    stat_total_modifier: int = 0
+    dc_adjustment: int = 0
+    dc_adjustment_reason: Optional[str] = None
     total: int = 1
     success: bool = False
     critical: bool = False
@@ -487,6 +498,38 @@ class DrawerSpellsDTO(BaseModel):
     leveled_spells: List[DrawerSpellDTO] = Field(default_factory=list)
 
 
+class CompanionBondPerkDTO(BaseModel):
+    id: str
+    tier: str = ""
+    name: str = ""
+    description: str = ""
+
+
+class PartyCompanionDTO(BaseModel):
+    id: str
+    name: str
+    role: str = ""
+    hp_current: int = 10
+    hp_max: int = 10
+    ac: int = 10
+    approval: int = 50
+    approval_label_th: str = "เป็นกลาง"
+    persona_seed: str = ""
+    bond_perk: Optional[CompanionBondPerkDTO] = None
+    can_dismiss: bool = True
+    dismiss_disabled_reason: Optional[str] = None
+
+
+class DrawerPartyDTO(BaseModel):
+    companions: List[PartyCompanionDTO] = Field(default_factory=list)
+    max_companions: int = 3
+    active_perks: List[CompanionBondPerkDTO] = Field(default_factory=list)
+
+
+class PartyDismissRequest(BaseModel):
+    npc_id: str
+
+
 class SceneStateDTO(BaseModel):
     session: GameSessionDTO
     is_safe_location: bool = True
@@ -502,6 +545,7 @@ class SceneStateDTO(BaseModel):
     pending_state_extraction: Optional[PendingStateExtractionDTO] = None
     pending_check: Optional[PendingCheckResultDTO] = None
     drawer_character: Optional[DrawerCharacterDTO] = None
+    drawer_party: Optional[DrawerPartyDTO] = None
     drawer_inventory: Optional[DrawerInventoryDTO] = None
     drawer_quests: Optional[DrawerQuestsDTO] = None
     drawer_spells: Optional[DrawerSpellsDTO] = None
@@ -514,6 +558,7 @@ class SceneActionRequest(BaseModel):
 
 class PrepareCheckRequest(BaseModel):
     action_text: str
+    is_freeform: bool = False
 
 
 class PrepareCheckResponse(BaseModel):
@@ -532,6 +577,9 @@ class BeginCheckRequest(BaseModel):
     skill: Optional[str] = None
     advantage: bool = False
     bonus_dice: Optional[str] = None
+    bonus_ids: List[str] = Field(default_factory=list)
+    dc_adjustment: int = 0
+    dc_adjustment_reason: Optional[str] = None
 
 
 class InventoryItemRequest(BaseModel):
@@ -810,10 +858,21 @@ class NpcDetailDTO(BaseModel):
     secret_text: Optional[str] = None
     is_companion: bool = False
     companion_approval: Optional[int] = None
+    can_recruit: bool = False
+    recruit_disabled_reason: Optional[str] = None
+    can_dismiss: bool = False
+    dismiss_disabled_reason: Optional[str] = None
     passive_perception: int = 13
     pickpocket_targets: List[PickpocketTargetItemDTO] = Field(default_factory=list)
     can_pickpocket: bool = False
     pickpocket_disabled_reason: Optional[str] = None
+
+
+class NpcPartyActionResponse(BaseModel):
+    ok: bool = True
+    message_th: str = ""
+    npc: NpcDetailDTO
+    state: SceneStateDTO
 
 
 class NpcPageStateDTO(BaseModel):

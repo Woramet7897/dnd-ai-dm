@@ -64,9 +64,6 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
     setBusy(true);
     setErrorMsg(null);
     try {
-      const bonusDiceOpt = prepared.bonus_options.find(
-        (b) => b.kind === 'bonus_dice' && selectedBonusIds.includes(b.id),
-      );
       const hasAdv =
         chk.has_advantage ||
         prepared.bonus_options.some(
@@ -78,7 +75,10 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
         difficulty: chk.difficulty,
         skill: chk.skill_name,
         advantage: hasAdv,
-        bonus_dice: bonusDiceOpt?.value ?? null,
+        bonus_dice: null,
+        bonus_ids: selectedBonusIds,
+        dc_adjustment: chk.dc_adjustment ?? 0,
+        dc_adjustment_reason: chk.dc_adjustment_reason ?? null,
       });
       setResult(rolled);
       setRevealed(false);
@@ -123,7 +123,33 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
     }
   };
 
-  const totalBonus = result ? result.modifier + result.proficiency + result.bonus : chk.total_modifier;
+  // Ordered dice breakdown terms: d20 -> Bardic Inspiration -> Guidance -> Other -> Stat/Skill
+  const breakdownTerms: { label: string; value: number; isFirst?: boolean; kind: string }[] = [];
+  if (result) {
+    const statMod = result.stat_total_modifier ?? result.modifier + result.proficiency;
+    const bardicBonus = result.bardic_bonus ?? 0;
+    const guidanceBonus = result.guidance_bonus ?? 0;
+    const otherBonus =
+      result.other_bonus ?? result.bonus - bardicBonus - guidanceBonus;
+
+    breakdownTerms.push({ label: 'd20', value: result.roll, isFirst: true, kind: 'd20' });
+    if (bardicBonus > 0) {
+      breakdownTerms.push({ label: 'Bardic Inspiration', value: bardicBonus, kind: 'bardic' });
+    }
+    if (guidanceBonus > 0) {
+      breakdownTerms.push({ label: 'Guidance', value: guidanceBonus, kind: 'guidance' });
+    }
+    if (otherBonus !== 0) {
+      breakdownTerms.push({ label: 'โบนัสอื่น', value: otherBonus, kind: 'other' });
+    }
+    breakdownTerms.push({ label: result.stat, value: statMod, kind: 'stat' });
+  }
+
+  const equationText = breakdownTerms
+    .map((t, idx) =>
+      idx === 0 ? `${t.value}` : t.value >= 0 ? `+ ${t.value}` : `- ${Math.abs(t.value)}`,
+    )
+    .join(' ');
 
   return (
     <div
@@ -149,6 +175,9 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
         <div className="roll-modal__skill">
           {chk.skill_label_th} ({chk.skill_name}) · {chk.stat} {chk.total_modifier >= 0 ? `+${chk.total_modifier}` : chk.total_modifier}
         </div>
+        {(chk.dc_adjustment ?? 0) < 0 && chk.dc_adjustment_reason && (
+          <div className="roll-dc-bonus-pill">{chk.dc_adjustment_reason}</div>
+        )}
 
         {errorMsg && (
           <div className="roll-modal__error" role="alert">
@@ -223,17 +252,32 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
 
               {revealed ? (
                 <>
-                  <div className="roll-result-box__formula">
-                    d20 + โบนัส ({totalBonus >= 0 ? `+${totalBonus}` : totalBonus})
+                  <div className="roll-breakdown-chips" aria-label="รายละเอียดการบวกเต๋า">
+                    {breakdownTerms.map((t, idx) => (
+                      <span
+                        key={`${t.kind}-${idx}`}
+                        className={`roll-breakdown-chip roll-breakdown-chip--${t.kind} tabular-nums`}
+                      >
+                        <span className="roll-breakdown-chip__label">{t.label}</span>
+                        <strong className="roll-breakdown-chip__val">
+                          {t.isFirst ? t.value : t.value >= 0 ? `+${t.value}` : `${t.value}`}
+                        </strong>
+                      </span>
+                    ))}
                   </div>
                   <div className="roll-result-box__numbers tabular-nums">
                     {result.previous_roll !== null && (
                       <span className="roll-result-box__old">{result.previous_roll}</span>
                     )}
                     <span className="roll-result-box__big">
-                      {result.roll} {totalBonus >= 0 ? `+ ${totalBonus}` : `- ${Math.abs(totalBonus)}`} = {result.total}
+                      {equationText} = {result.total}
                     </span>
                   </div>
+                  {(result.dc_adjustment ?? 0) < 0 && result.dc_adjustment_reason && (
+                    <div className="roll-result-box__formula">
+                      {result.dc_adjustment_reason}
+                    </div>
+                  )}
 
                   {result.nat_badge && (
                     <div

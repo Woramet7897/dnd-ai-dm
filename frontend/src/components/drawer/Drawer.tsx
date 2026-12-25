@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { DrawerTabId, useGame } from '../../context/GameContext';
 import { CharacterTab } from './CharacterTab';
 import { InventoryTab } from './InventoryTab';
+import { PartyTab } from './PartyTab';
 import { QuestsTab } from './QuestsTab';
 import { SpellsTab } from './SpellsTab';
 
 const ALL_TABS: { id: DrawerTabId; label: string }[] = [
   { id: 'character', label: 'ตัวละคร' },
+  { id: 'party', label: 'ปาร์ตี้' },
   { id: 'inventory', label: 'สัมภาระ' },
   { id: 'quests', label: 'ภารกิจ' },
   { id: 'spells', label: 'เวทมนตร์' },
 ];
 
 export function Drawer() {
+  const navigate = useNavigate();
   const {
     drawerOpen,
     drawerTab,
@@ -112,6 +116,17 @@ export function Drawer() {
             <>
               {drawerTab === 'character' && sceneState.drawer_character && (
                 <CharacterTab character={sceneState.drawer_character} />
+              )}
+              {drawerTab === 'party' && sceneState.drawer_party && (
+                <PartyTab
+                  party={sceneState.drawer_party}
+                  onTalk={(npcId) => {
+                    closeDrawer();
+                    navigate(`/npc/${encodeURIComponent(npcId)}`);
+                  }}
+                  onStateUpdated={handleStateUpdated}
+                  onNotice={setToast}
+                />
               )}
               {drawerTab === 'inventory' && sceneState.drawer_inventory && (
                 <InventoryTab

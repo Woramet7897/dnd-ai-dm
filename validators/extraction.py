@@ -396,8 +396,8 @@ def _validate_extraction_output_inner(
                             cur_room = copy.deepcopy(cur_room)
                             dyn_rooms[cur_loc_id] = cur_room
                         r_npcs = cur_room.setdefault("npcs", [])
-                        if valid_npc["name"] not in r_npcs:
-                            r_npcs.append(valid_npc["name"])
+                        if real_id not in r_npcs:
+                            r_npcs.append(real_id)
                 except Exception:
                     pass
                 logger.info(f"Registered dynamic NPC '{valid_npc['name']}' as '{real_id}' in world_state.")

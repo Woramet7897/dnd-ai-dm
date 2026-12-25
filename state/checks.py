@@ -119,6 +119,25 @@ def check_inspiration_trigger(
     return False
 
 
+def _consume_bardic_inspiration(player_state: Dict[str, Any]) -> bool:
+    """Decrement Bardic Inspiration current charge in both top-level and class_resources dicts."""
+    bi = player_state.get("bardic_inspiration")
+    cr_bi = (player_state.get("class_resources") or {}).get("bardic_inspiration")
+    cur = 0
+    if isinstance(bi, dict):
+        cur = int(bi.get("current", 0) or 0)
+    elif isinstance(cr_bi, dict):
+        cur = int(cr_bi.get("current", 0) or 0)
+    if cur <= 0:
+        return False
+    next_cur = cur - 1
+    if isinstance(bi, dict):
+        bi["current"] = next_cur
+    if isinstance(cr_bi, dict):
+        cr_bi["current"] = next_cur
+    return True
+
+
 def resolve_check(
     stat: str,
     difficulty: str,
@@ -129,6 +148,10 @@ def resolve_check(
     bonus_dice: Optional[str] = None,
     skill: Optional[str] = None,
     use_inspiration: bool = False,
+    use_bardic_inspiration: bool = False,
+    use_guidance: bool = False,
+    dc_adjustment: int = 0,
+    dc_adjustment_reason: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Resolve a D&D 5e ability check using the difficulty enum.
@@ -139,7 +162,7 @@ def resolve_check(
         raise ValueError(
             f"Unknown difficulty '{difficulty}'. Must be one of: {list(DIFFICULTY_TO_DC.keys())}"
         )
-    dc = DIFFICULTY_TO_DC[difficulty]
+    dc = max(5, DIFFICULTY_TO_DC[difficulty] + int(dc_adjustment or 0))
 
     stats = state.get("stats", {})
     stat_value = stats.get(stat, 10)
@@ -164,11 +187,31 @@ def resolve_check(
 
     bond_info = state.get("party_bond_bonuses", {}) if isinstance(state.get("party_bond_bonuses"), dict) else {}
 
-    if not bonus_dice:
-        if "bardic_inspired" in cond_set:
-            bonus_dice = "1d6"
+    bardic_bonus = 0
+    guidance_bonus = 0
+    other_dice_bonus = 0
+
+    if use_bardic_inspiration or use_guidance:
+        if use_bardic_inspiration:
+            if "bardic_inspired" in cond_set or _consume_bardic_inspiration(state):
+                bardic_bonus = state_manager._roll_dice("1d6")
+        if use_guidance:
+            guidance_bonus = state_manager._roll_dice("1d4")
+        elif bond_info.get("auto_guidance"):
+            guidance_bonus = state_manager._roll_dice("1d4")
+    else:
+        if bonus_dice:
+            dval = state_manager._roll_dice(bonus_dice)
+            if bonus_dice == "1d6":
+                bardic_bonus = dval
+            elif bonus_dice == "1d4":
+                guidance_bonus = dval
+            else:
+                other_dice_bonus = dval
+        elif "bardic_inspired" in cond_set:
+            bardic_bonus = state_manager._roll_dice("1d6")
         elif "guidance" in cond_set or bond_info.get("auto_guidance"):
-            bonus_dice = "1d4"
+            guidance_bonus = state_manager._roll_dice("1d4")
 
     skill_key = skill_low.replace(" ", "_")
     bond_bonus = int(bond_info.get("skill_bonuses", {}).get(skill_key, 0)) if skill_key else 0
@@ -200,8 +243,8 @@ def resolve_check(
     critical = (roll == 20)
     fumble = (roll == 1)
 
-    dice_bonus = state_manager._roll_dice(bonus_dice) if bonus_dice else 0
-    bonus = dice_bonus + bond_bonus + peacemaker_bonus
+    other_bonus = other_dice_bonus + bond_bonus + peacemaker_bonus
+    bonus = bardic_bonus + guidance_bonus + other_bonus
 
     total = roll + modifier + prof_contribution + bonus
 
@@ -221,8 +264,13 @@ def resolve_check(
         "modifier":          modifier,
         "proficiency":       prof_contribution,
         "bonus":             bonus,
+        "bardic_bonus":      bardic_bonus,
+        "guidance_bonus":    guidance_bonus,
+        "other_bonus":       other_bonus,
         "bond_bonus":        bond_bonus,
         "peacemaker_bonus":  peacemaker_bonus,
+        "dc_adjustment":     int(dc_adjustment or 0),
+        "dc_adjustment_reason": dc_adjustment_reason,
         "total":             total,
         "dc":                dc,
         "difficulty":        difficulty,
@@ -626,6 +674,10 @@ def begin_pending_check(
     proficient: bool = False,
     bonus_dice: Optional[str] = None,
     skill: Optional[str] = None,
+    use_bardic_inspiration: bool = False,
+    use_guidance: bool = False,
+    dc_adjustment: int = 0,
+    dc_adjustment_reason: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Step 1 of Turn Check Flow (Rule #2):
@@ -641,6 +693,10 @@ def begin_pending_check(
         bonus_dice=bonus_dice,
         skill=skill,
         use_inspiration=False,
+        use_bardic_inspiration=use_bardic_inspiration,
+        use_guidance=use_guidance,
+        dc_adjustment=dc_adjustment,
+        dc_adjustment_reason=dc_adjustment_reason,
     )
     can_reroll = (get_inspiration(player_state) > 0) and (not res.get("success", False))
     pending_obj = {

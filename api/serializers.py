@@ -40,6 +40,7 @@ from api.schemas import (
     CombatStateDTO,
     CombatVictoryDTO,
     CombatWeaponOptionDTO,
+    CompanionBondPerkDTO,
     CreationCatalogResponse,
     CurrencyDTO,
     DeathSaveRollDTO,
@@ -48,6 +49,7 @@ from api.schemas import (
     DrawerCharacterDTO,
     DrawerInventoryDTO,
     DrawerItemDTO,
+    DrawerPartyDTO,
     DrawerQuestDTO,
     DrawerQuestsDTO,
     DrawerSpellDTO,
@@ -61,6 +63,7 @@ from api.schemas import (
     NoticeBoardCardDTO,
     NpcDetailDTO,
     NpcPageStateDTO,
+    PartyCompanionDTO,
     PendingCheckResultDTO,
     PendingNarrationDTO,
     PendingStateExtractionDTO,
@@ -357,6 +360,7 @@ def serialize_game_session(
         is_wanted=is_wanted,
         bounty=bounty,
         pending_level_up_choices=pending_lvl,
+        party_count=len((world.get("party") or {}).get("companions") or []),
         has_pending_narration=has_pending,
         pending_narration_status=state_manager.PENDING_NARRATION_STATUS_TEXT if has_pending else None,
     )
@@ -1223,6 +1227,8 @@ def _build_check_preview_dto(
         total_modifier=total_mod,
         chance_pct=chance,
         has_advantage=has_adv,
+        dc_adjustment=int(check_spec.get("dc_adjustment", 0) or 0),
+        dc_adjustment_reason=check_spec.get("dc_adjustment_reason"),
     )
 
 
@@ -1253,14 +1259,22 @@ def get_available_check_bonuses(
 
     bi = player.get("bardic_inspiration") or (player.get("class_resources") or {}).get("bardic_inspiration")
     bi_cur = int(bi.get("current", 0) or 0) if isinstance(bi, dict) else 0
+    bi_max = int(bi.get("max", 0) or 0) if isinstance(bi, dict) else 0
     if bi_cur > 0 or "bardic_inspired" in conds:
+        bi_label = (
+            f"Bardic Inspiration (+1d6) · เหลือ {bi_cur}/{bi_max}"
+            if bi_max > 0
+            else "Bardic Inspiration (+1d6)"
+        )
         options.append(
             CheckBonusOptionDTO(
                 id="bardic_inspiration",
-                label="Bardic Inspiration (+1d6)",
+                label=bi_label,
                 description="บวกเต๋า 1d6 จากแรงบันดาลใจกวี",
                 kind="bonus_dice",
                 value="1d6",
+                remaining=bi_cur if bi_max > 0 else None,
+                max_charges=bi_max if bi_max > 0 else None,
             )
         )
 
@@ -1340,6 +1354,12 @@ def serialize_pending_check(
         modifier=int(res.get("modifier", 0) or 0),
         proficiency=int(res.get("proficiency", 0) or 0),
         bonus=int(res.get("bonus", 0) or 0),
+        bardic_bonus=int(res.get("bardic_bonus", 0) or 0),
+        guidance_bonus=int(res.get("guidance_bonus", 0) or 0),
+        other_bonus=int(res.get("other_bonus", 0) or 0),
+        stat_total_modifier=int(res.get("modifier", 0) or 0) + int(res.get("proficiency", 0) or 0),
+        dc_adjustment=int(res.get("dc_adjustment", 0) or 0),
+        dc_adjustment_reason=res.get("dc_adjustment_reason"),
         total=int(res.get("total", 1) or 1),
         success=bool(res.get("success", False)),
         critical=crit,
@@ -1679,6 +1699,92 @@ def serialize_drawer_spells(
     )
 
 
+def _approval_tier_label_th(approval: int) -> str:
+    if approval >= 90:
+        return "คู่หูร่วมสาบาน"
+    if approval >= 75:
+        return "สหายรู้ใจ"
+    if approval >= 60:
+        return "เป็นมิตร"
+    if approval >= 40:
+        return "เป็นกลาง"
+    return "ระแวง"
+
+
+def serialize_drawer_party(player: Dict[str, Any], world: Dict[str, Any]) -> DrawerPartyDTO:
+    cs = world.get("combat_state")
+    combat_active = isinstance(cs, dict) and cs.get("status") == "active"
+    bond_summary = state_manager.get_party_bond_bonuses(world, player)
+    companions_raw = (world.get("party") or {}).get("companions") or []
+
+    comp_dtos: List[PartyCompanionDTO] = []
+    for comp in companions_raw:
+        if not isinstance(comp, dict):
+            continue
+        cid = str(comp.get("id") or comp.get("name") or "")
+        if not cid:
+            continue
+        app_info = state_manager.get_companion_approval(world, cid)
+        approval = int(app_info.get("approval", comp.get("approval", 50)) or 50)
+        approval = max(0, min(100, approval))
+
+        hp_raw = comp.get("hp")
+        if isinstance(hp_raw, dict):
+            hp_cur = max(0, int(hp_raw.get("current", 10) or 0))
+            hp_max = max(1, int(hp_raw.get("max", max(hp_cur, 10)) or 10))
+        elif isinstance(hp_raw, (int, float)):
+            hp_cur = max(0, int(hp_raw))
+            hp_max = max(1, int(hp_raw))
+        else:
+            hp_cur, hp_max = 14, 14
+
+        perk_raw = state_manager.get_companion_bond_perk(comp, approval)
+        perk_dto = (
+            CompanionBondPerkDTO(
+                id=str(perk_raw.get("id") or ""),
+                tier=str(perk_raw.get("tier") or ""),
+                name=str(perk_raw.get("name") or ""),
+                description=str(perk_raw.get("description") or ""),
+            )
+            if isinstance(perk_raw, dict)
+            else None
+        )
+
+        comp_dtos.append(
+            PartyCompanionDTO(
+                id=cid,
+                name=str(comp.get("name") or cid.replace("_", " ").title()),
+                role=str(comp.get("role") or comp.get("class") or ""),
+                hp_current=hp_cur,
+                hp_max=hp_max,
+                ac=int(comp.get("ac", 10) or 10),
+                approval=approval,
+                approval_label_th=_approval_tier_label_th(approval),
+                persona_seed=str(comp.get("persona_seed") or ""),
+                bond_perk=perk_dto,
+                can_dismiss=not combat_active,
+                dismiss_disabled_reason=COMBAT_LOCK_REASON_TH if combat_active else None,
+            )
+        )
+
+    active_perks = [
+        CompanionBondPerkDTO(
+            id=str(p.get("id") or ""),
+            tier=str(p.get("tier") or ""),
+            name=str(p.get("name") or ""),
+            description=str(p.get("description") or ""),
+        )
+        for p in (bond_summary.get("active_perks") or [])
+        if isinstance(p, dict)
+    ]
+
+    return DrawerPartyDTO(
+        companions=comp_dtos,
+        max_companions=state_manager.MAX_PARTY_COMPANIONS,
+        active_perks=active_perks,
+    )
+
+
 def _serialize_room_npcs(room: Dict[str, Any], world: Dict[str, Any]) -> List[SceneNpcSummaryDTO]:
     npc_cat = _load_npc_catalog()
     gen_npcs = world.get("generated_npcs") if isinstance(world.get("generated_npcs"), dict) else {}
@@ -1687,18 +1793,24 @@ def _serialize_room_npcs(room: Dict[str, Any], world: Dict[str, Any]) -> List[Sc
     out: List[SceneNpcSummaryDTO] = []
     seen = set()
     for nid in room_npc_ids:
-        if nid in seen:
-            continue
-        seen.add(nid)
-        n_data = npc_cat.get(nid) or gen_npcs.get(nid)
+        resolved_id = str(nid)
+        n_data = npc_cat.get(resolved_id) or gen_npcs.get(resolved_id)
         if not isinstance(n_data, dict):
+            # Legacy fallback: room["npcs"] may hold a generated NPC's display name instead of its ID
+            for gk, gv in gen_npcs.items():
+                if isinstance(gv, dict) and str(gv.get("name") or "") == resolved_id:
+                    resolved_id = str(gk)
+                    n_data = gv
+                    break
+        if not isinstance(n_data, dict) or resolved_id in seen:
             continue
+        seen.add(resolved_id)
         out.append(
             SceneNpcSummaryDTO(
-                id=str(nid),
-                name=str(n_data.get("name") or str(nid).replace("_", " ").title()),
+                id=resolved_id,
+                name=str(n_data.get("name") or resolved_id.replace("_", " ").title()),
                 role=str(n_data.get("role") or ""),
-                attitude=int(rels.get(nid, 0) or 0),
+                attitude=int(rels.get(resolved_id, 0) or 0),
                 has_secret=bool(n_data.get("secret")),
             )
         )
@@ -1780,6 +1892,7 @@ def serialize_scene_state(
         pending_state_extraction=pending_state_ext,
         pending_check=serialize_pending_check(world.get("pending_check"), player),
         drawer_character=serialize_drawer_character(player),
+        drawer_party=serialize_drawer_party(player, world),
         drawer_inventory=serialize_drawer_inventory(player, world, room, combat_active),
         drawer_quests=serialize_drawer_quests(world, room, combat_active),
         drawer_spells=serialize_drawer_spells(player, world),
@@ -2709,9 +2822,18 @@ def _resolve_npc_dict(npc_id: str, world: Dict[str, Any]) -> Optional[Dict[str, 
     gen_npcs = world.get("generated_npcs") if isinstance(world.get("generated_npcs"), dict) else {}
     if npc_id in gen_npcs and isinstance(gen_npcs[npc_id], dict):
         return gen_npcs[npc_id]
+    party = world.get("party") if isinstance(world.get("party"), dict) else {}
+    for list_key in ("companions", "former_companions"):
+        for comp in party.get(list_key) or []:
+            if isinstance(comp, dict) and str(comp.get("id") or "") == npc_id:
+                return comp
     npc_cat = _load_npc_catalog()
     if npc_id in npc_cat and isinstance(npc_cat[npc_id], dict):
         return npc_cat[npc_id]
+    for list_key in ("companions", "former_companions"):
+        for comp in party.get(list_key) or []:
+            if isinstance(comp, dict) and str(comp.get("name") or "") == npc_id:
+                return comp
     resolved = state_manager.resolve_npc(npc_id, world)
     return resolved if isinstance(resolved, dict) else None
 
@@ -2808,6 +2930,33 @@ def serialize_npc_detail(
         else (f"{name} ไม่มีของให้ขโมย" if not targets else None)
     )
 
+    party_full = len(companions) >= state_manager.MAX_PARTY_COMPANIONS
+    if is_comp:
+        can_recruit = False
+        recruit_reason: Optional[str] = "อยู่ในปาร์ตี้แล้ว"
+        can_dismiss = not combat_active
+        dismiss_reason: Optional[str] = COMBAT_LOCK_REASON_TH if combat_active else None
+    elif combat_active:
+        can_recruit = False
+        recruit_reason = COMBAT_LOCK_REASON_TH
+        can_dismiss = False
+        dismiss_reason = None
+    elif party_full:
+        can_recruit = False
+        recruit_reason = f"ปาร์ตี้เต็มแล้ว ({len(companions)}/{state_manager.MAX_PARTY_COMPANIONS})"
+        can_dismiss = False
+        dismiss_reason = None
+    elif attitude < -20:
+        can_recruit = False
+        recruit_reason = "ความสัมพันธ์ต่ำเกินไป (ต้อง ≥ -20)"
+        can_dismiss = False
+        dismiss_reason = None
+    else:
+        can_recruit = True
+        recruit_reason = None
+        can_dismiss = False
+        dismiss_reason = None
+
     return NpcDetailDTO(
         id=str(npc_id),
         name=name,
@@ -2821,6 +2970,10 @@ def serialize_npc_detail(
         secret_text=raw_secret if secret_unlocked else None,
         is_companion=is_comp,
         companion_approval=comp_approval,
+        can_recruit=can_recruit,
+        recruit_disabled_reason=recruit_reason,
+        can_dismiss=can_dismiss,
+        dismiss_disabled_reason=dismiss_reason,
         passive_perception=dc,
         pickpocket_targets=targets,
         can_pickpocket=can_pp,

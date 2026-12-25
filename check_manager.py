@@ -173,9 +173,38 @@ EXCLUSION_RULES = [
 ]
 
 
+def evaluate_freeform_reasoning_bonus(action_text: str, skill_id: str) -> Tuple[int, Optional[str]]:
+    """
+    Evaluate whether a freeform social check provides clear reasoning or mutual trade-offs.
+    Returns (dc_adjustment, reason_th). Zero extra LLM calls.
+    """
+    if skill_id not in ("persuasion", "deception", "intimidation"):
+        return 0, None
+    text = (action_text or "").strip()
+    if not text or text.startswith("[") or len(text) < 28:
+        return 0, None
+
+    tradeoff_pat = (
+        r"(?:แบ่ง|หาร|50\s*/\s*50|แลก|ข้อเสนอ|เงื่อนไข|สัญญา|ส่วนแบ่ง|รับผิดชอบ|"
+        r"ให้เธอ|ให้คุณ|คุ้มครอง|ช่วยกัน|ร่วมมือ|ผลประโยชน์|offer|deal|split|trade|"
+        r"promise|fair|mutual|benefit)"
+    )
+    reasoning_pat = (
+        r"(?:เพราะ|เนื่องจาก|แต่|ถ้า|หาก|ดังนั้น|ในเมื่อ|ไม่ใช่รึไง|ไม่ใช่หรือ|"
+        r"เพื่อ|จะได้|เหตุผล|พิสูจน์|หลักฐาน|because|since|if\b|therefore|proof|reason|evidence)"
+    )
+    has_tradeoff = bool(re.search(tradeoff_pat, text, re.IGNORECASE))
+    has_reasoning = bool(re.search(reasoning_pat, text, re.IGNORECASE))
+
+    if (has_tradeoff and has_reasoning) or (len(text) >= 45 and (has_tradeoff or has_reasoning)):
+        return -2, "ข้อเสนอมีเหตุผลชัดเจน (DC -2)"
+    return 0, None
+
+
 def detect_action_skill_check(
     action_text: str,
     player_state: Optional[Dict[str, Any]] = None,
+    is_freeform: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """
     Detect if an action text requires an ability/skill check.
@@ -215,7 +244,14 @@ def detect_action_skill_check(
     for pat, skill_id, diff in KEYWORD_RULES:
         if skill_id != "stealth" and re.search(pat, raw_text, re.IGNORECASE):
             info = SKILL_MAP.get(skill_id, {"stat": "WIS", "name": skill_id.title(), "thai": skill_id})
-            return _build_check_spec(skill_id, info, diff, raw_text, player_state)
+            spec = _build_check_spec(skill_id, info, diff, raw_text, player_state)
+            if is_freeform:
+                adj, reason = evaluate_freeform_reasoning_bonus(raw_text, skill_id)
+                if adj != 0:
+                    spec["dc"] = max(5, spec["dc"] + adj)
+                    spec["dc_adjustment"] = adj
+                    spec["dc_adjustment_reason"] = reason
+            return spec
 
     return None
 
@@ -254,5 +290,7 @@ def _build_check_spec(
         "proficiency": prof_bonus,
         "is_proficient": is_prof,
         "total_modifier": total_mod,
+        "dc_adjustment": 0,
+        "dc_adjustment_reason": None,
         "action_text": action_text,
     }

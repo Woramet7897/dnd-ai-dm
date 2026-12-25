@@ -37,7 +37,7 @@ export function SideRail({
         <span>ฉาก</span>
       </button>
 
-      {/* 2. ตัวละคร (Drawer trigger placeholder) */}
+      {/* 2. ตัวละคร (Drawer trigger) */}
       <button
         type="button"
         className="side-rail__btn"
@@ -48,6 +48,24 @@ export function SideRail({
           <path d="M4 21c1-4 4-6 8-6s7 2 8 6" />
         </svg>
         <span>ตัวละคร</span>
+      </button>
+
+      {/* 2.5 ปาร์ตี้ (Drawer trigger) */}
+      <button
+        type="button"
+        className="side-rail__btn"
+        onClick={() => onOpenDrawer('party')}
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <circle cx="9" cy="8" r="3.5" />
+          <path d="M2.5 20c.8-3.2 3.2-5 6.5-5s5.7 1.8 6.5 5" />
+          <circle cx="17" cy="9" r="2.5" />
+          <path d="M16 14.5c2.4.2 4.3 1.7 5 4.5" />
+        </svg>
+        <span>ปาร์ตี้</span>
+        {(flags.party_count ?? 0) > 0 && (
+          <span className="side-rail__badge tabular-nums">{flags.party_count}</span>
+        )}
       </button>
 
       {/* 3. สัมภาระ (Drawer trigger placeholder) */}

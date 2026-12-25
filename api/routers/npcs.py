@@ -14,6 +14,7 @@ import state_manager
 from api.routers.scene import _require_session, _stream_turn_events
 from api.schemas import (
     NpcPageStateDTO,
+    NpcPartyActionResponse,
     NpcTalkRequest,
     PickpocketRequest,
     PickpocketResponse,
@@ -146,6 +147,92 @@ def pickpocket_npc(npc_id: str, req: PickpocketRequest) -> PickpocketResponse:
         bounty_added=int(pp_res.get("bounty_added", 0) or 0),
         guard_confrontation=bool(pp_res.get("guard_confrontation", False)),
         message_th=msg_th,
+        npc=updated_npc,
+        state=serialize_scene_state(char_name, player, world),
+    )
+
+
+@router.post("/{npc_id}/recruit", response_model=NpcPartyActionResponse)
+def recruit_npc_to_party(npc_id: str) -> NpcPartyActionResponse:
+    char_name, player, world = _require_session()
+    if isinstance(world.get("combat_state"), dict) and world["combat_state"].get("status") == "active":
+        raise HTTPException(status_code=400, detail="ไม่สามารถชวนเข้าปาร์ตี้ขณะต่อสู้ได้")
+
+    npc_source = _resolve_npc_dict(npc_id, world)
+    if npc_source is None:
+        raise HTTPException(status_code=404, detail=f"ไม่พบ NPC '{npc_id}'")
+
+    comp_data = copy.deepcopy(npc_source)
+    comp_data["id"] = npc_id
+    comp_data.setdefault("name", npc_id.replace("_", " ").title())
+    comp_data.setdefault("role", "")
+    hp_raw = comp_data.get("hp")
+    if isinstance(hp_raw, dict):
+        hp_max = max(1, int(hp_raw.get("max", hp_raw.get("current", 14)) or 14))
+        hp_cur = max(1, min(hp_max, int(hp_raw.get("current", hp_max) or hp_max)))
+        comp_data["hp"] = {"current": hp_cur, "max": hp_max}
+    elif isinstance(hp_raw, (int, float)):
+        hp_v = max(1, int(hp_raw))
+        comp_data["hp"] = {"current": hp_v, "max": hp_v}
+    else:
+        comp_data["hp"] = {"current": 14, "max": 14}
+    comp_data.setdefault("ac", 13)
+    comp_data.setdefault(
+        "stats",
+        {"STR": 12, "DEX": 12, "CON": 12, "INT": 10, "WIS": 10, "CHA": 10},
+    )
+    if not comp_data.get("attacks"):
+        comp_data["attacks"] = [
+            {
+                "name": "Weapon Strike",
+                "attack_bonus": 3,
+                "damage": "1d6+1",
+                "damage_type": "slashing",
+                "ranged": False,
+            }
+        ]
+
+    res = state_manager.recruit_companion(comp_data, world)
+    status = res.get("status")
+    if status == "party_full":
+        raise HTTPException(
+            status_code=400,
+            detail=f"ปาร์ตี้เต็มแล้ว (สูงสุด {state_manager.MAX_PARTY_COMPANIONS} คน)",
+        )
+
+    state_manager.get_party_bond_bonuses(world, player)
+    _persist(char_name, player, world)
+    npc_name = str(comp_data.get("name") or npc_id)
+    msg_th = (
+        f"{npc_name} อยู่ในปาร์ตี้แล้ว"
+        if status == "already_in_party"
+        else f"ชวน {npc_name} เข้าปาร์ตี้เรียบร้อยแล้ว"
+    )
+    updated_npc = serialize_npc_detail(npc_id, player, world)
+    return NpcPartyActionResponse(
+        ok=True,
+        message_th=msg_th,
+        npc=updated_npc,
+        state=serialize_scene_state(char_name, player, world),
+    )
+
+
+@router.post("/{npc_id}/dismiss", response_model=NpcPartyActionResponse)
+def dismiss_npc_from_party(npc_id: str) -> NpcPartyActionResponse:
+    char_name, player, world = _require_session()
+    try:
+        state_manager.dismiss_companion(npc_id, world)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    state_manager.get_party_bond_bonuses(world, player)
+    _persist(char_name, player, world)
+    npc_source = _resolve_npc_dict(npc_id, world) or {}
+    npc_name = str(npc_source.get("name") or npc_id)
+    updated_npc = serialize_npc_detail(npc_id, player, world)
+    return NpcPartyActionResponse(
+        ok=True,
+        message_th=f"ปลด {npc_name} ออกจากปาร์ตี้แล้ว",
         npc=updated_npc,
         state=serialize_scene_state(char_name, player, world),
     )

@@ -64,6 +64,7 @@ export interface ShellContextFlagsDTO {
   is_wanted: boolean;
   bounty: number;
   pending_level_up_choices: number;
+  party_count?: number;
   has_pending_narration: boolean;
   pending_narration_status: string | null;
 }
@@ -306,6 +307,8 @@ export interface ChoiceCheckPreviewDTO {
   total_modifier: number;
   chance_pct: number;
   has_advantage: boolean;
+  dc_adjustment?: number;
+  dc_adjustment_reason?: string | null;
 }
 
 export interface SceneChoiceDTO {
@@ -332,6 +335,8 @@ export interface CheckBonusOptionDTO {
   description: string;
   kind: 'bonus_dice' | 'advantage';
   value: string;
+  remaining?: number | null;
+  max_charges?: number | null;
 }
 
 export interface PendingCheckResultDTO {
@@ -344,6 +349,12 @@ export interface PendingCheckResultDTO {
   modifier: number;
   proficiency: number;
   bonus: number;
+  bardic_bonus?: number;
+  guidance_bonus?: number;
+  other_bonus?: number;
+  stat_total_modifier?: number;
+  dc_adjustment?: number;
+  dc_adjustment_reason?: string | null;
   total: number;
   success: boolean;
   critical: boolean;
@@ -467,6 +478,34 @@ export interface DrawerSpellsDTO {
   leveled_spells: DrawerSpellDTO[];
 }
 
+export interface CompanionBondPerkDTO {
+  id: string;
+  tier: string;
+  name: string;
+  description: string;
+}
+
+export interface PartyCompanionDTO {
+  id: string;
+  name: string;
+  role: string;
+  hp_current: number;
+  hp_max: number;
+  ac: number;
+  approval: number;
+  approval_label_th: string;
+  persona_seed: string;
+  bond_perk: CompanionBondPerkDTO | null;
+  can_dismiss: boolean;
+  dismiss_disabled_reason: string | null;
+}
+
+export interface DrawerPartyDTO {
+  companions: PartyCompanionDTO[];
+  max_companions: number;
+  active_perks: CompanionBondPerkDTO[];
+}
+
 export interface SceneStateDTO {
   session: GameSessionDTO;
   is_safe_location: boolean;
@@ -482,6 +521,7 @@ export interface SceneStateDTO {
   pending_state_extraction: PendingStateExtractionDTO | null;
   pending_check: PendingCheckResultDTO | null;
   drawer_character: DrawerCharacterDTO | null;
+  drawer_party?: DrawerPartyDTO | null;
   drawer_inventory: DrawerInventoryDTO | null;
   drawer_quests: DrawerQuestsDTO | null;
   drawer_spells: DrawerSpellsDTO | null;
@@ -503,6 +543,9 @@ export interface BeginCheckRequest {
   skill?: string | null;
   advantage?: boolean;
   bonus_dice?: string | null;
+  bonus_ids?: string[];
+  dc_adjustment?: number;
+  dc_adjustment_reason?: string | null;
 }
 
 export interface DrawerActionResponse {
@@ -769,10 +812,21 @@ export interface NpcDetailDTO {
   secret_text: string | null;
   is_companion: boolean;
   companion_approval: number | null;
+  can_recruit?: boolean;
+  recruit_disabled_reason?: string | null;
+  can_dismiss?: boolean;
+  dismiss_disabled_reason?: string | null;
   passive_perception: number;
   pickpocket_targets: PickpocketTargetItemDTO[];
   can_pickpocket: boolean;
   pickpocket_disabled_reason: string | null;
+}
+
+export interface NpcPartyActionResponse {
+  ok: boolean;
+  message_th: string;
+  npc: NpcDetailDTO;
+  state: SceneStateDTO;
 }
 
 export interface NpcPageStateDTO {
@@ -1294,10 +1348,10 @@ export const apiClient = {
       body: JSON.stringify(req),
     }),
   getSceneState: () => requestJson<SceneStateDTO>('/api/state'),
-  prepareCheck: (action_text: string) =>
+  prepareCheck: (action_text: string, is_freeform = false) =>
     requestJson<PrepareCheckResponse>('/api/scene/check/prepare', {
       method: 'POST',
-      body: JSON.stringify({ action_text }),
+      body: JSON.stringify({ action_text, is_freeform }),
     }),
   beginCheck: (req: BeginCheckRequest) =>
     requestJson<PendingCheckResultDTO>('/api/scene/check/begin', {
@@ -1351,6 +1405,11 @@ export const apiClient = {
     }),
   dropConcentration: () =>
     requestJson<DrawerActionResponse>('/api/spells/drop-concentration', { method: 'POST' }),
+  dismissPartyCompanion: (npc_id: string) =>
+    requestJson<DrawerActionResponse>('/api/party/dismiss', {
+      method: 'POST',
+      body: JSON.stringify({ npc_id }),
+    }),
   getCombatState: () => requestJson<CombatStateDTO>('/api/combat'),
   performCombatAction: (req: CombatActionRequest) =>
     requestJson<CombatActionResponse>('/api/combat/action', {
@@ -1379,6 +1438,14 @@ export const apiClient = {
     requestJson<PickpocketResponse>(`/api/npcs/${encodeURIComponent(npcId)}/pickpocket`, {
       method: 'POST',
       body: JSON.stringify({ item_id }),
+    }),
+  recruitNpc: (npcId: string) =>
+    requestJson<NpcPartyActionResponse>(`/api/npcs/${encodeURIComponent(npcId)}/recruit`, {
+      method: 'POST',
+    }),
+  dismissNpc: (npcId: string) =>
+    requestJson<NpcPartyActionResponse>(`/api/npcs/${encodeURIComponent(npcId)}/dismiss`, {
+      method: 'POST',
     }),
   getTownState: () => requestJson<TownStateDTO>('/api/town'),
   buyShopItem: (shopId: string, item_id: string) =>

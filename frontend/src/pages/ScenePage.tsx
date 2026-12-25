@@ -155,12 +155,12 @@ export function ScenePage() {
   );
 
   const submitActionText = useCallback(
-    async (text: string) => {
+    async (text: string, isFreeform = false) => {
       const clean = text.trim();
       if (!clean || runStatus !== 'idle') return;
       setToast(null);
       try {
-        const prep = await apiClient.prepareCheck(clean);
+        const prep = await apiClient.prepareCheck(clean, isFreeform);
         if (prep.requires_check && prep.check) {
           setPreparedCheck(prep);
           setRollModalOpen(true);
@@ -177,7 +177,7 @@ export function ScenePage() {
 
   const handleChoiceSelect = useCallback(
     (choice: SceneChoiceDTO) => {
-      void submitActionText(choice.text);
+      void submitActionText(choice.text, false);
     },
     [submitActionText],
   );
@@ -504,7 +504,7 @@ export function ScenePage() {
           className="action-composer"
           onSubmit={(ev) => {
             ev.preventDefault();
-            void submitActionText(composerText);
+            void submitActionText(composerText, true);
           }}
         >
           <input

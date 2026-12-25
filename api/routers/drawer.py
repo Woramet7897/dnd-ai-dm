@@ -9,6 +9,7 @@ from api.schemas import (
     CastSpellRequest,
     DrawerActionResponse,
     InventoryItemRequest,
+    PartyDismissRequest,
 )
 from api.serializers import is_spell_castable_out_of_combat, serialize_scene_state
 from api.session_store import session_store
@@ -150,5 +151,21 @@ def drop_concentration() -> DrawerActionResponse:
     return DrawerActionResponse(
         ok=True,
         message="เลิกสมาธิเวทมนตร์แล้ว",
+        state=serialize_scene_state(char_name, player, world),
+    )
+
+
+@router.post("/party/dismiss", response_model=DrawerActionResponse)
+def dismiss_party_companion(req: PartyDismissRequest) -> DrawerActionResponse:
+    char_name, player, world = _require_session()
+    try:
+        state_manager.dismiss_companion(req.npc_id, world)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    state_manager.get_party_bond_bonuses(world, player)
+    _persist(char_name, player, world)
+    return DrawerActionResponse(
+        ok=True,
+        message="ปลดสหายออกจากปาร์ตี้แล้ว",
         state=serialize_scene_state(char_name, player, world),
     )

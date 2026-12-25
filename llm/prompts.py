@@ -54,9 +54,11 @@ SINGLE_PASS_DIRECTIVE = (
     '    "add_item_id": null,\n'
     '    "remove_item_id": null,\n'
     '    "gold_change": null,\n'
-    '    "move_to_location_id": null\n'
+    '    "move_to_location_id": null,\n'
+    '    "recruit_companion_id": null\n'
     '  },\n'
     '  "requires_roll": null,\n'
+    '  "generated_npcs": null,\n'
     '  "combat_start": null,\n'
     '  "world_updates": null,\n'
     '  "npc_relationship_change": null,\n'
@@ -67,6 +69,7 @@ SINGLE_PASS_DIRECTIVE = (
     "- suggestions: exactly 3 short actions (under 10 words each, in Thai). Include at least 1-2 expressive dialogue or roleplay options when NPCs/companions are present. If an action involves a skill check or uses the player's Class/Background identity, prefix it in brackets like Tabletop D&D / BG3 (e.g. '[Persuasion] เจรจาขอต่อรองอย่างสุภาพ', '[Insight] สังเกตพิรุธในแววตา', '[Deception] โกหกปั้นน้ำเป็นตัว', '[Bard] ร้องเพลงกล่อมให้คลายกังวล').\n"
     "- If gold was earned or spent, set gold_change to integer (e.g. 5, -2) otherwise null.\n"
     "- If player moved to another room, set move_to_location_id otherwise null.\n"
+    "- If a new notable NPC or companion appears, define them in generated_npcs: {\"<alias>\": {\"name\": \"...\", \"role\": \"...\", \"persona_seed\": \"...\", \"hp\": 14, \"ac\": 13, \"stats\": {\"STR\":12,\"DEX\":12,\"CON\":12,\"INT\":10,\"WIS\":10,\"CHA\":10}, \"attacks\": [{\"name\":\"Longsword\",\"attack_bonus\":4,\"damage\":\"1d8+2\",\"damage_type\":\"slashing\"}]}}. If an NPC or companion joins the player's party, set state_updates.recruit_companion_id to their alias or ID.\n"
     "- If action requires an ability check, set requires_roll to {\"stat\": \"STR\"|\"DEX\"|\"CON\"|\"INT\"|\"WIS\"|\"CHA\", \"difficulty\": \"easy\"|\"medium\"|\"hard\"} otherwise null.\n"
     "- If combat started, set combat_start to {\"enemies\": [\"enemy_id\"]} otherwise null.\n"
     "- If a new dungeon room, cave, or town area was discovered, set world_updates to {\"new_location\": {\"id\": \"unique_snake_id\", \"name\": \"Area Name\", \"type\": \"dungeon\"|\"wilderness\"|\"town\", \"description\": \"...\", \"exits\": {\"south\": \"<current_location_id>\", \"north\": null, \"east\": null, \"west\": null}, \"is_safe\": false}} otherwise null.\n"
