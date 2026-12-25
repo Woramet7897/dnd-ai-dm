@@ -273,11 +273,6 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
                       {equationText} = {result.total}
                     </span>
                   </div>
-                  {(result.dc_adjustment ?? 0) < 0 && result.dc_adjustment_reason && (
-                    <div className="roll-result-box__formula">
-                      {result.dc_adjustment_reason}
-                    </div>
-                  )}
 
                   {result.nat_badge && (
                     <div

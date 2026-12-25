@@ -82,6 +82,19 @@ export function CharacterTab({ character }: CharacterTabProps) {
             {character.inspiration_current} / {character.inspiration_max}
           </span>
         </div>
+        {(character.class_resources ?? []).map((res) => (
+          <div key={res.id} className="drawer-kv-row" title={res.recharge_th || undefined}>
+            <span className="drawer-kv-row__label">{res.label_th}</span>
+            <span className="drawer-kv-row__val tabular-nums">
+              {res.current} / {res.max}
+              {res.recharge_th ? (
+                <span style={{ color: 'var(--text-secondary)', fontSize: 11, fontWeight: 400 }}>
+                  {' '}· {res.recharge_th}
+                </span>
+              ) : null}
+            </span>
+          </div>
+        ))}
         <div className="drawer-kv-row">
           <span className="drawer-kv-row__label">ความเร็ว</span>
           <span className="drawer-kv-row__val tabular-nums">{character.speed} ft</span>

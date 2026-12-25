@@ -565,7 +565,13 @@ export function NpcPage() {
                 onClick={() => navigate(`/npc/${other.id}`)}
               >
                 <div className="npc-side-card__name">{other.name}</div>
-                {other.role && <div className="npc-side-card__role">{other.role}</div>}
+                {other.is_companion ? (
+                  <div className="npc-side-card__role" style={{ color: 'var(--accent-gold)' }}>
+                    สหายในปาร์ตี้
+                  </div>
+                ) : (
+                  other.role && <div className="npc-side-card__role">{other.role}</div>
+                )}
               </button>
             ))}
           </div>

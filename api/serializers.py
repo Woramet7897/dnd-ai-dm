@@ -47,6 +47,7 @@ from api.schemas import (
     DeathSaveStateDTO,
     DrawerAbilityDTO,
     DrawerCharacterDTO,
+    DrawerClassResourceDTO,
     DrawerInventoryDTO,
     DrawerItemDTO,
     DrawerPartyDTO,
@@ -1250,8 +1251,8 @@ def get_available_check_bonuses(
         options.append(
             CheckBonusOptionDTO(
                 id="guidance",
-                label="Guidance (+1d4)",
-                description="บวกเต๋า 1d4 จากคาถา Guidance",
+                label="Guidance (+1d4) · ไม่จำกัด",
+                description="บวกเต๋า 1d4 จากคาถา Guidance (Cantrip ไม่เสียสล็อตเวท)",
                 kind="bonus_dice",
                 value="1d4",
             )
@@ -1261,6 +1262,8 @@ def get_available_check_bonuses(
     bi_cur = int(bi.get("current", 0) or 0) if isinstance(bi, dict) else 0
     bi_max = int(bi.get("max", 0) or 0) if isinstance(bi, dict) else 0
     if bi_cur > 0 or "bardic_inspired" in conds:
+        lvl = int(player.get("level", 1) or 1)
+        recharge_th = "ฟื้นเมื่อพักสั้น/ยาว" if lvl >= 5 else "ฟื้นเมื่อพักยาว"
         bi_label = (
             f"Bardic Inspiration (+1d6) · เหลือ {bi_cur}/{bi_max}"
             if bi_max > 0
@@ -1270,7 +1273,7 @@ def get_available_check_bonuses(
             CheckBonusOptionDTO(
                 id="bardic_inspiration",
                 label=bi_label,
-                description="บวกเต๋า 1d6 จากแรงบันดาลใจกวี",
+                description=f"บวกเต๋า 1d6 จากแรงบันดาลใจกวี ({recharge_th})",
                 kind="bonus_dice",
                 value="1d6",
                 remaining=bi_cur if bi_max > 0 else None,
@@ -1425,6 +1428,52 @@ def serialize_drawer_character(player: Dict[str, Any]) -> DrawerCharacterDTO:
         )
         fs_name = fs_info["name"] if fs_info else ""
 
+    resource_meta: Dict[str, tuple[str, str]] = {
+        "bardic_inspiration": ("Bardic Inspiration", "ฟื้นเมื่อพักสั้น/ยาว" if level >= 5 else "ฟื้นเมื่อพักยาว"),
+        "second_wind": ("Second Wind", "ฟื้นเมื่อพักสั้น/ยาว"),
+        "action_surge": ("Action Surge", "ฟื้นเมื่อพักสั้น/ยาว"),
+        "superiority_dice": ("Superiority Dice", "ฟื้นเมื่อพักสั้น/ยาว"),
+        "rage": ("Rage", "ฟื้นเมื่อพักยาว"),
+        "channel_divinity": ("Channel Divinity", "ฟื้นเมื่อพักสั้น/ยาว"),
+        "channel_oath": ("Channel Oath", "ฟื้นเมื่อพักสั้น/ยาว"),
+        "lay_on_hands": ("Lay on Hands", "ฟื้นเมื่อพักยาว"),
+        "ki_points": ("Ki Points", "ฟื้นเมื่อพักสั้น/ยาว"),
+        "sorcery_points": ("Sorcery Points", "ฟื้นเมื่อพักยาว"),
+    }
+    class_res_dtos: List[DrawerClassResourceDTO] = []
+    seen_res: set[str] = set()
+    bi_top = player.get("bardic_inspiration")
+    if isinstance(bi_top, dict) and int(bi_top.get("max", 0) or 0) > 0:
+        lbl, rch = resource_meta["bardic_inspiration"]
+        class_res_dtos.append(
+            DrawerClassResourceDTO(
+                id="bardic_inspiration",
+                label_th=lbl,
+                current=int(bi_top.get("current", 0) or 0),
+                max=int(bi_top.get("max", 0) or 0),
+                recharge_th=rch,
+            )
+        )
+        seen_res.add("bardic_inspiration")
+    cr_raw = player.get("class_resources") if isinstance(player.get("class_resources"), dict) else {}
+    for r_id, r_val in cr_raw.items():
+        if r_id in seen_res or not isinstance(r_val, dict):
+            continue
+        r_max = int(r_val.get("max", 0) or 0)
+        if r_max <= 0:
+            continue
+        lbl, rch = resource_meta.get(r_id, (str(r_id).replace("_", " ").title(), ""))
+        class_res_dtos.append(
+            DrawerClassResourceDTO(
+                id=str(r_id),
+                label_th=lbl,
+                current=int(r_val.get("current", 0) or 0),
+                max=r_max,
+                recharge_th=rch,
+            )
+        )
+        seen_res.add(str(r_id))
+
     return DrawerCharacterDTO(
         name=str(player.get("name") or ""),
         level=level,
@@ -1446,6 +1495,7 @@ def serialize_drawer_character(player: Dict[str, Any]) -> DrawerCharacterDTO:
         abilities=abilities,
         proficient_skills=[str(s) for s in (player.get("proficient_skills") or [])],
         active_conditions=cond_labels,
+        class_resources=class_res_dtos,
     )
 
 
@@ -1789,9 +1839,29 @@ def _serialize_room_npcs(room: Dict[str, Any], world: Dict[str, Any]) -> List[Sc
     npc_cat = _load_npc_catalog()
     gen_npcs = world.get("generated_npcs") if isinstance(world.get("generated_npcs"), dict) else {}
     rels = world.get("npc_relationships") if isinstance(world.get("npc_relationships"), dict) else {}
+    companions = (world.get("party") or {}).get("companions") or []
+    comp_ids = {str(c.get("id") or "") for c in companions if isinstance(c, dict) and c.get("id")}
     room_npc_ids = list(room.get("npcs") or [])
     out: List[SceneNpcSummaryDTO] = []
     seen = set()
+    # Active party companions always travel with the player and appear first in "ในฉากนี้:"
+    for comp in companions:
+        if not isinstance(comp, dict):
+            continue
+        cid = str(comp.get("id") or "")
+        if not cid or cid in seen:
+            continue
+        seen.add(cid)
+        out.append(
+            SceneNpcSummaryDTO(
+                id=cid,
+                name=str(comp.get("name") or cid.replace("_", " ").title()),
+                role=str(comp.get("role") or "สหายร่วมทาง"),
+                attitude=int(rels.get(cid, 0) or 0),
+                has_secret=bool(comp.get("secret")),
+                is_companion=True,
+            )
+        )
     for nid in room_npc_ids:
         resolved_id = str(nid)
         n_data = npc_cat.get(resolved_id) or gen_npcs.get(resolved_id)
@@ -1812,6 +1882,7 @@ def _serialize_room_npcs(room: Dict[str, Any], world: Dict[str, Any]) -> List[Sc
                 role=str(n_data.get("role") or ""),
                 attitude=int(rels.get(resolved_id, 0) or 0),
                 has_secret=bool(n_data.get("secret")),
+                is_companion=(resolved_id in comp_ids),
             )
         )
     return out

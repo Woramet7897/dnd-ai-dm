@@ -313,6 +313,7 @@ class SceneNpcSummaryDTO(BaseModel):
     role: str = ""
     attitude: int = 0
     has_secret: bool = False
+    is_companion: bool = False
 
 
 class ChoiceCheckPreviewDTO(BaseModel):
@@ -395,6 +396,14 @@ class DrawerAbilityDTO(BaseModel):
     description_th: str = ""
 
 
+class DrawerClassResourceDTO(BaseModel):
+    id: str
+    label_th: str
+    current: int
+    max: int
+    recharge_th: str = ""
+
+
 class DrawerCharacterDTO(BaseModel):
     name: str
     level: int = 1
@@ -416,6 +425,7 @@ class DrawerCharacterDTO(BaseModel):
     abilities: List[DrawerAbilityDTO] = Field(default_factory=list)
     proficient_skills: List[str] = Field(default_factory=list)
     active_conditions: List[str] = Field(default_factory=list)
+    class_resources: List[DrawerClassResourceDTO] = Field(default_factory=list)
 
 
 class DrawerItemDTO(BaseModel):

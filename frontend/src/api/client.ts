@@ -293,6 +293,7 @@ export interface SceneNpcSummaryDTO {
   role: string;
   attitude: number;
   has_secret: boolean;
+  is_companion?: boolean;
 }
 
 export interface ChoiceCheckPreviewDTO {
@@ -375,6 +376,14 @@ export interface DrawerAbilityDTO {
   description_th: string;
 }
 
+export interface DrawerClassResourceDTO {
+  id: string;
+  label_th: string;
+  current: number;
+  max: number;
+  recharge_th: string;
+}
+
 export interface DrawerCharacterDTO {
   name: string;
   level: number;
@@ -396,6 +405,7 @@ export interface DrawerCharacterDTO {
   abilities: DrawerAbilityDTO[];
   proficient_skills: string[];
   active_conditions: string[];
+  class_resources?: DrawerClassResourceDTO[];
 }
 
 export interface DrawerItemDTO {

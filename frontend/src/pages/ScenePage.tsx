@@ -440,11 +440,12 @@ export function ScenePage() {
                 <button
                   key={npc.id}
                   type="button"
-                  className="tag-pill scene-npc-pill"
+                  className={`tag-pill ${npc.is_companion ? 'tag-pill--gold' : ''} scene-npc-pill`}
                   onClick={() => navigate(`/npc/${npc.id}`)}
                 >
-                  {npc.name}
-                  {npc.role ? ` · ${npc.role}` : ''}
+                  {npc.is_companion
+                    ? `${npc.name} · สหาย`
+                    : `${npc.name}${npc.role ? ` · ${npc.role}` : ''}`}
                 </button>
               ))}
             </div>

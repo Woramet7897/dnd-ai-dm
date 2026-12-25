@@ -2610,6 +2610,13 @@ button.tag-pill,
   padding: 4px 12px;
 }
 
+button.tag-pill.tag-pill--gold,
+.scene-npc-pill.tag-pill--gold {
+  border-color: var(--border-gold-muted);
+  background-color: rgba(201, 169, 106, 0.14);
+  color: var(--accent-gold);
+}
+
 button.tag-pill:hover:not(:disabled),
 .scene-npc-pill:hover:not(:disabled) {
   border-color: var(--border-gold-muted);

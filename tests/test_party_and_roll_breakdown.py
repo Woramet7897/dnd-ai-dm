@@ -275,6 +275,44 @@ class TestPartyAndRollBreakdown(unittest.TestCase):
         self.assertFalse(r_dis2.json()["npc"]["is_companion"])
         self.assertEqual(r_dis2.json()["state"]["session"]["context_flags"]["party_count"], 0)
 
+    def test_companions_in_scene_npcs_and_class_resources_display(self):
+        comp = {
+            "id": "elara_test",
+            "name": "เอลาร่า แวนด์",
+            "role": "อดีตทหารรับจ้าง",
+            "hp": {"current": 14, "max": 14},
+            "ac": 15,
+            "stats": {"STR": 15, "DEX": 13, "CON": 14, "INT": 10, "WIS": 12, "CHA": 10},
+            "attacks": [{"name": "Longsword", "attack_bonus": 4, "damage": "1d8+2", "damage_type": "slashing"}],
+            "approval": 60,
+        }
+        state_manager.recruit_companion(comp, self.world)
+        # Companion is NOT listed in room["npcs"] yet must still appear in npcs_in_room
+        scene_dto = serialize_scene_state("TestBard", self.player, self.world)
+        comp_pill = next((n for n in scene_dto.npcs_in_room if n.id == "elara_test"), None)
+        self.assertIsNotNone(comp_pill)
+        self.assertTrue(comp_pill.is_companion)
+
+        # Drawer character includes Bardic Inspiration with recharge hint
+        bi_res = next(
+            (r for r in scene_dto.drawer_character.class_resources if r.id == "bardic_inspiration"),
+            None,
+        )
+        self.assertIsNotNone(bi_res)
+        self.assertEqual(bi_res.current, 3)
+        self.assertEqual(bi_res.max, 3)
+        self.assertEqual(bi_res.recharge_th, "ฟื้นเมื่อพักยาว")
+
+        # Bonus options clearly label unlimited Guidance and Bardic recharge
+        spec = check_manager.detect_action_skill_check("[Persuasion] เจรจา", player_state=self.player)
+        bonuses = get_available_check_bonuses(self.player, spec)
+        g_opt = next((b for b in bonuses if b.id == "guidance"), None)
+        bi_opt = next((b for b in bonuses if b.id == "bardic_inspiration"), None)
+        self.assertIsNotNone(g_opt)
+        self.assertIn("ไม่จำกัด", g_opt.label)
+        self.assertIsNotNone(bi_opt)
+        self.assertIn("ฟื้นเมื่อพักยาว", bi_opt.description)
+
 
 if __name__ == "__main__":
     unittest.main()
