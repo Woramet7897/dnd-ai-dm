@@ -3483,3 +3483,213 @@ button.tag-pill:hover:not(:disabled),
     padding: 20px;
   }
 }
+
+/* ── Offline SVG D20 Dice Roll Animation (UI_SPEC §2.4) ── */
+.roll-die-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 0;
+}
+
+.d20-die {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--accent-gold);
+}
+
+.d20-die--lg {
+  width: 78px;
+  height: 78px;
+}
+
+.d20-die--md {
+  width: 56px;
+  height: 56px;
+}
+
+.d20-die__svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.d20-die__outer {
+  fill: rgba(201, 169, 106, 0.14);
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.d20-die__inner {
+  fill: rgba(13, 14, 18, 0.6);
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+.d20-die__facet {
+  stroke: currentColor;
+  stroke-width: 1.2;
+  opacity: 0.55;
+}
+
+.d20-die__value {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  color: var(--text-heading);
+  pointer-events: none;
+  padding-top: 2px;
+}
+
+.d20-die--lg .d20-die__value {
+  font-size: 24px;
+}
+
+.d20-die--md .d20-die__value {
+  font-size: 18px;
+}
+
+.d20-die--spinning .d20-die__svg {
+  animation: d20-tumble 480ms cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+}
+
+.d20-die--landed {
+  animation: d20-land 260ms ease-out;
+}
+
+.d20-die--pass {
+  color: var(--color-safe);
+}
+
+.d20-die--pass .d20-die__outer {
+  fill: rgba(143, 208, 166, 0.18);
+}
+
+.d20-die--fail {
+  color: var(--color-hp);
+}
+
+.d20-die--fail .d20-die__outer {
+  fill: rgba(224, 112, 95, 0.16);
+}
+
+.d20-die--crit {
+  color: var(--accent-gold);
+  filter: drop-shadow(0 0 10px rgba(201, 169, 106, 0.55));
+}
+
+.d20-die--crit .d20-die__outer {
+  fill: rgba(201, 169, 106, 0.28);
+}
+
+.d20-die--fumble {
+  color: var(--color-hp);
+  animation: d20-shake 320ms ease-in-out;
+}
+
+.d20-die--fumble .d20-die__outer {
+  fill: rgba(224, 112, 95, 0.24);
+}
+
+@keyframes d20-tumble {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(110deg) scale(1.08);
+  }
+  50% {
+    transform: rotate(210deg) scale(0.95);
+  }
+  75% {
+    transform: rotate(310deg) scale(1.06);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes d20-land {
+  0% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes d20-shake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+.combat-roll-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-panel);
+}
+
+.combat-roll-banner--hit {
+  border-color: var(--border-safe);
+}
+
+.combat-roll-banner--miss,
+.combat-roll-banner--fumble {
+  border-color: var(--border-danger);
+}
+
+.combat-roll-banner--crit {
+  border-color: var(--accent-gold);
+  background-color: rgba(201, 169, 106, 0.08);
+}
+
+.combat-roll-banner__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.combat-roll-banner__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.combat-roll-banner__math {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .d20-die--spinning .d20-die__svg,
+  .d20-die--landed,
+  .d20-die--fumble {
+    animation: none !important;
+  }
+}

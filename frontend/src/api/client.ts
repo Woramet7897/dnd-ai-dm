@@ -712,6 +712,20 @@ export interface CombatActionRequest {
   use_flourish?: boolean;
 }
 
+export interface CombatLastRollDTO {
+  label: string;
+  raw_roll: number;
+  modifier: number;
+  total: number;
+  target_number: number;
+  target_label: string;
+  success: boolean;
+  critical: boolean;
+  fumble: boolean;
+  damage: number;
+  damage_type: string;
+}
+
 export interface CombatActionResponse {
   ok: boolean;
   message_th: string;
@@ -721,6 +735,7 @@ export interface CombatActionResponse {
   victory: CombatVictoryDTO | null;
   defeat: CombatDefeatDTO | null;
   death_save_roll: DeathSaveRollDTO | null;
+  last_roll?: CombatLastRollDTO | null;
   state: SceneStateDTO;
 }
 

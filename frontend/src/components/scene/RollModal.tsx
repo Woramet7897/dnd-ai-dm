@@ -5,6 +5,7 @@ import {
   PrepareCheckResponse,
   SceneStateDTO,
 } from '../../api/client';
+import { D20Die } from '../shared/D20Die';
 
 interface RollModalProps {
   open: boolean;
@@ -18,6 +19,9 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
   const [result, setResult] = useState<PendingCheckResultDTO | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [rollKey, setRollKey] = useState(0);
+  const [animating, setAnimating] = useState(false);
+  const [revealed, setRevealed] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -25,6 +29,9 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
       setResult(null);
       setErrorMsg(null);
       setBusy(false);
+      setAnimating(false);
+      setRevealed(false);
+      setRollKey(0);
     }
   }, [open, prepared?.action_text]);
 
@@ -74,7 +81,11 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
         bonus_dice: bonusDiceOpt?.value ?? null,
       });
       setResult(rolled);
+      setRevealed(false);
+      setAnimating(true);
+      setRollKey((k) => k + 1);
     } catch (err) {
+      setAnimating(false);
       setErrorMsg(err instanceof Error ? err.message : 'ทอยเต๋าไม่สำเร็จ');
     } finally {
       setBusy(false);
@@ -84,10 +95,15 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
   const handleReroll = async () => {
     setBusy(true);
     setErrorMsg(null);
+    setRevealed(false);
+    setAnimating(true);
     try {
       const next = await apiClient.rerollCheck();
       setResult(next);
+      setRollKey((k) => k + 1);
     } catch (err) {
+      setAnimating(false);
+      setRevealed(true);
       setErrorMsg(err instanceof Error ? err.message : 'ทอยซ้ำไม่สำเร็จ');
     } finally {
       setBusy(false);
@@ -142,6 +158,16 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
 
         {!result ? (
           <>
+            <div className="roll-die-stage">
+              <D20Die
+                value={null}
+                rollKey={rollKey}
+                rolling={busy}
+                outcome="neutral"
+                size="lg"
+              />
+            </div>
+
             {prepared.bonus_options.length > 0 && (
               <div className="roll-modal__bonuses">
                 <div className="roll-modal__bonus-title">ตัวเลือกเสริม</div>
@@ -173,31 +199,59 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
         ) : (
           <>
             <div className="roll-result-box">
-              <div className="roll-result-box__formula">
-                d20 + โบนัส ({totalBonus >= 0 ? `+${totalBonus}` : totalBonus})
-              </div>
-              <div className="roll-result-box__numbers tabular-nums">
-                {result.previous_roll !== null && (
-                  <span className="roll-result-box__old">{result.previous_roll}</span>
-                )}
-                <span className="roll-result-box__big">
-                  {result.roll} {totalBonus >= 0 ? `+ ${totalBonus}` : `- ${Math.abs(totalBonus)}`} = {result.total}
-                </span>
+              <div className="roll-die-stage">
+                <D20Die
+                  value={result.roll}
+                  rollKey={rollKey}
+                  rolling={busy}
+                  outcome={
+                    result.critical
+                      ? 'crit'
+                      : result.fumble
+                        ? 'fumble'
+                        : result.success
+                          ? 'pass'
+                          : 'fail'
+                  }
+                  size="lg"
+                  onAnimationEnd={() => {
+                    setAnimating(false);
+                    setRevealed(true);
+                  }}
+                />
               </div>
 
-              {result.nat_badge && (
-                <div
-                  className={`roll-nat-badge ${result.critical ? 'roll-nat-badge--crit' : 'roll-nat-badge--fumble'}`}
-                >
-                  {result.nat_badge}
-                </div>
+              {revealed ? (
+                <>
+                  <div className="roll-result-box__formula">
+                    d20 + โบนัส ({totalBonus >= 0 ? `+${totalBonus}` : totalBonus})
+                  </div>
+                  <div className="roll-result-box__numbers tabular-nums">
+                    {result.previous_roll !== null && (
+                      <span className="roll-result-box__old">{result.previous_roll}</span>
+                    )}
+                    <span className="roll-result-box__big">
+                      {result.roll} {totalBonus >= 0 ? `+ ${totalBonus}` : `- ${Math.abs(totalBonus)}`} = {result.total}
+                    </span>
+                  </div>
+
+                  {result.nat_badge && (
+                    <div
+                      className={`roll-nat-badge ${result.critical ? 'roll-nat-badge--crit' : 'roll-nat-badge--fumble'}`}
+                    >
+                      {result.nat_badge}
+                    </div>
+                  )}
+
+                  <div
+                    className={`roll-outcome ${result.success ? 'roll-outcome--pass' : 'roll-outcome--fail'}`}
+                  >
+                    รวม {result.total} · {result.success ? `ผ่าน DC ${result.dc}` : `พลาด DC ${result.dc}`}
+                  </div>
+                </>
+              ) : (
+                <div className="roll-result-box__formula">กำลังทอยลูกเต๋า d20...</div>
               )}
-
-              <div
-                className={`roll-outcome ${result.success ? 'roll-outcome--pass' : 'roll-outcome--fail'}`}
-              >
-                รวม {result.total} · {result.success ? `ผ่าน DC ${result.dc}` : `พลาด DC ${result.dc}`}
-              </div>
             </div>
 
             <div className="roll-reroll-row">
@@ -209,8 +263,8 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
               <button
                 type="button"
                 className="btn-ghost btn-sm"
-                disabled={busy || !result.can_reroll}
-                aria-disabled={!result.can_reroll}
+                disabled={busy || animating || !result.can_reroll}
+                aria-disabled={busy || animating || !result.can_reroll}
                 title={
                   result.rerolled
                     ? 'ใช้สิทธิ์ทอยซ้ำแล้ว'
@@ -231,7 +285,7 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
             </div>
 
             <div className="roll-modal__actions">
-              <button type="button" className="btn-gold" disabled={busy} onClick={() => void handleConfirm()}>
+              <button type="button" className="btn-gold" disabled={busy || animating} onClick={() => void handleConfirm()}>
                 {busy ? 'กำลังยืนยัน...' : 'ยืนยันผลทอย'}
               </button>
             </div>

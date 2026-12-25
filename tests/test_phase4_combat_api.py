@@ -155,8 +155,13 @@ class TestPhase4CombatAPI(unittest.TestCase):
                 "weapon_index": 0,
             })
         self.assertEqual(r_atk1.status_code, 200)
-        self.assertFalse(r_atk1.json()["combat_ended"])
-        self.assertEqual(r_atk1.json()["combat"]["action_economy"]["actions_remaining"], 0)
+        atk1_body = r_atk1.json()
+        self.assertFalse(atk1_body["combat_ended"])
+        self.assertEqual(atk1_body["combat"]["action_economy"]["actions_remaining"], 0)
+        self.assertIsNotNone(atk1_body["last_roll"])
+        self.assertEqual(atk1_body["last_roll"]["raw_roll"], 18)
+        self.assertTrue(atk1_body["last_roll"]["success"])
+        self.assertGreater(atk1_body["last_roll"]["damage"], 0)
 
         # End turn so next round starts
         with patch.object(cm, "_roll_d20", return_value=1), patch.object(cm, "roll_dice", return_value=1):

@@ -1,9 +1,11 @@
 import { DeathSaveRollDTO, DeathSaveStateDTO } from '../../api/client';
+import { D20Die } from '../shared/D20Die';
 
 interface DeathSaveCardProps {
   playerName: string;
   deathSave: DeathSaveStateDTO;
   lastRoll: DeathSaveRollDTO | null;
+  rollKey: number;
   busy: boolean;
   onRollDeathSave: () => void;
 }
@@ -12,6 +14,7 @@ export function DeathSaveCard({
   playerName,
   deathSave,
   lastRoll,
+  rollKey,
   busy,
   onRollDeathSave,
 }: DeathSaveCardProps) {
@@ -58,7 +61,7 @@ export function DeathSaveCard({
         </div>
       </div>
 
-      {effectiveRoll && (
+      {effectiveRoll ? (
         <div
           className={`death-roll-card ${
             effectiveRoll.critical || effectiveRoll.success
@@ -67,7 +70,21 @@ export function DeathSaveCard({
           }`}
           role="status"
         >
-          <div className="death-roll-card__die tabular-nums">{effectiveRoll.roll}</div>
+          <D20Die
+            value={effectiveRoll.roll}
+            rollKey={rollKey}
+            rolling={busy}
+            outcome={
+              effectiveRoll.critical
+                ? 'crit'
+                : effectiveRoll.fumble
+                  ? 'fumble'
+                  : effectiveRoll.success
+                    ? 'pass'
+                    : 'fail'
+            }
+            size="md"
+          />
           <div className="death-roll-card__info">
             <div className="death-roll-card__badge">
               {effectiveRoll.critical
@@ -80,6 +97,10 @@ export function DeathSaveCard({
             </div>
             <div className="death-roll-card__msg">{effectiveRoll.message_th}</div>
           </div>
+        </div>
+      ) : (
+        <div className="roll-die-stage">
+          <D20Die value={null} rollKey={rollKey} rolling={busy} outcome="neutral" size="md" />
         </div>
       )}
 

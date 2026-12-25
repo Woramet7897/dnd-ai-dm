@@ -19,6 +19,7 @@ import state_manager
 from api.schemas import (
     CombatActionRequest,
     CombatActionResponse,
+    CombatLastRollDTO,
     CombatStateDTO,
 )
 from api.serializers import (
@@ -134,12 +135,53 @@ def _find_enemy(cs: Dict[str, Any], target_id: Optional[str], require_alive: boo
     return enemies[0] if enemies else None
 
 
+def _extract_last_roll(results: List[Dict[str, Any]]) -> Optional[CombatLastRollDTO]:
+    if not results:
+        return None
+    r = results[0]
+    if not isinstance(r, dict):
+        return None
+    if "raw_roll" in r and "total_to_hit" in r:
+        raw = int(r["raw_roll"])
+        total = int(r["total_to_hit"])
+        return CombatLastRollDTO(
+            label=str(r.get("weapon_action_name") or r.get("attack_name") or "Attack"),
+            raw_roll=raw,
+            modifier=total - raw,
+            total=total,
+            target_number=int(r.get("target_ac", 10) or 10),
+            target_label="AC",
+            success=bool(r.get("hit")),
+            critical=bool(r.get("crit")),
+            fumble=bool(r.get("fumble")),
+            damage=int(r.get("damage", 0) or 0),
+            damage_type=str(r.get("damage_type") or ""),
+        )
+    if r.get("action_type") == "shove" and "attacker_roll" in r:
+        raw = int(r["attacker_roll"])
+        return CombatLastRollDTO(
+            label="ผลักล้มคว่ำ (Shove)" if r.get("shove_type") == "prone" else "ผลัก 5 ฟุต (Shove)",
+            raw_roll=raw,
+            modifier=int(r.get("attacker_mod", 0) or 0),
+            total=int(r.get("attacker_total", 0) or 0),
+            target_number=int(r.get("target_total", 10) or 10),
+            target_label=str(r.get("target_skill") or "DC"),
+            success=bool(r.get("success")),
+            critical=(raw == 20),
+            fumble=(raw == 1),
+            damage=int(r.get("damage", 0) or 0),
+            damage_type=str(r.get("damage_type") or ""),
+        )
+    return None
+
+
 def _finalize_victory(
     char_name: str,
     player: Dict[str, Any],
     world: Dict[str, Any],
     cs: Dict[str, Any],
     last_message_th: str = "",
+    last_roll: Optional[CombatLastRollDTO] = None,
 ) -> CombatActionResponse:
     victory_dto = serialize_victory_outcome(cs, player)
     world.setdefault("narrative_log", []).append({
@@ -155,6 +197,7 @@ def _finalize_victory(
         outcome="player_victory",
         combat=None,
         victory=victory_dto,
+        last_roll=last_roll,
         state=serialize_scene_state(char_name, player, world),
     )
 
@@ -416,11 +459,12 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
 
     cs.setdefault("pending_player_actions", []).extend(results_to_queue)
     msg_th = " · ".join(format_combat_event_th(r)[0] for r in results_to_queue)
+    last_roll_dto = _extract_last_roll(results_to_queue)
 
     # Check immediate victory (all enemies defeated by this action)
     outcome = combat_manager.check_combat_end(cs, world)
     if outcome == "player_victory":
-        return _finalize_victory(char_name, player, world, cs, last_message_th=msg_th)
+        return _finalize_victory(char_name, player, world, cs, last_message_th=msg_th, last_roll=last_roll_dto)
 
     _persist_combat_session(char_name, player, world)
     return CombatActionResponse(
@@ -429,6 +473,7 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
         combat_ended=False,
         outcome=None,
         combat=serialize_combat_state(char_name, player, world),
+        last_roll=last_roll_dto,
         state=serialize_scene_state(char_name, player, world),
     )
 

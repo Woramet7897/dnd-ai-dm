@@ -5,6 +5,7 @@ import {
   CombatActionRequest,
   CombatActionResponse,
   CombatDefeatDTO,
+  CombatLastRollDTO,
   CombatStateDTO,
   CombatVictoryDTO,
   DeathSaveRollDTO,
@@ -19,6 +20,7 @@ import { RoundSummary } from '../components/combat/RoundSummary';
 import { TurnOrderBar } from '../components/combat/TurnOrderBar';
 import { VictoryOutcomeCard } from '../components/combat/VictoryOutcomeCard';
 import { ConfirmDialog } from '../components/shared/ConfirmDialog';
+import { D20Die } from '../components/shared/D20Die';
 import { useGame } from '../context/GameContext';
 
 export function CombatPage() {
@@ -36,6 +38,10 @@ export function CombatPage() {
   const [victory, setVictory] = useState<CombatVictoryDTO | null>(null);
   const [defeat, setDefeat] = useState<CombatDefeatDTO | null>(null);
   const [lastDeathSaveRoll, setLastDeathSaveRoll] = useState<DeathSaveRollDTO | null>(null);
+  const [deathSaveRollKey, setDeathSaveRollKey] = useState(0);
+  const [lastCombatRoll, setLastCombatRoll] = useState<CombatLastRollDTO | null>(null);
+  const [combatRollKey, setCombatRollKey] = useState(0);
+  const [rollingAttack, setRollingAttack] = useState(false);
 
   const syncDefaultTarget = useCallback((nextCombat: CombatStateDTO | null) => {
     if (!nextCombat) return;
@@ -74,6 +80,11 @@ export function CombatPage() {
       setSession(res.state.session);
       if (res.death_save_roll) {
         setLastDeathSaveRoll(res.death_save_roll);
+        setDeathSaveRollKey((k) => k + 1);
+      }
+      if (res.last_roll) {
+        setLastCombatRoll(res.last_roll);
+        setCombatRollKey((k) => k + 1);
       }
       if (res.message_th) {
         setToast(res.message_th);
@@ -98,12 +109,20 @@ export function CombatPage() {
   const handleAction = async (req: CombatActionRequest) => {
     setBusy(true);
     setErrorMsg(null);
+    const usesDie =
+      req.action_type === 'attack' ||
+      req.action_type === 'weapon_action' ||
+      req.action_type === 'shove';
+    if (usesDie) {
+      setRollingAttack(true);
+    }
     try {
       const res = await apiClient.performCombatAction(req);
       applyResponse(res);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ดำเนินการไม่สำเร็จ');
     } finally {
+      setRollingAttack(false);
       setBusy(false);
     }
   };
@@ -246,6 +265,71 @@ export function CombatPage() {
           </div>
         )}
 
+        {(lastCombatRoll || rollingAttack) && (
+          <div
+            className={`combat-roll-banner ${
+              lastCombatRoll
+                ? lastCombatRoll.critical
+                  ? 'combat-roll-banner--crit'
+                  : lastCombatRoll.fumble
+                    ? 'combat-roll-banner--fumble'
+                    : lastCombatRoll.success
+                      ? 'combat-roll-banner--hit'
+                      : 'combat-roll-banner--miss'
+                : ''
+            }`}
+            role="status"
+          >
+            <D20Die
+              value={rollingAttack ? null : lastCombatRoll?.raw_roll ?? null}
+              rollKey={combatRollKey}
+              rolling={rollingAttack}
+              outcome={
+                !lastCombatRoll
+                  ? 'neutral'
+                  : lastCombatRoll.critical
+                    ? 'crit'
+                    : lastCombatRoll.fumble
+                      ? 'fumble'
+                      : lastCombatRoll.success
+                        ? 'pass'
+                        : 'fail'
+              }
+              size="md"
+            />
+            <div className="combat-roll-banner__info">
+              <div className="combat-roll-banner__title">
+                {rollingAttack
+                  ? 'กำลังทอย d20...'
+                  : lastCombatRoll
+                    ? `${lastCombatRoll.label} · ${
+                        lastCombatRoll.critical
+                          ? 'คริติคอล!'
+                          : lastCombatRoll.fumble
+                            ? 'Natural 1 · พลาด'
+                            : lastCombatRoll.success
+                              ? 'โดน!'
+                              : 'พลาด'
+                      }`
+                    : ''}
+              </div>
+              {!rollingAttack && lastCombatRoll && (
+                <div className="combat-roll-banner__math tabular-nums">
+                  d20 ({lastCombatRoll.raw_roll}){' '}
+                  {lastCombatRoll.modifier >= 0
+                    ? `+ ${lastCombatRoll.modifier}`
+                    : `- ${Math.abs(lastCombatRoll.modifier)}`}{' '}
+                  = {lastCombatRoll.total} vs {lastCombatRoll.target_label}{' '}
+                  {lastCombatRoll.target_number}
+                  {lastCombatRoll.damage > 0
+                    ? ` · ดาเมจ ${lastCombatRoll.damage} ${lastCombatRoll.damage_type}`.trimEnd()
+                    : ''}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Player combat status strip */}
         <div className="combat-player-strip">
           <div className="combat-player-strip__main">
@@ -285,6 +369,7 @@ export function CombatPage() {
             playerName={combat.player_name}
             deathSave={combat.death_save}
             lastRoll={lastDeathSaveRoll}
+            rollKey={deathSaveRollKey}
             busy={busy}
             onRollDeathSave={() => void handleRollDeathSave()}
           />

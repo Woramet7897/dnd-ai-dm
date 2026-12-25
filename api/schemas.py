@@ -752,6 +752,20 @@ class CombatActionRequest(BaseModel):
     use_flourish: bool = False
 
 
+class CombatLastRollDTO(BaseModel):
+    label: str
+    raw_roll: int
+    modifier: int = 0
+    total: int = 0
+    target_number: int = 10
+    target_label: str = "AC"
+    success: bool = False
+    critical: bool = False
+    fumble: bool = False
+    damage: int = 0
+    damage_type: str = ""
+
+
 class CombatActionResponse(BaseModel):
     ok: bool = True
     message_th: str = ""
@@ -761,4 +775,5 @@ class CombatActionResponse(BaseModel):
     victory: Optional[CombatVictoryDTO] = None
     defeat: Optional[CombatDefeatDTO] = None
     death_save_roll: Optional[DeathSaveRollDTO] = None
+    last_roll: Optional[CombatLastRollDTO] = None
     state: SceneStateDTO
