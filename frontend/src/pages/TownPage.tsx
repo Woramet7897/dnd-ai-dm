@@ -12,6 +12,7 @@ export function TownPage() {
   const [town, setTown] = useState<TownStateDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [aiRefreshing, setAiRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -90,6 +91,21 @@ export function TownPage() {
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ขอรับงานไกล่เกลี่ยไม่สำเร็จ');
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAiRefreshBoard = async () => {
+    setBusy(true);
+    setAiRefreshing(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiClient.aiRefreshBoard();
+      applyTownResponse(res);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'AI สร้างภารกิจใหม่ไม่สำเร็จ');
+    } finally {
+      setAiRefreshing(false);
       setBusy(false);
     }
   };
@@ -335,19 +351,30 @@ export function TownPage() {
           <section className="board-section">
             <div className="board-topbar">
               <div className="board-topbar__hint">
-                ประกาศภารกิจประจำหมู่บ้าน (รีเฟรชทุก 3 วันในเกม)
+                ประกาศภารกิจประจำหมู่บ้าน (สุ่มเปลี่ยนทุก 3 วัน หรือให้ AI คิดใหม่ได้)
               </div>
-              {/* D12: Mediation quest is created on explicit request */}
-              <button
-                type="button"
-                className="btn-ghost"
-                disabled={busy || town.has_active_mediation}
-                aria-disabled={busy || town.has_active_mediation}
-                title={town.has_active_mediation ? 'มีงานไกล่เกลี่ยอยู่บนกระดานแล้ว' : undefined}
-                onClick={() => void handleRequestMediation()}
-              >
-                {town.has_active_mediation ? 'มีงานไกล่เกลี่ยบนกระดานแล้ว' : 'ขอรับงานไกล่เกลี่ยข้อพิพาท'}
-              </button>
+              <div className="board-topbar__actions">
+                <button
+                  type="button"
+                  className="btn-gold btn-sm"
+                  disabled={busy}
+                  aria-disabled={busy}
+                  onClick={() => void handleAiRefreshBoard()}
+                >
+                  {aiRefreshing ? 'AI กำลังคิดภารกิจ...' : 'ให้ AI คิดภารกิจใหม่'}
+                </button>
+                {/* D12: Mediation quest is created on explicit request */}
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  disabled={busy || town.has_active_mediation}
+                  aria-disabled={busy || town.has_active_mediation}
+                  title={town.has_active_mediation ? 'มีงานไกล่เกลี่ยอยู่บนกระดานแล้ว' : undefined}
+                  onClick={() => void handleRequestMediation()}
+                >
+                  {town.has_active_mediation ? 'มีงานไกล่เกลี่ยบนกระดานแล้ว' : 'ขอรับงานไกล่เกลี่ยข้อพิพาท'}
+                </button>
+              </div>
             </div>
 
             <div className="board-grid">

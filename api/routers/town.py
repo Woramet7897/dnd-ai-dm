@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 import character_creator
 import dungeon_manager
 import state_manager
+from api import llm_service
 from api.routers.scene import _require_session
 from api.schemas import TownActionResponse, TownShopTradeRequest, TownStateDTO
 from api.serializers import (
@@ -80,6 +81,28 @@ def sell_to_shop(shop_id: str, req: TownShopTradeRequest) -> TownActionResponse:
     return TownActionResponse(
         ok=True,
         message_th=f"ขาย {i_name} เรียบร้อยแล้ว",
+        town=serialize_town_state(char_name, player, world),
+        state=serialize_scene_state(char_name, player, world),
+    )
+
+
+@router.post("/board/ai-refresh", response_model=TownActionResponse)
+def ai_refresh_notice_board() -> TownActionResponse:
+    """Ask the active LLM engine to invent 3 fresh story-aware Thai notice board quests."""
+    char_name, player, world = _require_session()
+    _require_town_open(world, require_board=True)
+    try:
+        raw_quests = llm_service.generate_api_board_quests(player, world)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"AI สร้างภารกิจใหม่ไม่สำเร็จ: {str(exc) or 'unknown error'}",
+        ) from exc
+    dungeon_manager.apply_ai_notice_board_entries(world, raw_quests)
+    _persist(char_name, player, world)
+    return TownActionResponse(
+        ok=True,
+        message_th="AI สร้างประกาศภารกิจใหม่เรียบร้อยแล้ว",
         town=serialize_town_state(char_name, player, world),
         state=serialize_scene_state(char_name, player, world),
     )

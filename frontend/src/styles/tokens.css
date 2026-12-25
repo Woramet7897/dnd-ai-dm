@@ -5398,3 +5398,27 @@ button.tag-pill:hover:not(:disabled),
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* ── Scene NPCs Split & Notice Board Actions ────────────────────────────── */
+
+.scene-npcs--other {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+  opacity: 0.78;
+}
+
+.npc-sidebar__sub-title {
+  margin-top: 14px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary, #b5ae9f);
+}
+
+.board-topbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}

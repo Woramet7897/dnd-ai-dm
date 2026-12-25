@@ -555,7 +555,7 @@ export function NpcPage() {
 
         {/* Right Panel: Room NPCs + Pickpocket button (ONLY on /npc/:id per §7) */}
         <aside className="npc-sidebar" aria-label="คนในฉาก">
-          <div className="npc-sidebar__title">คนในฉาก</div>
+          <div className="npc-sidebar__title">ในฉากนี้</div>
           <div className="npc-sidebar__list">
             {npcState.npcs_in_room.map((other) => (
               <button
@@ -575,6 +575,24 @@ export function NpcPage() {
               </button>
             ))}
           </div>
+          {(npcState.other_npcs_in_area?.length ?? 0) > 0 && (
+            <>
+              <div className="npc-sidebar__sub-title">คนอื่นในพื้นที่นี้</div>
+              <div className="npc-sidebar__list">
+                {(npcState.other_npcs_in_area ?? []).map((other) => (
+                  <button
+                    key={other.id}
+                    type="button"
+                    className={`npc-side-card ${other.id === npc.id ? 'npc-side-card--active' : ''}`}
+                    onClick={() => navigate(`/npc/${other.id}`)}
+                  >
+                    <div className="npc-side-card__name">{other.name}</div>
+                    {other.role && <div className="npc-side-card__role">{other.role}</div>}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
 
           <div className="npc-sidebar__divider" />
           {partyNotice && (

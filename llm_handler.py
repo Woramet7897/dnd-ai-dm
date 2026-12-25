@@ -184,6 +184,7 @@ from llm.generator import (
     extract_state_updates,
     generate_camp_dialogue,
     generate_narrative_response,
+    generate_notice_board_with_llm,
     is_combat_active,
     stream_narrative_response,
 )

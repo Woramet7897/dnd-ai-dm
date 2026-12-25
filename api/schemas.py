@@ -551,6 +551,7 @@ class SceneStateDTO(BaseModel):
     suggestions_status: str = "ok"
     suggestions_notice: Optional[str] = None
     npcs_in_room: List[SceneNpcSummaryDTO] = Field(default_factory=list)
+    other_npcs_in_area: List[SceneNpcSummaryDTO] = Field(default_factory=list)
     pending_narration: Optional[PendingNarrationDTO] = None
     pending_state_extraction: Optional[PendingStateExtractionDTO] = None
     pending_check: Optional[PendingCheckResultDTO] = None
@@ -888,6 +889,7 @@ class NpcPartyActionResponse(BaseModel):
 class NpcPageStateDTO(BaseModel):
     npc: NpcDetailDTO
     npcs_in_room: List[SceneNpcSummaryDTO] = Field(default_factory=list)
+    other_npcs_in_area: List[SceneNpcSummaryDTO] = Field(default_factory=list)
     location_name: str = ""
     dialogue_log: List[NarrativeEntryDTO] = Field(default_factory=list)
     choices: List[SceneChoiceDTO] = Field(default_factory=list)

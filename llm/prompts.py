@@ -59,6 +59,8 @@ SINGLE_PASS_DIRECTIVE = (
     '  },\n'
     '  "requires_roll": null,\n'
     '  "generated_npcs": null,\n'
+    '  "scene_npcs": null,\n'
+    '  "generated_events": null,\n'
     '  "combat_start": null,\n'
     '  "world_updates": null,\n'
     '  "npc_relationship_change": null,\n'
@@ -70,6 +72,9 @@ SINGLE_PASS_DIRECTIVE = (
     "- If gold was earned or spent, set gold_change to integer (e.g. 5, -2) otherwise null.\n"
     "- If player moved to another room, set move_to_location_id otherwise null.\n"
     "- If a new notable NPC or companion appears, define them in generated_npcs: {\"<alias>\": {\"name\": \"...\", \"role\": \"...\", \"persona_seed\": \"...\", \"hp\": 14, \"ac\": 13, \"stats\": {\"STR\":12,\"DEX\":12,\"CON\":12,\"INT\":10,\"WIS\":10,\"CHA\":10}, \"attacks\": [{\"name\":\"Longsword\",\"attack_bonus\":4,\"damage\":\"1d8+2\",\"damage_type\":\"slashing\"}]}}. If an NPC or companion joins the player's party, set state_updates.recruit_companion_id to their alias or ID.\n"
+    "- scene_npcs: list of NPC IDs or generated_npcs aliases currently standing right in front of the player at the end of this scene (omit NPCs the player walked away from; companions always stay with the player). Set null if unchanged.\n"
+    "- quest_updates: {\"new_quest\": {\"title\": \"...\", \"quest_type\": \"side\"|\"main\", \"description\": \"...\", \"reward_gold\": 25, \"objectives\": [\"...\"]}, \"objective_update\": {\"quest_id\": \"...\", \"objective_index\": 0, \"done\": true}, \"complete_quest\": {\"quest_id\": \"<id or title>\", \"status\": \"completed\"|\"failed\", \"reward_gold\": 25, \"reward_xp\": 50}} (all keys optional; set quest_updates null if no quest changed).\n"
+    "- generated_events: if a major rumor/bounty/world event is discovered that should appear on the village notice board, define {\"<alias>\": {\"title\": \"...\", \"location_id\": \"<room_id>\", \"context_line\": \"...\", \"rumor_text\": \"...\", \"post_to_notice_board\": true, \"reward_gold\": 0}} otherwise null.\n"
     "- If action requires an ability check, set requires_roll to {\"stat\": \"STR\"|\"DEX\"|\"CON\"|\"INT\"|\"WIS\"|\"CHA\", \"difficulty\": \"easy\"|\"medium\"|\"hard\"} otherwise null.\n"
     "- If combat started, set combat_start to {\"enemies\": [\"enemy_id\"]} otherwise null.\n"
     "- If a new dungeon room, cave, or town area was discovered, set world_updates to {\"new_location\": {\"id\": \"unique_snake_id\", \"name\": \"Area Name\", \"type\": \"dungeon\"|\"wilderness\"|\"town\", \"description\": \"...\", \"exits\": {\"south\": \"<current_location_id>\", \"north\": null, \"east\": null, \"west\": null}, \"is_safe\": false}} otherwise null.\n"
@@ -95,9 +100,10 @@ JSON Schema (all fields optional/nullable):
   "generated_npcs": {"<npc_alias>": {"name": (str), "role": (str|null), "persona_seed": (str|null), "secret": (str|null), "hp": (int|null), "ac": (int|null), "stats": {"STR":(int),"DEX":(int),"CON":(int),"INT":(int),"WIS":(int),"CHA":(int)}, "attacks": [{"name":(str),"attack_bonus":(int),"damage":(str),"damage_type":(str)}], "approval":(int|null)}},
   "generated_events": {"<event_alias>": {"title": (str), "location_id": (str|null), "context_line": (str), "rumor_text": (str|null), "post_to_notice_board": (bool|null), "reward_gold": (int|null)}},
   "generated_spells": {"<spell_alias>": {"name": (str), "level": (int), "type": ("attack_roll"|"attack_save"|"heal"|"buff"|"utility"), "save_stat": (str|null), "effect": (object), "description": (str)}},
+  "scene_npcs": [(str)],
   "combat_start": {"enemies": [(str)]},
   "world_updates": {"new_location": {"id": (str), "name": (str), "type": ("town"|"wilderness"|"dungeon"), "description": (str), "exits": {"north":(str|null),"south":(str|null),"east":(str|null),"west":(str|null)}, "is_safe": (bool), "loot": [(object)], "encounter_table": [(str)], "npcs": [(str)]}},
-  "quest_updates": {"new_quest": (object|null), "objective_update": (object|null)},
+  "quest_updates": {"new_quest": (object|null), "objective_update": (object|null), "complete_quest": (object|null)},
   "action_tags": [(str)],
   "npc_relationship_change": {"npc_id": (str), "delta": (int)}
 }

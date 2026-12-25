@@ -84,7 +84,9 @@ def _apply_extracted_updates(
     if isinstance(ext_res.get("state_updates"), dict):
         state_manager.apply_state_updates(ext_res["state_updates"], player, world_state=world)
     if isinstance(ext_res.get("quest_updates"), dict):
-        state_manager.apply_quest_updates(ext_res["quest_updates"], world)
+        state_manager.apply_quest_updates(ext_res["quest_updates"], world, player_state=player)
+    if isinstance(ext_res.get("scene_npcs"), list):
+        world["scene_npcs"] = list(ext_res["scene_npcs"])
     if isinstance(ext_res.get("npc_relationship_change"), dict):
         state_manager.apply_npc_relationship_change(ext_res["npc_relationship_change"], world)
     if isinstance(ext_res.get("combat_start"), dict) and ext_res["combat_start"].get("enemies"):

@@ -573,6 +573,7 @@ def apply_npc_relationship_change(
 def apply_quest_updates(
     quest_updates: Dict[str, Any],
     world_state: Dict[str, Any],
+    player_state: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Apply a validated quest_updates dict to world_state."""
     quest_log = world_state.setdefault("quest_log", {"main": [], "side": []})
@@ -592,12 +593,20 @@ def apply_quest_updates(
         while quest_id in existing_ids:
             quest_id = f"{base_slug}_{suffix}"
             suffix += 1
+        raw_objs = nq.get("objectives") or []
+        norm_objs = []
+        for obj in raw_objs:
+            if isinstance(obj, str) and obj.strip():
+                norm_objs.append({"description": obj.strip(), "done": False})
+            elif isinstance(obj, dict) and str(obj.get("description") or "").strip():
+                norm_objs.append({"description": str(obj["description"]).strip(), "done": bool(obj.get("done", False))})
         new_entry = {
             "id":          quest_id,
             "title":       nq["title"],
             "status":      "active",
             "description": nq.get("description", ""),
-            "objectives":  [],
+            "reward_gold": int(nq.get("reward_gold", 0) or 0),
+            "objectives":  norm_objs,
         }
         quest_log.setdefault(quest_type, []).append(new_entry)
         logger.debug(f"apply_quest_updates: added '{nq['title']}' (id='{quest_id}') to {quest_type} log.")
@@ -624,6 +633,40 @@ def apply_quest_updates(
                 break
         if not found:
             logger.debug(f"apply_quest_updates: quest_id '{qid}' not found in quest_log — no-op.")
+
+    if "complete_quest" in quest_updates:
+        cq = quest_updates["complete_quest"]
+        qid = str(cq.get("quest_id") or "").strip() if isinstance(cq, dict) else str(cq or "").strip()
+        target_status = str(cq.get("status") or "completed").strip().lower() if isinstance(cq, dict) else "completed"
+        if target_status not in ("completed", "failed", "abandoned", "active"):
+            target_status = "completed"
+        matched_q = None
+        for category in ("main", "side"):
+            for quest in quest_log.get(category, []):
+                if quest.get("id") == qid or quest.get("title") == qid or str(quest.get("title") or "").strip().lower() == qid.lower():
+                    matched_q = quest
+                    break
+            if matched_q is not None:
+                break
+        if matched_q is not None:
+            was_completed = matched_q.get("status") == "completed"
+            matched_q["status"] = target_status
+            if target_status == "completed":
+                for obj in matched_q.setdefault("objectives", []):
+                    if isinstance(obj, dict):
+                        obj["done"] = True
+                if not was_completed and isinstance(player_state, dict):
+                    gp = int((cq.get("reward_gold") if isinstance(cq, dict) else 0) or matched_q.get("reward_gold") or 0)
+                    xp = int((cq.get("reward_xp") if isinstance(cq, dict) else 0) or matched_q.get("reward_xp") or 0)
+                    if gp > 0:
+                        _ensure_currency(player_state)
+                        add_currency(player_state, gp=gp)
+                    if xp > 0:
+                        import state_manager
+                        state_manager.award_xp(xp, player_state)
+            logger.debug(f"apply_quest_updates: quest '{qid}' set status='{target_status}'.")
+        else:
+            logger.debug(f"apply_quest_updates: complete_quest '{qid}' not found in quest_log — no-op.")
 
 
 def calculate_check_success_chance(

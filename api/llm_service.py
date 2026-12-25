@@ -109,3 +109,16 @@ def extract_api_state_updates(
         client=client,
         ollama_model=ollama_model,
     )
+
+
+def generate_api_board_quests(
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    model: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Central gateway for AI-generated notice board quests (no silent fallback)."""
+    return llm_handler.generate_notice_board_with_llm(
+        player_state=player_state,
+        world_state=world_state,
+        model=model,
+    )

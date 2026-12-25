@@ -1074,3 +1074,105 @@ def generate_camp_dialogue(
             "neutral": "We survived it, and that's what counts. We need our rest for tomorrow.",
         },
     }
+
+
+def generate_notice_board_with_llm(
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    model: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Generate 3 fresh, story-aware Thai tavern notice board quests (bounty, delivery, rumor)
+    using the active Cloud-First failover chain (openai_compat -> groq -> gemini) or Ollama.
+    Raises RuntimeError with redacted message on failure (never fabricates fallback prose).
+    """
+    import dungeon_manager
+    import llm_handler
+
+    all_rooms = sorted(dungeon_manager._all_known_room_ids(world_state))
+    room_lines = []
+    for rid in all_rooms:
+        r_obj = dungeon_manager._get_room(rid, world_state) or {}
+        enc = ", ".join(r_obj.get("encounter_table") or [])
+        npcs = ", ".join(r_obj.get("npcs") or [])
+        room_lines.append(
+            f"- {rid} ({r_obj.get('name', rid)}, type={r_obj.get('type', 'wilderness')})"
+            + (f" monsters=[{enc}]" if enc else "")
+            + (f" npcs=[{npcs}]" if npcs else "")
+        )
+    recent_log = [
+        f"{m.get('role', 'assistant')}: {str(m.get('content') or '')[:220]}"
+        for m in (world_state.get("narrative_log") or [])[-4:]
+        if isinstance(m, dict)
+    ]
+    tone = world_state.get("campaign_tone", "classic fantasy")
+    prompt = (
+        "สร้างประกาศภารกิจบนกระดานข่าวหมู่บ้าน 3 รายการเป็นภาษาไทยล้วน (ห้ามหลุดภาษาจีน/เวียดนาม) "
+        "ให้เข้ากับเนื้อเรื่องล่าสุดและโทนแคมเปญนี้:\n"
+        f"โทน: {tone}\n"
+        f"ผู้เล่น: Lv.{player_state.get('level', 1)} {player_state.get('class', 'Adventurer')}\n"
+        "สถานที่ที่ใช้ได้ (ใช้ room_id / monster_id / npc_id ให้ตรง):\n"
+        + "\n".join(room_lines[:15])
+        + ("\nเหตุการณ์ล่าสุด:\n" + "\n".join(recent_log) if recent_log else "")
+        + "\n\nตอบเป็น JSON ล้วนเท่านั้น ตามรูปแบบนี้:\n"
+        '{"quests": [\n'
+        '  {"type": "bounty", "title": "...", "description": "...", "target_room_id": "<id>", "target_monster": "<monster_id>", "reward_gold": 50},\n'
+        '  {"type": "delivery", "title": "...", "description": "...", "target_room_id": "<id>", "target_npc": "<npc_id>", "target_item": "herbs"|"rations", "reward_gold": 25},\n'
+        '  {"type": "rumor", "title": "...", "description": "...", "target_room_id": "<id>"}\n'
+        "]}"
+    )
+
+    chain = llm_handler.get_cloud_failover_chain()
+    if not chain:
+        chain = [llm_handler.get_active_engine()]
+    last_err = "ไม่มี AI engine ที่พร้อมใช้งาน"
+
+    for eng in chain:
+        try:
+            raw_text = None
+            if eng == "openai_compat" and llm_handler.get_openai_compat_api_key():
+                cfg = llm_handler.load_openai_compat_config()
+                raw_text, _ = llm_handler.call_openai_compat_api(
+                    messages=[{"role": "user", "content": prompt}],
+                    model=model or cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL,
+                    temperature=0.7,
+                    max_tokens=900,
+                )
+            elif eng == "groq" and llm_handler.get_groq_api_key():
+                cfg = llm_handler.load_groq_config()
+                raw_text, _ = llm_handler.call_groq_api(
+                    messages=[{"role": "user", "content": prompt}],
+                    model=cfg.get("model") or llm_handler.DEFAULT_GROQ_MODEL,
+                    temperature=0.7,
+                    json_mode=True,
+                )
+            elif eng == "gemini" and llm_handler.get_gemini_api_key():
+                raw_text, _ = llm_handler.call_gemini_api(
+                    contents=[{"role": "user", "parts": [{"text": prompt}]}],
+                    temperature=0.7,
+                    response_mime_type="application/json",
+                )
+            elif eng == "ollama":
+                import ollama  # type: ignore
+                resp = ollama.chat(
+                    model=llm_handler.resolve_model(model),
+                    messages=[{"role": "user", "content": prompt}],
+                    format="json",
+                )
+                raw_text = resp.get("message", {}).get("content", "")
+            if not raw_text:
+                continue
+
+            cleaned = re.sub(r"<think>[\s\S]*?</think>", "", str(raw_text), flags=re.IGNORECASE).strip()
+            m_fence = re.search(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", cleaned, flags=re.DOTALL)
+            if m_fence:
+                cleaned = m_fence.group(1).strip()
+            data = json.loads(cleaned)
+            quests = data.get("quests") if isinstance(data, dict) else (data if isinstance(data, list) else None)
+            if isinstance(quests, list) and quests:
+                return quests[:3]
+            last_err = "AI ส่งรูปแบบ JSON ของกระดานภารกิจไม่ถูกต้อง"
+        except Exception as exc:
+            last_err = llm_handler._redact(str(exc)) or type(exc).__name__
+
+    raise RuntimeError(last_err)

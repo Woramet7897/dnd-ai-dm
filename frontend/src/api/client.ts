@@ -527,6 +527,7 @@ export interface SceneStateDTO {
   suggestions_status: string;
   suggestions_notice: string | null;
   npcs_in_room: SceneNpcSummaryDTO[];
+  other_npcs_in_area?: SceneNpcSummaryDTO[];
   pending_narration: PendingNarrationDTO | null;
   pending_state_extraction: PendingStateExtractionDTO | null;
   pending_check: PendingCheckResultDTO | null;
@@ -842,6 +843,7 @@ export interface NpcPartyActionResponse {
 export interface NpcPageStateDTO {
   npc: NpcDetailDTO;
   npcs_in_room: SceneNpcSummaryDTO[];
+  other_npcs_in_area?: SceneNpcSummaryDTO[];
   location_name: string;
   dialogue_log: NarrativeEntryDTO[];
   choices: SceneChoiceDTO[];
@@ -1470,6 +1472,8 @@ export const apiClient = {
     }),
   requestMediationQuest: () =>
     requestJson<TownActionResponse>('/api/town/board/mediation', { method: 'POST' }),
+  aiRefreshBoard: () =>
+    requestJson<TownActionResponse>('/api/town/board/ai-refresh', { method: 'POST' }),
   acceptBoardQuest: (questId: string) =>
     requestJson<TownActionResponse>(`/api/town/board/${encodeURIComponent(questId)}/accept`, {
       method: 'POST',

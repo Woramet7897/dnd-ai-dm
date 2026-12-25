@@ -1835,24 +1835,49 @@ def serialize_drawer_party(player: Dict[str, Any], world: Dict[str, Any]) -> Dra
     )
 
 
-def _serialize_room_npcs(room: Dict[str, Any], world: Dict[str, Any]) -> List[SceneNpcSummaryDTO]:
+def _serialize_scene_npcs_split(
+    room: Dict[str, Any], world: Dict[str, Any]
+) -> Tuple[List[SceneNpcSummaryDTO], List[SceneNpcSummaryDTO]]:
     npc_cat = _load_npc_catalog()
     gen_npcs = world.get("generated_npcs") if isinstance(world.get("generated_npcs"), dict) else {}
     rels = world.get("npc_relationships") if isinstance(world.get("npc_relationships"), dict) else {}
     companions = (world.get("party") or {}).get("companions") or []
     comp_ids = {str(c.get("id") or "") for c in companions if isinstance(c, dict) and c.get("id")}
     room_npc_ids = list(room.get("npcs") or [])
-    out: List[SceneNpcSummaryDTO] = []
-    seen = set()
+
+    def _resolve_summary(raw_nid: Any) -> Optional[SceneNpcSummaryDTO]:
+        resolved_id = str(raw_nid or "").strip()
+        if not resolved_id:
+            return None
+        n_data = npc_cat.get(resolved_id) or gen_npcs.get(resolved_id)
+        if not isinstance(n_data, dict):
+            for gk, gv in gen_npcs.items():
+                if isinstance(gv, dict) and str(gv.get("name") or "") == resolved_id:
+                    resolved_id = str(gk)
+                    n_data = gv
+                    break
+        if not isinstance(n_data, dict):
+            return None
+        return SceneNpcSummaryDTO(
+            id=resolved_id,
+            name=str(n_data.get("name") or resolved_id.replace("_", " ").title()),
+            role=str(n_data.get("role") or ""),
+            attitude=int(rels.get(resolved_id, 0) or 0),
+            has_secret=bool(n_data.get("secret")),
+            is_companion=(resolved_id in comp_ids),
+        )
+
+    present: List[SceneNpcSummaryDTO] = []
+    present_seen: set = set()
     # Active party companions always travel with the player and appear first in "ในฉากนี้:"
     for comp in companions:
         if not isinstance(comp, dict):
             continue
         cid = str(comp.get("id") or "")
-        if not cid or cid in seen:
+        if not cid or cid in present_seen:
             continue
-        seen.add(cid)
-        out.append(
+        present_seen.add(cid)
+        present.append(
             SceneNpcSummaryDTO(
                 id=cid,
                 name=str(comp.get("name") or cid.replace("_", " ").title()),
@@ -1862,30 +1887,38 @@ def _serialize_room_npcs(room: Dict[str, Any], world: Dict[str, Any]) -> List[Sc
                 is_companion=True,
             )
         )
-    for nid in room_npc_ids:
-        resolved_id = str(nid)
-        n_data = npc_cat.get(resolved_id) or gen_npcs.get(resolved_id)
-        if not isinstance(n_data, dict):
-            # Legacy fallback: room["npcs"] may hold a generated NPC's display name instead of its ID
-            for gk, gv in gen_npcs.items():
-                if isinstance(gv, dict) and str(gv.get("name") or "") == resolved_id:
-                    resolved_id = str(gk)
-                    n_data = gv
-                    break
-        if not isinstance(n_data, dict) or resolved_id in seen:
-            continue
-        seen.add(resolved_id)
-        out.append(
-            SceneNpcSummaryDTO(
-                id=resolved_id,
-                name=str(n_data.get("name") or resolved_id.replace("_", " ").title()),
-                role=str(n_data.get("role") or ""),
-                attitude=int(rels.get(resolved_id, 0) or 0),
-                has_secret=bool(n_data.get("secret")),
-                is_companion=(resolved_id in comp_ids),
-            )
-        )
-    return out
+
+    raw_scene_npcs = world.get("scene_npcs")
+    others: List[SceneNpcSummaryDTO] = []
+    others_seen: set = set()
+
+    if isinstance(raw_scene_npcs, list):
+        for nid in raw_scene_npcs:
+            dto = _resolve_summary(nid)
+            if dto is None or dto.id in present_seen:
+                continue
+            present_seen.add(dto.id)
+            present.append(dto)
+        for nid in room_npc_ids:
+            dto = _resolve_summary(nid)
+            if dto is None or dto.id in present_seen or dto.id in others_seen:
+                continue
+            others_seen.add(dto.id)
+            others.append(dto)
+    else:
+        for nid in room_npc_ids:
+            dto = _resolve_summary(nid)
+            if dto is None or dto.id in present_seen:
+                continue
+            present_seen.add(dto.id)
+            present.append(dto)
+
+    return present, others
+
+
+def _serialize_room_npcs(room: Dict[str, Any], world: Dict[str, Any]) -> List[SceneNpcSummaryDTO]:
+    present, _ = _serialize_scene_npcs_split(room, world)
+    return present
 
 
 def serialize_scene_state(
@@ -1948,6 +1981,7 @@ def serialize_scene_state(
         else None
     )
 
+    present_npcs, other_npcs = _serialize_scene_npcs_split(room, world)
     return SceneStateDTO(
         session=session_dto,
         is_safe_location=is_safe,
@@ -1958,7 +1992,8 @@ def serialize_scene_state(
         choices=choices,
         suggestions_status=sugg_status,
         suggestions_notice=sugg_notice,
-        npcs_in_room=_serialize_room_npcs(room, world),
+        npcs_in_room=present_npcs,
+        other_npcs_in_area=other_npcs,
         pending_narration=pending_narration,
         pending_state_extraction=pending_state_ext,
         pending_check=serialize_pending_check(world.get("pending_check"), player),
@@ -2871,6 +2906,7 @@ BOARD_TYPE_LABELS_TH: Dict[str, str] = {
     "delivery": "ส่งของ",
     "rumor": "ข่าวลือ",
     "mediation": "ไกล่เกลี่ย",
+    "event_quest": "ภารกิจพิเศษ",
 }
 
 BOARD_STATUS_LABELS_TH: Dict[str, str] = {
@@ -3065,6 +3101,7 @@ def serialize_npc_page_state(
     return NpcPageStateDTO(
         npc=npc_dto,
         npcs_in_room=scene_dto.npcs_in_room,
+        other_npcs_in_area=scene_dto.other_npcs_in_area,
         location_name=scene_dto.session.location_name,
         dialogue_log=scene_dto.narrative_log,
         choices=scene_dto.choices,

@@ -178,6 +178,7 @@ def move_player(
         )
 
     world_state["current_location"] = destination_id
+    world_state.pop("scene_npcs", None)
     visited = world_state.setdefault("visited_rooms", [])
     if destination_id not in visited:
         visited.append(destination_id)

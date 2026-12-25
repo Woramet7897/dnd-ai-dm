@@ -43,7 +43,8 @@ def move_to_direction(req: TravelMoveRequest) -> TravelMoveResponse:
 
     dest_name = str(dest.get("name") or dest.get("id") or "")
     dest_desc = str(dest.get("description") or "").strip()
-    # Clear stale suggestions from the previous room/NPC conversation
+    # Clear stale scene_npcs & suggestions from the previous room/NPC conversation
+    world.pop("scene_npcs", None)
     world["action_suggestions"] = []
     world["suggestions_status"] = "missing"
     world.setdefault("narrative_log", []).append({

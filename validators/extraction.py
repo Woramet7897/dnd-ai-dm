@@ -92,12 +92,47 @@ def validate_quest_updates(quest_updates: Any) -> Optional[Dict]:
             desc = nq.get("description")
             if isinstance(desc, str):
                 nq_clean["description"] = desc
+            if "reward_gold" in nq:
+                rg = validate_numeric_range("quest_updates.new_quest.reward_gold", nq["reward_gold"], 0, 500)
+                if rg is not None:
+                    nq_clean["reward_gold"] = rg
+            if isinstance(nq.get("objectives"), list):
+                norm_objs = []
+                for obj in nq["objectives"][:6]:
+                    if isinstance(obj, str) and obj.strip():
+                        norm_objs.append({"description": obj.strip(), "done": False})
+                    elif isinstance(obj, dict) and isinstance(obj.get("description"), str) and obj["description"].strip():
+                        norm_objs.append({"description": obj["description"].strip(), "done": bool(obj.get("done", False))})
+                if norm_objs:
+                    nq_clean["objectives"] = norm_objs
             if "title" in nq_clean:
                 cleaned["new_quest"] = nq_clean
             else:
                 logger.debug("quest_updates.new_quest had no valid title — dropped.")
         else:
             logger.debug(f"quest_updates.new_quest not a dict ({type(nq).__name__}) — dropped.")
+
+    if "complete_quest" in quest_updates:
+        cq = quest_updates["complete_quest"]
+        cq_clean: Dict = {}
+        if isinstance(cq, str) and cq.strip():
+            cq_clean = {"quest_id": cq.strip(), "status": "completed", "reward_gold": 0, "reward_xp": 0}
+        elif isinstance(cq, dict):
+            qid = cq.get("quest_id") or cq.get("id") or cq.get("title")
+            if isinstance(qid, str) and qid.strip():
+                st = str(cq.get("status") or "completed").strip().lower()
+                if st not in VALID_QUEST_STATUSES:
+                    st = "completed"
+                rg = validate_numeric_range("quest_updates.complete_quest.reward_gold", cq.get("reward_gold", 0), 0, 500) if cq.get("reward_gold") is not None else 0
+                rx = validate_numeric_range("quest_updates.complete_quest.reward_xp", cq.get("reward_xp", 0), 0, 500) if cq.get("reward_xp") is not None else 0
+                cq_clean = {
+                    "quest_id": qid.strip(),
+                    "status": st,
+                    "reward_gold": rg if rg is not None else 0,
+                    "reward_xp": rx if rx is not None else 0,
+                }
+        if cq_clean:
+            cleaned["complete_quest"] = cq_clean
 
     if "objective_update" in quest_updates:
         ou = quest_updates["objective_update"]
@@ -603,6 +638,39 @@ def _validate_extraction_output_inner(
         valid_tags = validate_action_tags(raw["action_tags"])
         if valid_tags:
             cleaned["action_tags"] = valid_tags
+
+    # ── scene_npcs ───────────────────────────────────────────────────────────
+    if "scene_npcs" in raw and isinstance(raw["scene_npcs"], list):
+        name_to_id: Dict[str, str] = {}
+        gen_npcs_map = world_state.get("generated_npcs", {}) if isinstance(world_state, dict) else {}
+        for gid, gval in gen_npcs_map.items():
+            if isinstance(gval, dict) and gval.get("name"):
+                name_to_id[str(gval["name"]).strip().lower()] = str(gid)
+        party_comps = (world_state.get("party") or {}).get("companions", []) if isinstance(world_state, dict) else []
+        for cval in party_comps:
+            if isinstance(cval, dict) and cval.get("id") and cval.get("name"):
+                name_to_id[str(cval["name"]).strip().lower()] = str(cval["id"])
+        for sid, sval in (validation._get_npc_catalog() or {}).items():
+            if isinstance(sval, dict) and sval.get("name"):
+                name_to_id[str(sval["name"]).strip().lower()] = str(sid)
+
+        valid_scene_npcs: List[str] = []
+        seen_scene: set = set()
+        for raw_nid in raw["scene_npcs"]:
+            if not isinstance(raw_nid, str) or not raw_nid.strip():
+                continue
+            cand = raw_nid.strip()
+            mapped = alias_to_real_npc_id.get(cand, alias_to_real_npc_id.get(cand.lower(), cand))
+            if not validate_npc_id(mapped, world_state):
+                by_name = name_to_id.get(cand.lower())
+                if by_name:
+                    mapped = by_name
+                else:
+                    continue
+            if mapped not in seen_scene:
+                seen_scene.add(mapped)
+                valid_scene_npcs.append(mapped)
+        cleaned["scene_npcs"] = valid_scene_npcs
 
     # ── npc_relationship_change ───────────────────────────────────────────────
     if "npc_relationship_change" in raw:

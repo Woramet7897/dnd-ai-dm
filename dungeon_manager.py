@@ -70,6 +70,7 @@ from dungeon.events import (
 from dungeon.notice_board import (
     _find_tavern_room_id,
     accept_notice_board_quest,
+    apply_ai_notice_board_entries,
     complete_notice_board_quest,
     get_notice_board,
     post_mediation_quest,

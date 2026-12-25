@@ -450,6 +450,22 @@ export function ScenePage() {
               ))}
             </div>
           )}
+          {sceneState && (sceneState.other_npcs_in_area?.length ?? 0) > 0 && (
+            <div className="scene-npcs scene-npcs--other">
+              <span className="scene-npcs__label">คนอื่นในพื้นที่นี้:</span>
+              {(sceneState.other_npcs_in_area ?? []).map((npc) => (
+                <button
+                  key={npc.id}
+                  type="button"
+                  className="tag-pill scene-npc-pill"
+                  onClick={() => navigate(`/npc/${npc.id}`)}
+                >
+                  {npc.name}
+                  {npc.role ? ` · ${npc.role}` : ''}
+                </button>
+              ))}
+            </div>
+          )}
         </article>
 
         {/* Vertical Choices (D16: never show default 3 padded suggestions when missing) */}
