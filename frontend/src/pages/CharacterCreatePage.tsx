@@ -49,7 +49,7 @@ function modColorClass(mod: number): string {
 
 export function CharacterCreatePage() {
   const navigate = useNavigate();
-  const { setSession, devShellPreviewEnabled } = useGame();
+  const { setSession } = useGame();
 
   const [catalog, setCatalog] = useState<CreationCatalogResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -69,7 +69,6 @@ export function CharacterCreatePage() {
   const [preview, setPreview] = useState<CharacterPreviewResponse | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [createdBanner, setCreatedBanner] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -252,11 +251,7 @@ export function CharacterCreatePage() {
         campaign_tone: campaignTone,
       });
       setSession(sessionData);
-      if (devShellPreviewEnabled) {
-        navigate('/shell-preview');
-      } else {
-        setCreatedBanner(`สร้างตัวละคร "${sessionData.character_name}" สำเร็จแล้ว (หน้าฉากหลักจะเปิดใช้งานในช่วงที่ 3)`);
-      }
+      navigate('/scene');
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'สร้างตัวละครไม่สำเร็จ');
     } finally {
@@ -334,21 +329,15 @@ export function CharacterCreatePage() {
           })}
         </nav>
 
-        {(submitError || createdBanner) && (
+        {submitError && (
           <div className="info-banner" role="status">
-            <span>{submitError || createdBanner}</span>
+            <span>{submitError}</span>
             <button
               type="button"
               className="btn-ghost"
-              onClick={() => {
-                if (createdBanner) {
-                  navigate('/start');
-                } else {
-                  setSubmitError(null);
-                }
-              }}
+              onClick={() => setSubmitError(null)}
             >
-              {createdBanner ? 'กลับหน้าเปิดเกม' : 'ปิด'}
+              ปิด
             </button>
           </div>
         )}

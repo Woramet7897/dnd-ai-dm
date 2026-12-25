@@ -8,30 +8,53 @@ Rules enforced:
 """
 
 import datetime
-from typing import Any, Dict, List, Optional
+import json
+import os
+from typing import Any, Dict, List, Optional, Tuple
 
 import character_creator
+import check_manager
 import dungeon_manager
+import paths
 import state_manager
 from api.schemas import (
     BackgroundOptionDTO,
     CampaignToneOptionDTO,
     CharacterPreviewRequest,
     CharacterPreviewResponse,
+    CheckBonusOptionDTO,
+    ChoiceCheckPreviewDTO,
     ClassOptionDTO,
     CreationCatalogResponse,
     CurrencyDTO,
+    DrawerAbilityDTO,
+    DrawerCharacterDTO,
+    DrawerInventoryDTO,
+    DrawerItemDTO,
+    DrawerQuestDTO,
+    DrawerQuestsDTO,
+    DrawerSpellDTO,
+    DrawerSpellsDTO,
     FightingStyleOptionDTO,
     GameSessionDTO,
+    NarrativeEntryDTO,
+    PendingCheckResultDTO,
+    PendingNarrationDTO,
+    PendingStateExtractionDTO,
     PointBuyMetaDTO,
+    QuestObjectiveDTO,
     RaceOptionDTO,
     SaveSummaryDTO,
+    SceneChoiceDTO,
+    SceneNpcSummaryDTO,
+    SceneStateDTO,
     ShellContextFlagsDTO,
     ShellPlayerDTO,
     SkillChoiceOptionDTO,
     SkillSelectionMetaDTO,
     SpellCreationMetaDTO,
     SpellOptionDTO,
+    SpellSlotLevelDTO,
     StatBreakdownDTO,
     SubclassOptionDTO,
 )
@@ -980,4 +1003,652 @@ def build_character_preview(req: CharacterPreviewRequest) -> CharacterPreviewRes
         cantrips_error=cantrips_error,
         fighting_style_info=fs_dto,
         starting_equipment_names=eq_names,
+    )
+
+
+# ── Phase 3: Main Scene, RollModal, and 4-Tab Drawer Serializers ────────────
+
+LOCATION_TYPE_LABELS_TH: Dict[str, str] = {
+    "town": "เมือง",
+    "wilderness": "ป่า / กลางแจ้ง",
+    "dungeon": "ดันเจี้ยน",
+}
+
+CURSE_LOCK_REASON_TH = "ถอดและทิ้งไม่ได้ เพราะถูกสาปไว้"
+COMBAT_USE_ITEM_REASON_TH = "ใช้ได้ที่เมนูไอเทมในการต่อสู้"
+COMBAT_ONLY_SPELL_REASON_TH = "ใช้ในการต่อสู้"
+SUGGESTIONS_EMPTY_NOTICE_TH = "ไม่มีตัวเลือกแนะนำ พิมพ์เองได้"
+
+_NPC_CATALOG_CACHE: Optional[Dict[str, Any]] = None
+
+
+def _load_npc_catalog() -> Dict[str, Any]:
+    global _NPC_CATALOG_CACHE
+    if _NPC_CATALOG_CACHE is None:
+        npc_path = os.path.join(paths.CATALOG_DIR, "npc_catalog.json")
+        if os.path.isfile(npc_path):
+            try:
+                with open(npc_path, "r", encoding="utf-8") as fh:
+                    _NPC_CATALOG_CACHE = json.load(fh)
+            except Exception:
+                _NPC_CATALOG_CACHE = {}
+        else:
+            _NPC_CATALOG_CACHE = {}
+    return _NPC_CATALOG_CACHE
+
+
+def is_spell_castable_out_of_combat(spell: Dict[str, Any]) -> Tuple[bool, Optional[str]]:
+    """
+    D17: Classify out-of-combat castable spells strictly from spell metadata:
+    type in ('heal', 'buff', 'utility') AND target_type not an enemy target.
+    """
+    if not isinstance(spell, dict):
+        return False, COMBAT_ONLY_SPELL_REASON_TH
+    s_type = str(spell.get("type") or "").strip().lower()
+    target_type = str(spell.get("target_type") or "").strip().lower()
+    if s_type in ("heal", "buff", "utility") and target_type not in (
+        "single_enemy",
+        "aoe_enemies",
+        "enemy",
+    ):
+        return True, None
+    return False, COMBAT_ONLY_SPELL_REASON_TH
+
+
+def build_nat_badge(critical: bool, fumble: bool) -> Optional[str]:
+    """D11: Special label wording for natural 20 / natural 1 skill checks."""
+    if critical:
+        return "Natural 20 · ผ่านอัตโนมัติ"
+    if fumble:
+        return "Natural 1 · พลาดอัตโนมัติ"
+    return None
+
+
+def _resolve_race_speed(player: Dict[str, Any]) -> int:
+    """D5: Read movement speed strictly from races_catalog.json (Dwarf/Halfling = 25)."""
+    races_cat = character_creator._load_catalog("races_catalog.json")
+    race_key = _norm_key(player.get("race"))
+    r_data = races_cat.get(race_key)
+    if isinstance(r_data, dict):
+        return int(r_data.get("speed", 30) or 30)
+    return 30
+
+
+def _build_check_preview_dto(
+    check_spec: Dict[str, Any],
+    player: Dict[str, Any],
+) -> ChoiceCheckPreviewDTO:
+    skill_id = str(check_spec.get("skill") or "")
+    skill_name = str(check_spec.get("skill_name") or skill_id.replace("_", " ").title())
+    _, label_th, _ = SKILL_INFO_TH.get(skill_name, ("", check_spec.get("skill_thai", ""), ""))
+    stat = str(check_spec.get("stat") or "STR")
+    dc = int(check_spec.get("dc", 13) or 13)
+    mod = int(check_spec.get("modifier", 0) or 0)
+    prof = int(check_spec.get("proficiency", 0) or 0)
+    total_mod = int(check_spec.get("total_modifier", mod + prof) or 0)
+
+    cond_set = {
+        (c.get("condition") or c.get("name")) if isinstance(c, dict) else str(c)
+        for c in (player.get("active_conditions") or [])
+    }
+    is_social = (stat == "CHA") or (
+        skill_name.lower()
+        in ("persuasion", "deception", "intimidation", "performance", "insight", "animal handling")
+    )
+    has_adv = is_social and any(
+        sc in cond_set for sc in ("friends_advantage", "thaumaturgy", "detect_thoughts", "disguised")
+    )
+    chance = int(state_manager.calculate_check_success_chance(total_mod, dc, has_advantage=has_adv))
+
+    return ChoiceCheckPreviewDTO(
+        skill=skill_id,
+        skill_name=skill_name,
+        skill_label_th=label_th or skill_name,
+        stat=stat,
+        difficulty=str(check_spec.get("difficulty") or "medium"),
+        dc=dc,
+        modifier=mod,
+        proficiency=prof,
+        total_modifier=total_mod,
+        chance_pct=chance,
+        has_advantage=has_adv,
+    )
+
+
+def get_available_check_bonuses(
+    player: Dict[str, Any],
+    check_spec: Optional[Dict[str, Any]],
+) -> List[CheckBonusOptionDTO]:
+    """Return ONLY optional check buffs that the character genuinely possesses."""
+    options: List[CheckBonusOptionDTO] = []
+    if not isinstance(player, dict) or not isinstance(check_spec, dict):
+        return options
+
+    known = {str(s).strip().lower() for s in (player.get("known_spells") or [])}
+    conds = {
+        (c.get("condition") or c.get("name")) if isinstance(c, dict) else str(c)
+        for c in (player.get("active_conditions") or [])
+    }
+    if "guidance" in known or "guidance" in conds:
+        options.append(
+            CheckBonusOptionDTO(
+                id="guidance",
+                label="Guidance (+1d4)",
+                description="บวกเต๋า 1d4 จากคาถา Guidance",
+                kind="bonus_dice",
+                value="1d4",
+            )
+        )
+
+    bi = player.get("bardic_inspiration") or (player.get("class_resources") or {}).get("bardic_inspiration")
+    bi_cur = int(bi.get("current", 0) or 0) if isinstance(bi, dict) else 0
+    if bi_cur > 0 or "bardic_inspired" in conds:
+        options.append(
+            CheckBonusOptionDTO(
+                id="bardic_inspiration",
+                label="Bardic Inspiration (+1d6)",
+                description="บวกเต๋า 1d6 จากแรงบันดาลใจกวี",
+                kind="bonus_dice",
+                value="1d6",
+            )
+        )
+
+    stat = str(check_spec.get("stat") or "")
+    sk_low = str(check_spec.get("skill_name") or check_spec.get("skill") or "").lower()
+    is_social = (stat == "CHA") or (
+        sk_low in ("persuasion", "deception", "intimidation", "performance", "insight", "animal handling")
+    )
+    if is_social and any(
+        sc in conds or sc in known
+        for sc in ("friends_advantage", "friends", "thaumaturgy", "detect_thoughts", "disguised", "disguise_self")
+    ):
+        options.append(
+            CheckBonusOptionDTO(
+                id="social_advantage",
+                label="ได้เปรียบ (Advantage · ทอย 2 เลือกสูง)",
+                description="จากผลเวทมนตร์สายบทสนทนาที่ตัวละครมี",
+                kind="advantage",
+                value="true",
+            )
+        )
+
+    return options
+
+
+def serialize_scene_choices(
+    raw_suggestions: List[str],
+    player: Dict[str, Any],
+) -> List[SceneChoiceDTO]:
+    choices: List[SceneChoiceDTO] = []
+    for idx, text in enumerate(raw_suggestions, start=1):
+        clean = str(text or "").strip()
+        if not clean:
+            continue
+        spec = check_manager.detect_action_skill_check(clean, player_state=player)
+        if spec:
+            choices.append(
+                SceneChoiceDTO(
+                    index=idx,
+                    text=clean,
+                    requires_check=True,
+                    check=_build_check_preview_dto(spec, player),
+                )
+            )
+        else:
+            choices.append(
+                SceneChoiceDTO(
+                    index=idx,
+                    text=clean,
+                    requires_check=False,
+                    check=None,
+                )
+            )
+    return choices
+
+
+def serialize_pending_check(
+    pending: Optional[Dict[str, Any]],
+    player: Dict[str, Any],
+) -> Optional[PendingCheckResultDTO]:
+    if not isinstance(pending, dict) or not isinstance(pending.get("result"), dict):
+        return None
+    res = pending["result"]
+    insp_cur = state_manager.get_inspiration(player)
+    insp_max = int(player.get("max_inspiration", state_manager.MAX_INSPIRATION) or state_manager.MAX_INSPIRATION)
+    rerolled = bool(pending.get("rerolled", False))
+    can_reroll = (not rerolled) and (insp_cur > 0) and (not bool(res.get("success", False)))
+    crit = bool(res.get("critical", False))
+    fumble = bool(res.get("fumble", False))
+    return PendingCheckResultDTO(
+        action=str(pending.get("action") or ""),
+        skill=res.get("skill"),
+        stat=str(res.get("stat") or "STR"),
+        dc=int(res.get("dc", 10) or 10),
+        roll=int(res.get("roll", 1) or 1),
+        previous_roll=pending.get("previous_roll"),
+        modifier=int(res.get("modifier", 0) or 0),
+        proficiency=int(res.get("proficiency", 0) or 0),
+        bonus=int(res.get("bonus", 0) or 0),
+        total=int(res.get("total", 1) or 1),
+        success=bool(res.get("success", False)),
+        critical=crit,
+        fumble=fumble,
+        nat_badge=build_nat_badge(crit, fumble),
+        can_reroll=can_reroll,
+        rerolled=rerolled,
+        inspiration_current=insp_cur,
+        inspiration_max=insp_max,
+    )
+
+
+def _is_any_shop_open(room: Dict[str, Any], world: Dict[str, Any]) -> bool:
+    shop_ids = room.get("shops") or []
+    if not shop_ids:
+        return False
+    shop_cat = character_creator._load_catalog("shop_catalog.json")
+    gt = world.get("game_time") if isinstance(world.get("game_time"), dict) else {}
+    period = str(gt.get("period") or "morning")
+    for sid in shop_ids:
+        shop = shop_cat.get(sid)
+        if not isinstance(shop, dict):
+            continue
+        open_periods = shop.get("open_periods")
+        if not open_periods or period in open_periods:
+            return True
+    return False
+
+
+def serialize_drawer_character(player: Dict[str, Any]) -> DrawerCharacterDTO:
+    level = int(player.get("level", 1) or 1)
+    stats = player.get("stats") or {}
+    abilities: List[DrawerAbilityDTO] = []
+    for stat_key in character_creator.STAT_NAMES:
+        score = int(stats.get(stat_key, 10) or 10)
+        mod = character_creator.get_modifier(score)
+        label_th, desc_th = ABILITY_INFO_TH.get(stat_key, ("", ""))
+        abilities.append(
+            DrawerAbilityDTO(
+                stat=stat_key,
+                score=score,
+                modifier=mod,
+                modifier_text=_format_mod(mod),
+                label_th=label_th,
+                description_th=desc_th,
+            )
+        )
+
+    hp_dict = player.get("hp") if isinstance(player.get("hp"), dict) else {}
+    cond_labels: List[str] = []
+    for c in player.get("active_conditions") or []:
+        if isinstance(c, dict):
+            cname = c.get("name") or c.get("condition")
+            if cname:
+                cond_labels.append(str(cname))
+        elif c:
+            cond_labels.append(str(c))
+
+    fs_name = str(player.get("fighting_style_name") or "")
+    if not fs_name and player.get("fighting_style"):
+        fs_info = character_creator.get_fighting_style_info(
+            str(player.get("class") or ""), str(player.get("fighting_style"))
+        )
+        fs_name = fs_info["name"] if fs_info else ""
+
+    return DrawerCharacterDTO(
+        name=str(player.get("name") or ""),
+        level=level,
+        race_display=format_race_display(str(player.get("race") or "")),
+        class_display=format_class_display(str(player.get("class") or player.get("class_name") or "")),
+        subclass_name=str(player.get("subclass_name") or ""),
+        fighting_style_name=fs_name,
+        background_name=character_creator.resolve_character_background(player),
+        hp_current=int(hp_dict.get("current", 10) or 0),
+        hp_max=int(hp_dict.get("max", 10) or 10),
+        hp_temp=int(hp_dict.get("temp", 0) or 0),
+        ac=int(player.get("ac", 10) or 10),
+        xp_current=int(player.get("xp_current", 0) or 0),
+        xp_next=state_manager.LEVEL_THRESHOLDS.get(level + 1),
+        inspiration_current=state_manager.get_inspiration(player),
+        inspiration_max=int(player.get("max_inspiration", state_manager.MAX_INSPIRATION) or state_manager.MAX_INSPIRATION),
+        speed=_resolve_race_speed(player),
+        proficiency_bonus=int(player.get("proficiency_bonus", 2) or 2),
+        abilities=abilities,
+        proficient_skills=[str(s) for s in (player.get("proficient_skills") or [])],
+        active_conditions=cond_labels,
+    )
+
+
+def serialize_drawer_inventory(
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+    room: Dict[str, Any],
+    combat_active: bool,
+) -> DrawerInventoryDTO:
+    item_cat = character_creator._load_catalog("item_catalog.json")
+    gen_items = world.get("generated_items") if isinstance(world.get("generated_items"), dict) else {}
+    can_sell_here = _is_any_shop_open(room, world) and not combat_active
+    svc = compute_room_service_flags(room)
+
+    items_dto: List[DrawerItemDTO] = []
+    rations_total = 0
+
+    for entry in player.get("inventory") or []:
+        if not isinstance(entry, dict):
+            continue
+        iid = str(entry.get("item_id") or "")
+        qty = int(entry.get("quantity", 1) or 1)
+        if iid == "trail_rations":
+            rations_total += qty
+
+        cat_info = item_cat.get(iid) or gen_items.get(iid) or entry.get("definition") or {}
+        itype = str(cat_info.get("type") or entry.get("type") or "misc")
+        slot = cat_info.get("slot") or entry.get("slot")
+        equipped = bool(entry.get("equipped", False))
+        identified = bool(
+            entry.get("identified")
+            if entry.get("identified") is not None
+            else cat_info.get("identified", True)
+        )
+        cursed = bool(
+            entry.get("cursed")
+            if entry.get("cursed") is not None
+            else cat_info.get("cursed", False)
+        )
+        cannot_unequip = bool(entry.get("cannot_unequip", False))
+
+        display_name = str(
+            entry.get("name")
+            if (identified and entry.get("name"))
+            else (
+                cat_info.get("name")
+                if identified
+                else entry.get("unidentified_name") or cat_info.get("unidentified_name") or "ไอเทมยังไม่ระบุตัวตน"
+            )
+            or iid.replace("_", " ").title()
+        )
+        desc = str(cat_info.get("description") or entry.get("description") or "")
+
+        # Sell price preview (half base value, minimum 1 SP / 1 C or G/S/C)
+        val_gp = int(cat_info.get("value_gold") or 0)
+        sell_price_text = None
+        if val_gp > 0:
+            sell_price_text = format_gsc(max(1, val_gp // 2))
+
+        can_equip = (itype in ("weapon", "wearable")) and (not equipped)
+        can_unequip = equipped and (not cannot_unequip)
+        is_consumable = itype in ("consumable", "food")
+        can_use = is_consumable and (not combat_active)
+        use_disabled_reason = COMBAT_USE_ITEM_REASON_TH if (is_consumable and combat_active) else None
+        can_identify = not identified
+        can_drop = not cannot_unequip
+        drop_reason = CURSE_LOCK_REASON_TH if cannot_unequip else None
+        curse_reason = CURSE_LOCK_REASON_TH if cannot_unequip else None
+
+        items_dto.append(
+            DrawerItemDTO(
+                item_id=iid,
+                name=display_name,
+                type=itype,
+                slot=str(slot) if slot else None,
+                quantity=qty,
+                equipped=equipped,
+                identified=identified,
+                cursed=cursed and identified,
+                cannot_unequip=cannot_unequip,
+                curse_lock_reason=curse_reason,
+                description=desc,
+                sell_price_text=sell_price_text,
+                can_equip=can_equip,
+                can_unequip=can_unequip,
+                can_use=can_use,
+                use_disabled_reason=use_disabled_reason,
+                can_identify=can_identify,
+                can_sell=can_sell_here and (not cannot_unequip),
+                can_drop=can_drop,
+                drop_disabled_reason=drop_reason,
+            )
+        )
+
+    return DrawerInventoryDTO(
+        currency=serialize_currency(player),
+        rations_count=rations_total,
+        items=items_dto,
+        can_visit_shop=svc["has_shops"] and not combat_active,
+        can_sell_here=can_sell_here,
+    )
+
+
+def serialize_drawer_quests(
+    world: Dict[str, Any],
+    room: Dict[str, Any],
+    combat_active: bool,
+) -> DrawerQuestsDTO:
+    """D14: Display status ('active'/'completed') + objectives checklist; no pin/track."""
+    svc = compute_room_service_flags(room)
+    q_log = world.get("quest_log") if isinstance(world.get("quest_log"), dict) else {}
+    quests: List[DrawerQuestDTO] = []
+
+    for cat in ("main", "side"):
+        for q in q_log.get(cat) or []:
+            if not isinstance(q, dict):
+                continue
+            objs = [
+                QuestObjectiveDTO(
+                    description=str(o.get("description") or ""),
+                    done=bool(o.get("done", False)),
+                )
+                for o in (q.get("objectives") or [])
+                if isinstance(o, dict)
+            ]
+            reward_text = None
+            r_gold = q.get("reward_gold")
+            if isinstance(r_gold, (int, float)) and r_gold > 0:
+                reward_text = format_gsc(int(r_gold))
+            loc_id = q.get("location_id")
+            loc_name = None
+            if loc_id:
+                loc_name = str(loc_id).replace("_", " ").title()
+                target_room = dungeon_manager._get_room(str(loc_id), world)
+                if isinstance(target_room, dict) and target_room.get("name"):
+                    loc_name = str(target_room["name"])
+
+            quests.append(
+                DrawerQuestDTO(
+                    id=str(q.get("id") or q.get("title") or ""),
+                    title=str(q.get("title") or "ภารกิจ"),
+                    category=cat,
+                    status=str(q.get("status") or "active"),
+                    description=str(q.get("description") or ""),
+                    reward_text=reward_text,
+                    location_name=loc_name,
+                    objectives=objs,
+                )
+            )
+
+    return DrawerQuestsDTO(
+        quests=quests,
+        can_visit_board=svc["has_notice_board"] and not combat_active,
+    )
+
+
+def serialize_drawer_spells(
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+) -> DrawerSpellsDTO:
+    """D17 + D18: Out-of-combat classification + available upcast slot levels."""
+    has_sp = state_manager.has_spells(player)
+    if not has_sp:
+        return DrawerSpellsDTO(has_spells=False)
+
+    spell_cat = state_manager.get_spell_catalog(world)
+    slots_raw = player.get("spell_slots") if isinstance(player.get("spell_slots"), dict) else {}
+    slots_dto: List[SpellSlotLevelDTO] = []
+    available_by_lvl: Dict[int, int] = {}
+
+    for k in sorted(slots_raw.keys(), key=lambda x: int(x) if str(x).isdigit() else 99):
+        if not str(k).isdigit():
+            continue
+        lvl = int(k)
+        s_info = slots_raw[k]
+        if isinstance(s_info, dict):
+            cur = int(s_info.get("current", 0) or 0)
+            mx = int(s_info.get("max", 0) or 0)
+            if mx > 0:
+                slots_dto.append(SpellSlotLevelDTO(level=lvl, current=cur, max=mx))
+                if cur > 0:
+                    available_by_lvl[lvl] = cur
+
+    cantrips: List[DrawerSpellDTO] = []
+    leveled: List[DrawerSpellDTO] = []
+    seen = set()
+
+    for sid in player.get("known_spells") or []:
+        if sid in seen:
+            continue
+        seen.add(sid)
+        sp = spell_cat.get(sid) or {}
+        lvl = int(sp.get("level", 0) or 0)
+        castable, reason = is_spell_castable_out_of_combat(sp)
+        avail_lvls = [l for l in sorted(available_by_lvl.keys()) if l >= lvl] if lvl > 0 else [0]
+        if lvl > 0 and castable and not avail_lvls:
+            castable = False
+            reason = "สล็อตเวทหมด"
+
+        dto = DrawerSpellDTO(
+            id=str(sid),
+            name=str(sp.get("name") or sid.replace("_", " ").title()),
+            level=lvl,
+            type=str(sp.get("type") or ""),
+            target_type=str(sp.get("target_type") or ""),
+            description=SPELL_DESC_TH.get(str(sid), str(sp.get("description") or "")),
+            concentration=bool(sp.get("concentration", False)),
+            castable_out_of_combat=castable,
+            cast_disabled_reason=reason,
+            available_slot_levels=avail_lvls,
+        )
+        if lvl == 0:
+            cantrips.append(dto)
+        else:
+            leveled.append(dto)
+
+    conc_id = player.get("concentration")
+    conc_name = None
+    if conc_id:
+        conc_sp = spell_cat.get(conc_id) or {}
+        conc_name = str(conc_sp.get("name") or str(conc_id).replace("_", " ").title())
+
+    return DrawerSpellsDTO(
+        has_spells=True,
+        concentration_spell_id=str(conc_id) if conc_id else None,
+        concentration_spell_name=conc_name,
+        slots=slots_dto,
+        cantrips=cantrips,
+        leveled_spells=leveled,
+    )
+
+
+def _serialize_room_npcs(room: Dict[str, Any], world: Dict[str, Any]) -> List[SceneNpcSummaryDTO]:
+    npc_cat = _load_npc_catalog()
+    gen_npcs = world.get("generated_npcs") if isinstance(world.get("generated_npcs"), dict) else {}
+    rels = world.get("npc_relationships") if isinstance(world.get("npc_relationships"), dict) else {}
+    room_npc_ids = list(room.get("npcs") or [])
+    out: List[SceneNpcSummaryDTO] = []
+    seen = set()
+    for nid in room_npc_ids:
+        if nid in seen:
+            continue
+        seen.add(nid)
+        n_data = npc_cat.get(nid) or gen_npcs.get(nid)
+        if not isinstance(n_data, dict):
+            continue
+        out.append(
+            SceneNpcSummaryDTO(
+                id=str(nid),
+                name=str(n_data.get("name") or str(nid).replace("_", " ").title()),
+                role=str(n_data.get("role") or ""),
+                attitude=int(rels.get(nid, 0) or 0),
+                has_secret=bool(n_data.get("secret")),
+            )
+        )
+    return out
+
+
+def serialize_scene_state(
+    character_name: str,
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+) -> SceneStateDTO:
+    session_dto = serialize_game_session(character_name, player, world)
+    room = dungeon_manager.get_current_room(world) or {}
+    combat_active = session_dto.context_flags.is_combat_active
+    is_safe = bool(room.get("is_safe", room.get("type") == "town"))
+    loc_type = str(room.get("type") or "town")
+    loc_type_th = LOCATION_TYPE_LABELS_TH.get(loc_type, loc_type)
+    room_desc = str(room.get("description") or "").strip()
+
+    # §9.9: RecapBar ONLY when a real recap exists (never 'Loaded save for ...')
+    raw_recap = str(world.get("session_recap") or "").strip()
+    recap_text = raw_recap if raw_recap else None
+
+    # Filter legacy 'Loaded save for ...' placeholder entries
+    narrative_log: List[NarrativeEntryDTO] = []
+    for entry in world.get("narrative_log") or []:
+        if not isinstance(entry, dict):
+            continue
+        role = str(entry.get("role") or "assistant")
+        content = str(entry.get("content") or "")
+        if not content.strip():
+            continue
+        if role == "assistant" and content.strip().startswith("Loaded save for"):
+            continue
+        narrative_log.append(NarrativeEntryDTO(role=role, content=content))
+
+    # D16: Use raw_suggestions / suggestions_status strictly (no padded default 3!)
+    raw_suggs = list(world.get("action_suggestions") or [])
+    sugg_status = str(world.get("suggestions_status") or ("ok" if raw_suggs else "missing"))
+    if sugg_status == "ok" and not raw_suggs:
+        sugg_status = "missing"
+    choices = serialize_scene_choices(raw_suggs, player) if sugg_status == "ok" else []
+    sugg_notice = SUGGESTIONS_EMPTY_NOTICE_TH if sugg_status != "ok" else None
+
+    pn_raw = world.get("pending_narration")
+    pending_narration = (
+        PendingNarrationDTO(
+            user_input=str(pn_raw.get("user_input") or ""),
+            roll_result=pn_raw.get("roll_result"),
+            round_result=pn_raw.get("round_result"),
+        )
+        if isinstance(pn_raw, dict)
+        and (pn_raw.get("user_input") or pn_raw.get("roll_result") or pn_raw.get("round_result"))
+        else None
+    )
+
+    pse_raw = world.get("pending_state_extraction")
+    pending_state_ext = (
+        PendingStateExtractionDTO(
+            user_input=str(pse_raw.get("user_input") or ""),
+            narrative=str(pse_raw.get("narrative") or ""),
+        )
+        if isinstance(pse_raw, dict) and pse_raw.get("narrative")
+        else None
+    )
+
+    return SceneStateDTO(
+        session=session_dto,
+        is_safe_location=is_safe,
+        location_type_th=loc_type_th,
+        room_description=room_desc,
+        recap_text=recap_text,
+        narrative_log=narrative_log,
+        choices=choices,
+        suggestions_status=sugg_status,
+        suggestions_notice=sugg_notice,
+        npcs_in_room=_serialize_room_npcs(room, world),
+        pending_narration=pending_narration,
+        pending_state_extraction=pending_state_ext,
+        pending_check=serialize_pending_check(world.get("pending_check"), player),
+        drawer_character=serialize_drawer_character(player),
+        drawer_inventory=serialize_drawer_inventory(player, world, room, combat_active),
+        drawer_quests=serialize_drawer_quests(world, room, combat_active),
+        drawer_spells=serialize_drawer_spells(player, world),
     )

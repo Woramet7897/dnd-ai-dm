@@ -8,7 +8,7 @@ const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
 
 export function StartLoadPage() {
   const navigate = useNavigate();
-  const { setSession, devShellPreviewEnabled, setDevShellPreviewEnabled } = useGame();
+  const { setSession, setDevShellPreviewEnabled } = useGame();
 
   const [saves, setSaves] = useState<SaveSummaryDTO[]>([]);
   const [loadingSaves, setLoadingSaves] = useState(true);
@@ -64,11 +64,7 @@ export function StartLoadPage() {
     try {
       const sessionData = await apiClient.loadSave(name);
       setSession(sessionData);
-      if (devShellPreviewEnabled) {
-        navigate('/shell-preview');
-      } else {
-        setNotice(`โหลดบันทึก "${name}" สำเร็จแล้ว (หน้าฉากหลักจะเปิดใช้งานในช่วงที่ 3)`);
-      }
+      navigate('/scene');
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'โหลดเซฟไม่สำเร็จ');
     } finally {
@@ -207,7 +203,11 @@ export function StartLoadPage() {
                               disabled={busyName === save.name}
                               onClick={() => void handleLoadSave(save.name)}
                             >
-                              {busyName === save.name ? 'กำลังโหลด...' : 'เล่นต่อ'}
+                              {busyName === save.name
+                                ? 'กำลังโหลด...'
+                                : save.has_pending_narration
+                                  ? 'เล่าต่อ'
+                                  : 'เล่นต่อ'}
                             </button>
                           )}
                           <button

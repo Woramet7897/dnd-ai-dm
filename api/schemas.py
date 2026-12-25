@@ -291,3 +291,255 @@ class CreateCharacterRequest(BaseModel):
     chosen_skills: List[str]
     chosen_cantrips: List[str] = Field(default_factory=list)
     campaign_tone: str = "classic"
+
+
+# ── Phase 3: Main Scene, Check Flow, SSE, and 4-Tab Drawer DTOs ────────────
+
+
+class NarrativeEntryDTO(BaseModel):
+    role: str
+    content: str
+
+
+class SceneNpcSummaryDTO(BaseModel):
+    id: str
+    name: str
+    role: str = ""
+    attitude: int = 0
+    has_secret: bool = False
+
+
+class ChoiceCheckPreviewDTO(BaseModel):
+    skill: str
+    skill_name: str
+    skill_label_th: str = ""
+    stat: str
+    difficulty: str
+    dc: int
+    modifier: int
+    proficiency: int
+    total_modifier: int
+    chance_pct: int
+    has_advantage: bool = False
+
+
+class SceneChoiceDTO(BaseModel):
+    index: int
+    text: str
+    requires_check: bool = False
+    check: Optional[ChoiceCheckPreviewDTO] = None
+
+
+class PendingNarrationDTO(BaseModel):
+    user_input: str = ""
+    roll_result: Optional[str] = None
+    round_result: Optional[str] = None
+
+
+class PendingStateExtractionDTO(BaseModel):
+    user_input: str = ""
+    narrative: str = ""
+
+
+class CheckBonusOptionDTO(BaseModel):
+    id: str
+    label: str
+    description: str = ""
+    kind: str  # "bonus_dice" | "advantage"
+    value: str
+
+
+class PendingCheckResultDTO(BaseModel):
+    action: str = ""
+    skill: Optional[str] = None
+    stat: str = "STR"
+    dc: int = 10
+    roll: int = 1
+    previous_roll: Optional[int] = None
+    modifier: int = 0
+    proficiency: int = 0
+    bonus: int = 0
+    total: int = 1
+    success: bool = False
+    critical: bool = False
+    fumble: bool = False
+    nat_badge: Optional[str] = None
+    can_reroll: bool = False
+    rerolled: bool = False
+    inspiration_current: int = 0
+    inspiration_max: int = 4
+
+
+class DrawerAbilityDTO(BaseModel):
+    stat: str
+    score: int
+    modifier: int
+    modifier_text: str
+    label_th: str = ""
+    description_th: str = ""
+
+
+class DrawerCharacterDTO(BaseModel):
+    name: str
+    level: int = 1
+    race_display: str = ""
+    class_display: str = ""
+    subclass_name: str = ""
+    fighting_style_name: str = ""
+    background_name: str = ""
+    hp_current: int = 10
+    hp_max: int = 10
+    hp_temp: int = 0
+    ac: int = 10
+    xp_current: int = 0
+    xp_next: Optional[int] = 300
+    inspiration_current: int = 0
+    inspiration_max: int = 4
+    speed: int = 30
+    proficiency_bonus: int = 2
+    abilities: List[DrawerAbilityDTO] = Field(default_factory=list)
+    proficient_skills: List[str] = Field(default_factory=list)
+    active_conditions: List[str] = Field(default_factory=list)
+
+
+class DrawerItemDTO(BaseModel):
+    item_id: str
+    name: str
+    type: str = "misc"
+    slot: Optional[str] = None
+    quantity: int = 1
+    equipped: bool = False
+    identified: bool = True
+    cursed: bool = False
+    cannot_unequip: bool = False
+    curse_lock_reason: Optional[str] = None
+    description: str = ""
+    sell_price_text: Optional[str] = None
+    can_equip: bool = False
+    can_unequip: bool = False
+    can_use: bool = False
+    use_disabled_reason: Optional[str] = None
+    can_identify: bool = False
+    can_sell: bool = False
+    can_drop: bool = True
+    drop_disabled_reason: Optional[str] = None
+
+
+class DrawerInventoryDTO(BaseModel):
+    currency: CurrencyDTO = Field(default_factory=CurrencyDTO)
+    rations_count: int = 0
+    items: List[DrawerItemDTO] = Field(default_factory=list)
+    can_visit_shop: bool = False
+    can_sell_here: bool = False
+
+
+class QuestObjectiveDTO(BaseModel):
+    description: str = ""
+    done: bool = False
+
+
+class DrawerQuestDTO(BaseModel):
+    id: str
+    title: str
+    category: str = "side"
+    status: str = "active"
+    description: str = ""
+    reward_text: Optional[str] = None
+    location_name: Optional[str] = None
+    objectives: List[QuestObjectiveDTO] = Field(default_factory=list)
+
+
+class DrawerQuestsDTO(BaseModel):
+    quests: List[DrawerQuestDTO] = Field(default_factory=list)
+    can_visit_board: bool = False
+
+
+class SpellSlotLevelDTO(BaseModel):
+    level: int
+    current: int
+    max: int
+
+
+class DrawerSpellDTO(BaseModel):
+    id: str
+    name: str
+    level: int = 0
+    type: str = ""
+    target_type: str = ""
+    description: str = ""
+    concentration: bool = False
+    castable_out_of_combat: bool = False
+    cast_disabled_reason: Optional[str] = None
+    available_slot_levels: List[int] = Field(default_factory=list)
+
+
+class DrawerSpellsDTO(BaseModel):
+    has_spells: bool = False
+    concentration_spell_id: Optional[str] = None
+    concentration_spell_name: Optional[str] = None
+    slots: List[SpellSlotLevelDTO] = Field(default_factory=list)
+    cantrips: List[DrawerSpellDTO] = Field(default_factory=list)
+    leveled_spells: List[DrawerSpellDTO] = Field(default_factory=list)
+
+
+class SceneStateDTO(BaseModel):
+    session: GameSessionDTO
+    is_safe_location: bool = True
+    location_type_th: str = "เมือง"
+    room_description: str = ""
+    recap_text: Optional[str] = None
+    narrative_log: List[NarrativeEntryDTO] = Field(default_factory=list)
+    choices: List[SceneChoiceDTO] = Field(default_factory=list)
+    suggestions_status: str = "ok"
+    suggestions_notice: Optional[str] = None
+    npcs_in_room: List[SceneNpcSummaryDTO] = Field(default_factory=list)
+    pending_narration: Optional[PendingNarrationDTO] = None
+    pending_state_extraction: Optional[PendingStateExtractionDTO] = None
+    pending_check: Optional[PendingCheckResultDTO] = None
+    drawer_character: Optional[DrawerCharacterDTO] = None
+    drawer_inventory: Optional[DrawerInventoryDTO] = None
+    drawer_quests: Optional[DrawerQuestsDTO] = None
+    drawer_spells: Optional[DrawerSpellsDTO] = None
+
+
+class SceneActionRequest(BaseModel):
+    user_input: str
+    use_pending_narration: bool = False
+
+
+class PrepareCheckRequest(BaseModel):
+    action_text: str
+
+
+class PrepareCheckResponse(BaseModel):
+    requires_check: bool = False
+    action_text: str
+    check: Optional[ChoiceCheckPreviewDTO] = None
+    bonus_options: List[CheckBonusOptionDTO] = Field(default_factory=list)
+    inspiration_current: int = 0
+    inspiration_max: int = 4
+
+
+class BeginCheckRequest(BaseModel):
+    action_text: str
+    stat: str
+    difficulty: str = "medium"
+    skill: Optional[str] = None
+    advantage: bool = False
+    bonus_dice: Optional[str] = None
+
+
+class InventoryItemRequest(BaseModel):
+    item_id: str
+    quantity: int = 1
+
+
+class CastSpellRequest(BaseModel):
+    spell_id: str
+    upcast_level: Optional[int] = None
+
+
+class DrawerActionResponse(BaseModel):
+    ok: bool = True
+    message: str = ""
+    state: SceneStateDTO

@@ -3,6 +3,7 @@ import { apiClient } from './api/client';
 import { AppShell } from './components/layout/AppShell';
 import { GameProvider, useGame } from './context/GameContext';
 import { CharacterCreatePage } from './pages/CharacterCreatePage';
+import { ScenePage } from './pages/ScenePage';
 import { StartLoadPage } from './pages/StartLoadPage';
 
 /**
@@ -102,6 +103,7 @@ export default function App() {
           <Route path="/" element={<Navigate to="/start" replace />} />
           <Route path="/start" element={<StartLoadPage />} />
           <Route path="/create" element={<CharacterCreatePage />} />
+          <Route path="/scene" element={<ScenePage />} />
           <Route path="/shell-preview" element={<ShellLoadedPlaceholder />} />
           <Route path="*" element={<Navigate to="/start" replace />} />
         </Route>

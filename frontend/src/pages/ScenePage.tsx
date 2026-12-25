@@ -1,0 +1,478 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Navigate } from 'react-router-dom';
+import {
+  apiClient,
+  PrepareCheckResponse,
+  SceneChoiceDTO,
+  SceneSseEvent,
+  SseErrorInfo,
+} from '../api/client';
+import { RollModal } from '../components/scene/RollModal';
+import { SceneRunStatus, StreamStatusBanner } from '../components/scene/StreamStatusBanner';
+import { useGame } from '../context/GameContext';
+
+const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
+
+export function ScenePage() {
+  const { session, setSession, sceneState, setSceneState, refreshSceneState, initializing } = useGame();
+
+  const [runStatus, setRunStatus] = useState<SceneRunStatus>('idle');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [activeModel, setActiveModel] = useState('');
+  const [streamingText, setStreamingText] = useState('');
+  const [errorInfo, setErrorInfo] = useState<SseErrorInfo | null>(null);
+  const [composerText, setComposerText] = useState('');
+  const [recapOpen, setRecapOpen] = useState(false);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [rollModalOpen, setRollModalOpen] = useState(false);
+  const [preparedCheck, setPreparedCheck] = useState<PrepareCheckResponse | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const startTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (session?.active) {
+      void refreshSceneState();
+    }
+  }, [session?.active, refreshSceneState]);
+
+  useEffect(() => {
+    if (sceneState?.pending_state_extraction && runStatus === 'idle') {
+      setRunStatus('error_state_update');
+    }
+  }, [sceneState?.pending_state_extraction, runStatus]);
+
+  const stopElapsedTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      stopElapsedTimer();
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const handleSseEvent = useCallback(
+    (ev: SceneSseEvent) => {
+      if (ev.type === 'status') {
+        setRunStatus(ev.status);
+        setElapsedSeconds(ev.elapsed_s);
+        if (ev.model) setActiveModel(ev.model);
+        if (ev.status === 'updating_state') {
+          stopElapsedTimer();
+        }
+      } else if (ev.type === 'chunk') {
+        setStreamingText((prev) => prev + ev.text);
+      } else if (ev.type === 'stopped') {
+        stopElapsedTimer();
+        setSceneState(ev.state);
+        setSession(ev.state.session);
+        setRunStatus('stopped');
+      } else if (ev.type === 'error') {
+        stopElapsedTimer();
+        setErrorInfo(ev.error_info);
+        setSceneState(ev.state);
+        setSession(ev.state.session);
+        if (ev.error_info.stage === 'state_update') {
+          setStreamingText('');
+          setRunStatus('error_state_update');
+        } else {
+          setRunStatus('error_narration');
+        }
+      } else if (ev.type === 'done') {
+        stopElapsedTimer();
+        setStreamingText('');
+        setErrorInfo(null);
+        setSceneState(ev.state);
+        setSession(ev.state.session);
+        setRunStatus('idle');
+      }
+    },
+    [setSceneState, setSession],
+  );
+
+  const startStream = useCallback(
+    async (mode: 'action' | 'retry', actionText = '', usePending = false) => {
+      abortRef.current?.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setStreamingText('');
+      setErrorInfo(null);
+      setToast(null);
+      setRunStatus('narrating');
+      startTimeRef.current = Date.now();
+      stopElapsedTimer();
+      timerRef.current = window.setInterval(() => {
+        const sec = (Date.now() - startTimeRef.current) / 1000;
+        setElapsedSeconds(sec);
+        setRunStatus((prev) => (prev === 'narrating' && sec >= 8 ? 'long_wait' : prev));
+      }, 500);
+
+      try {
+        if (mode === 'retry') {
+          await apiClient.streamSceneRetry(handleSseEvent, ctrl.signal);
+        } else {
+          await apiClient.streamSceneAction(actionText, usePending, handleSseEvent, ctrl.signal);
+        }
+      } catch (err) {
+        stopElapsedTimer();
+        if (ctrl.signal.aborted) {
+          setRunStatus('stopped');
+          return;
+        }
+        setErrorInfo({
+          type: 'network',
+          message: err instanceof Error ? err.message : 'การเชื่อมต่อล้มเหลว',
+          engine: 'server',
+          retryable: true,
+          stage: 'narration',
+        });
+        setRunStatus('error_narration');
+      }
+    },
+    [handleSseEvent],
+  );
+
+  const submitActionText = useCallback(
+    async (text: string) => {
+      const clean = text.trim();
+      if (!clean || runStatus !== 'idle') return;
+      setToast(null);
+      try {
+        const prep = await apiClient.prepareCheck(clean);
+        if (prep.requires_check && prep.check) {
+          setPreparedCheck(prep);
+          setRollModalOpen(true);
+          return;
+        }
+        setComposerText('');
+        await startStream('action', clean, false);
+      } catch (err) {
+        setToast(err instanceof Error ? err.message : 'ส่งการกระทำไม่สำเร็จ');
+      }
+    },
+    [runStatus, startStream],
+  );
+
+  const handleChoiceSelect = useCallback(
+    (choice: SceneChoiceDTO) => {
+      void submitActionText(choice.text);
+    },
+    [submitActionText],
+  );
+
+  // Keyboard shortcuts 1 / 2 / 3 (disabled when typing inside input/textarea)
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (rollModalOpen || runStatus !== 'idle') return;
+      const tag = (ev.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const choices = sceneState?.choices ?? [];
+      if (ev.key === '1' && choices[0]) handleChoiceSelect(choices[0]);
+      if (ev.key === '2' && choices[1]) handleChoiceSelect(choices[1]);
+      if (ev.key === '3' && choices[2]) handleChoiceSelect(choices[2]);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [rollModalOpen, runStatus, sceneState?.choices, handleChoiceSelect]);
+
+  const handleStopStream = async () => {
+    abortRef.current?.abort();
+    try {
+      await apiClient.stopSceneStream();
+    } catch {
+      // ignore
+    }
+    stopElapsedTimer();
+    setRunStatus('stopped');
+  };
+
+  const handleRetryStateUpdate = async () => {
+    setToast(null);
+    try {
+      const res = await apiClient.retryStateExtraction();
+      setSceneState(res.state);
+      setSession(res.state.session);
+      setErrorInfo(null);
+      setRunStatus('idle');
+      setToast(res.message);
+    } catch (err) {
+      setErrorInfo({
+        type: 'invalid_response',
+        message: err instanceof Error ? err.message : 'อัปเดตสถานะไม่สำเร็จ',
+        engine: 'server',
+        retryable: true,
+        stage: 'state_update',
+      });
+      setRunStatus('error_state_update');
+    }
+  };
+
+  const handleCopy = async (text: string, idx: number) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIdx(idx);
+      window.setTimeout(() => setCopiedIdx(null), 1500);
+    } catch {
+      setToast('คัดลอกข้อความไม่สำเร็จ');
+    }
+  };
+
+  if (initializing) {
+    return null;
+  }
+
+  if (!session?.active || !session.player) {
+    return <Navigate to="/start" replace />;
+  }
+
+  const isBusyOrError =
+    runStatus === 'loading_model' ||
+    runStatus === 'narrating' ||
+    runStatus === 'long_wait' ||
+    runStatus === 'updating_state' ||
+    runStatus === 'error_narration' ||
+    runStatus === 'error_state_update';
+
+  const locName = sceneState?.session.location_name || session.location_name;
+  const isThaiLoc = THAI_CHAR_RE.test(locName);
+  const logEntries = sceneState?.narrative_log ?? [];
+  const choices = sceneState?.choices ?? [];
+
+  return (
+    <div className="scene-page">
+      <div className="scene-container">
+        <header className="scene-header">
+          <h1 className={`scene-header__title ${isThaiLoc ? '' : 'en-display'}`}>
+            {locName}
+          </h1>
+          <div className="scene-header__pills">
+            {sceneState && (
+              <span
+                className={`tag-pill ${sceneState.is_safe_location ? 'tag-pill--safe' : 'tag-pill--danger'}`}
+              >
+                {sceneState.is_safe_location ? 'ปลอดภัย' : 'อันตราย'} · {sceneState.location_type_th}
+              </span>
+            )}
+            <span className="tag-pill">
+              วันที่ {sceneState?.session.day ?? session.day} · {sceneState?.session.period_th ?? session.period_th}
+            </span>
+          </div>
+        </header>
+
+        {toast && (
+          <div className="info-banner" role="status">
+            <span>{toast}</span>
+            <button type="button" className="btn-ghost btn-sm" onClick={() => setToast(null)}>
+              ปิด
+            </button>
+          </div>
+        )}
+
+        {/* RecapBar strictly shown ONLY when real recap_text exists (§9.9) */}
+        {sceneState?.recap_text && (
+          <div className="recap-bar">
+            <button
+              type="button"
+              className="recap-bar__toggle"
+              onClick={() => setRecapOpen((v) => !v)}
+            >
+              <span>สรุปเหตุการณ์ล่าสุด {recapOpen ? '▴' : '▾'}</span>
+            </button>
+            {recapOpen && <p className="recap-bar__body th-prose">{sceneState.recap_text}</p>}
+          </div>
+        )}
+
+        {/* Pending narration resume bar */}
+        {sceneState?.pending_narration && runStatus === 'idle' && (
+          <div className="stream-banner stream-banner--warn" role="status">
+            <div className="stream-banner__text">
+              <strong>การกระทำล่าสุดยังไม่ได้เล่า</strong>
+              <div className="stream-banner__sub">{sceneState.pending_narration.user_input}</div>
+            </div>
+            <button
+              type="button"
+              className="btn-gold btn-sm"
+              onClick={() => void startStream('retry')}
+            >
+              เล่าต่อ
+            </button>
+          </div>
+        )}
+
+        <StreamStatusBanner
+          status={runStatus}
+          elapsedSeconds={elapsedSeconds}
+          modelName={activeModel}
+          errorInfo={errorInfo}
+          onStop={() => void handleStopStream()}
+          onRetryNarration={() => void startStream('retry')}
+          onRetryStateUpdate={() => void handleRetryStateUpdate()}
+          onSwitchEngine={() => setToast('หน้าตั้งค่า Engine เต็มรูปแบบจะเปิดทำในช่วงที่ 5')}
+        />
+
+        {/* Narrative Card */}
+        <article className="narrative-card">
+          <div className="narrative-card__head">
+            <span className="narrative-card__label en-kicker">DUNGEON MASTER</span>
+          </div>
+
+          {logEntries.length === 0 && !streamingText && (
+            <p className="narrative-entry__prose th-prose">
+              {sceneState?.room_description || session.room_description}
+            </p>
+          )}
+
+          {logEntries.map((entry, idx) =>
+            entry.role === 'user' ? (
+              <div key={idx} className="narrative-entry narrative-entry--user">
+                <span className="narrative-entry__speaker">เจ้า · </span>
+                <span>{entry.content}</span>
+              </div>
+            ) : (
+              <div key={idx} className="narrative-entry">
+                <p className="narrative-entry__prose th-prose">{entry.content}</p>
+                <div className="narrative-entry__tools">
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => void handleCopy(entry.content, idx)}
+                  >
+                    {copiedIdx === idx ? 'คัดลอกแล้ว ✓' : 'คัดลอก'}
+                  </button>
+                </div>
+              </div>
+            ),
+          )}
+
+          {streamingText && (
+            <div className="narrative-entry">
+              <p className="narrative-entry__prose th-prose">
+                {streamingText}
+                {(runStatus === 'narrating' || runStatus === 'long_wait') && (
+                  <span className="stream-cursor" aria-hidden="true">▍</span>
+                )}
+              </p>
+            </div>
+          )}
+
+          {sceneState && sceneState.npcs_in_room.length > 0 && (
+            <div className="scene-npcs">
+              <span className="scene-npcs__label">ในฉากนี้:</span>
+              {sceneState.npcs_in_room.map((npc) => (
+                <button
+                  key={npc.id}
+                  type="button"
+                  className="tag-pill"
+                  onClick={() => setToast(`หน้าคุยกับ ${npc.name} จะเปิดทำในช่วงที่ 5`)}
+                >
+                  {npc.name}
+                  {npc.role ? ` · ${npc.role}` : ''}
+                </button>
+              ))}
+            </div>
+          )}
+        </article>
+
+        {/* Vertical Choices (D16: never show default 3 padded suggestions when missing) */}
+        <section className="choices-section" aria-label="ตัวเลือกการกระทำ">
+          {runStatus === 'narrating' || runStatus === 'long_wait' || runStatus === 'loading_model' ? (
+            <div className="choices-placeholder-grid">
+              <div className="choice-skeleton" />
+              <div className="choice-skeleton" />
+              <div className="choice-skeleton" />
+            </div>
+          ) : choices.length > 0 ? (
+            <div className="choices-list">
+              {choices.map((ch) => (
+                <button
+                  key={ch.index}
+                  type="button"
+                  className="choice-card"
+                  disabled={isBusyOrError}
+                  aria-disabled={isBusyOrError}
+                  onClick={() => handleChoiceSelect(ch)}
+                >
+                  <span className="choice-card__num tabular-nums">{ch.index}</span>
+                  <span className="choice-card__body">
+                    {ch.requires_check && ch.check && (
+                      <span className="choice-card__skill">
+                        {ch.check.skill_label_th} ({ch.check.stat})
+                      </span>
+                    )}
+                    <span className="choice-card__text">{ch.text}</span>
+                  </span>
+                  <span
+                    className={`choice-card__badge tabular-nums ${
+                      ch.requires_check ? 'choice-card__badge--dc' : 'choice-card__badge--safe'
+                    }`}
+                  >
+                    {ch.requires_check && ch.check
+                      ? `DC ${ch.check.dc} · ${ch.check.chance_pct}%`
+                      : 'ปลอดภัย'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="choices-empty">
+              {sceneState?.suggestions_notice || 'ไม่มีตัวเลือกแนะนำ พิมพ์เองได้'}
+            </div>
+          )}
+        </section>
+
+        {/* Sticky Bottom Action Composer */}
+        <form
+          className="action-composer"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            void submitActionText(composerText);
+          }}
+        >
+          <input
+            type="text"
+            className="action-composer__input"
+            placeholder={
+              isBusyOrError
+                ? 'รอ DM ดำเนินการให้เสร็จก่อน...'
+                : 'พิมพ์สิ่งที่คุณต้องการทำหรือพูด...'
+            }
+            value={composerText}
+            disabled={isBusyOrError}
+            onChange={(e) => setComposerText(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="btn-gold"
+            disabled={isBusyOrError || !composerText.trim()}
+          >
+            ส่ง
+          </button>
+        </form>
+      </div>
+
+      <RollModal
+        open={rollModalOpen}
+        prepared={preparedCheck}
+        onCancel={() => {
+          setRollModalOpen(false);
+          setPreparedCheck(null);
+        }}
+        onConfirmed={(nextState, actionText) => {
+          setRollModalOpen(false);
+          setPreparedCheck(null);
+          setSceneState(nextState);
+          setSession(nextState.session);
+          setComposerText('');
+          void startStream('action', actionText, true);
+        }}
+      />
+    </div>
+  );
+}

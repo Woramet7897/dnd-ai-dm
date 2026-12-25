@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { apiClient } from '../../api/client';
 import { useGame } from '../../context/GameContext';
+import { Drawer } from '../drawer/Drawer';
 import { MobileBottomBar } from './MobileBottomBar';
 import { SideRail } from './SideRail';
 import { StatusBar } from './StatusBar';
@@ -9,7 +10,7 @@ import { StatusBar } from './StatusBar';
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { session, setSession, drawerNotice, openDrawerPlaceholder, clearDrawerNotice } = useGame();
+  const { session, setSession, setSceneState, openDrawer, closeDrawer } = useGame();
   const [shellToast, setShellToast] = useState<string | null>(null);
 
   const isBareScreen =
@@ -37,14 +38,23 @@ export function AppShell() {
   };
 
   const handleSelectSection = (sec: string) => {
-    setShellToast(`เมนู "${sec}" เชื่อมกับ AppShell แล้ว (หน้าเต็มจะเปิดทำตามลำดับช่วงถัดไป)`);
+    if (sec === 'scene') {
+      setShellToast(null);
+      navigate('/scene');
+      return;
+    }
+    setShellToast(`เมนู "${sec}" เชื่อมกับ AppShell แล้ว (หน้าเต็มจะเปิดทำในช่วงที่ 5)`);
   };
 
   const handleExitToMenu = async () => {
+    closeDrawer();
     await apiClient.closeSession();
+    setSceneState(null);
     setSession({ ...session, active: false, player: null });
     navigate('/start');
   };
+
+  const activeSection = location.pathname.startsWith('/scene') ? 'scene' : 'scene';
 
   return (
     <div className="app-shell">
@@ -52,25 +62,22 @@ export function AppShell() {
 
       <div className="app-shell__body">
         <SideRail
-          activeSection="scene"
+          activeSection={activeSection}
           flags={session.context_flags}
           onSelectSection={handleSelectSection}
-          onOpenDrawer={openDrawerPlaceholder}
+          onOpenDrawer={openDrawer}
           onSaveGame={() => void handleSaveGame()}
         />
 
         <main className="app-shell__main">
-          {(drawerNotice || shellToast) && (
+          {shellToast && (
             <div style={{ padding: '16px 32px 0' }}>
               <div className="info-banner" role="status">
-                <span>{drawerNotice || shellToast}</span>
+                <span>{shellToast}</span>
                 <button
                   type="button"
                   className="btn-ghost"
-                  onClick={() => {
-                    clearDrawerNotice();
-                    setShellToast(null);
-                  }}
+                  onClick={() => setShellToast(null)}
                 >
                   ปิด
                 </button>
@@ -79,13 +86,15 @@ export function AppShell() {
           )}
           <Outlet />
         </main>
+
+        <Drawer />
       </div>
 
       <MobileBottomBar
-        activeSection="scene"
+        activeSection={activeSection}
         flags={session.context_flags}
         onSelectSection={handleSelectSection}
-        onOpenDrawer={openDrawerPlaceholder}
+        onOpenDrawer={openDrawer}
         onSaveGame={() => void handleSaveGame()}
         onExitToMenu={() => void handleExitToMenu()}
       />

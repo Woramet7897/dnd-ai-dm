@@ -1,42 +1,63 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiClient, GameSessionDTO } from '../api/client';
+import { apiClient, GameSessionDTO, SceneStateDTO } from '../api/client';
 
 export type DrawerTabId = 'character' | 'inventory' | 'quests' | 'spells';
 
 interface GameContextValue {
   session: GameSessionDTO | null;
   setSession: React.Dispatch<React.SetStateAction<GameSessionDTO | null>>;
+  sceneState: SceneStateDTO | null;
+  setSceneState: React.Dispatch<React.SetStateAction<SceneStateDTO | null>>;
   refreshSession: () => Promise<void>;
+  refreshSceneState: () => Promise<SceneStateDTO | null>;
   initializing: boolean;
   devShellPreviewEnabled: boolean;
   setDevShellPreviewEnabled: React.Dispatch<React.SetStateAction<boolean>>;
-  drawerNotice: string | null;
-  openDrawerPlaceholder: (tab: DrawerTabId) => void;
-  clearDrawerNotice: () => void;
+  drawerOpen: boolean;
+  drawerTab: DrawerTabId;
+  openDrawer: (tab: DrawerTabId) => void;
+  closeDrawer: () => void;
 }
 
 const GameContext = createContext<GameContextValue | undefined>(undefined);
 
-const TAB_NAMES_TH: Record<DrawerTabId, string> = {
-  character: 'ตัวละคร',
-  inventory: 'สัมภาระ',
-  quests: 'ภารกิจ',
-  spells: 'เวทมนตร์',
-};
-
 export function GameProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<GameSessionDTO | null>(null);
+  const [sceneState, setSceneState] = useState<SceneStateDTO | null>(null);
   const [initializing, setInitializing] = useState<boolean>(true);
-  const [drawerNotice, setDrawerNotice] = useState<string | null>(null);
-  // TODO(REMOVE-BEFORE-FINAL-RELEASE): Remove devShellPreviewEnabled & /shell-preview once /scene is built in Phase 3.
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [drawerTab, setDrawerTab] = useState<DrawerTabId>('character');
+  // TODO(REMOVE-BEFORE-FINAL-RELEASE): Remove devShellPreviewEnabled & /shell-preview in Phase 6.
   const [devShellPreviewEnabled, setDevShellPreviewEnabled] = useState<boolean>(
     Boolean(import.meta.env.DEV || import.meta.env.VITE_DEV_SHELL_PREVIEW === 'true'),
   );
+
+  const refreshSceneState = useCallback(async (): Promise<SceneStateDTO | null> => {
+    try {
+      const next = await apiClient.getSceneState();
+      setSceneState(next);
+      setSession(next.session);
+      return next;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const refreshSession = useCallback(async () => {
     try {
       const [data, eng] = await Promise.all([apiClient.getSession(), apiClient.getEngineStatus()]);
       setSession(data);
+      if (data.active) {
+        try {
+          const full = await apiClient.getSceneState();
+          setSceneState(full);
+          setSession(full.session);
+        } catch {
+          // keep session summary
+        }
+      } else {
+        setSceneState(null);
+      }
       if (eng.dev_shell_preview_enabled) {
         setDevShellPreviewEnabled(true);
       }
@@ -51,24 +72,35 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     void refreshSession();
   }, [refreshSession]);
 
-  const openDrawerPlaceholder = useCallback((tab: DrawerTabId) => {
-    setDrawerNotice(`แผงลิ้นชัก "${TAB_NAMES_TH[tab]}" เว้นจุดเชื่อมต่อไว้แล้ว (จะเปิดทำในช่วงที่ 3)`);
-  }, []);
+  const openDrawer = useCallback(
+    (tab: DrawerTabId) => {
+      setDrawerTab(tab);
+      setDrawerOpen(true);
+      if (session?.active) {
+        void refreshSceneState();
+      }
+    },
+    [session?.active, refreshSceneState],
+  );
 
-  const clearDrawerNotice = useCallback(() => setDrawerNotice(null), []);
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
   return (
     <GameContext.Provider
       value={{
         session,
         setSession,
+        sceneState,
+        setSceneState,
         refreshSession,
+        refreshSceneState,
         initializing,
         devShellPreviewEnabled,
         setDevShellPreviewEnabled,
-        drawerNotice,
-        openDrawerPlaceholder,
-        clearDrawerNotice,
+        drawerOpen,
+        drawerTab,
+        openDrawer,
+        closeDrawer,
       }}
     >
       {children}

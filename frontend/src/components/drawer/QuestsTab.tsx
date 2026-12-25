@@ -1,0 +1,71 @@
+import { DrawerQuestsDTO } from '../../api/client';
+
+interface QuestsTabProps {
+  quests: DrawerQuestsDTO;
+  onNotice: (msg: string) => void;
+}
+
+export function QuestsTab({ quests, onNotice }: QuestsTabProps) {
+  if (quests.quests.length === 0) {
+    return (
+      <div className="drawer-section">
+        <div className="drawer-empty">
+          <div className="drawer-empty__title">ยังไม่มีภารกิจที่รับไว้</div>
+          <div className="drawer-empty__sub">
+            ไปรับภารกิจได้ที่กระดานภารกิจในโรงเตี๊ยม
+          </div>
+          {quests.can_visit_board && (
+            <button
+              type="button"
+              className="btn-gold"
+              onClick={() => onNotice('หน้ากระดานภารกิจเต็มรูปแบบจะเปิดใช้งานในช่วงที่ 5')}
+            >
+              ไปที่กระดานภารกิจ
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="drawer-section">
+      <div className="drawer-list">
+        {quests.quests.map((q) => {
+          const isCompleted = q.status === 'completed';
+          return (
+            <div key={q.id} className="quest-card">
+              <div className="quest-card__top">
+                <span className="quest-card__title">{q.title}</span>
+                <span
+                  className={`tag-pill ${isCompleted ? 'tag-pill--safe' : 'tag-pill--gold'}`}
+                >
+                  {isCompleted ? 'สำเร็จ' : 'กำลังทำ'}
+                </span>
+              </div>
+              <div className="quest-card__meta">
+                <span>{q.category === 'main' ? 'ภารกิจหลัก' : 'ภารกิจรอง'}</span>
+                {q.location_name && <span>· {q.location_name}</span>}
+                {q.reward_text && <span>· รางวัล {q.reward_text}</span>}
+              </div>
+              {q.description && <div className="quest-card__desc">{q.description}</div>}
+              {q.objectives.length > 0 && (
+                <ul className="quest-objectives">
+                  {q.objectives.map((obj, idx) => (
+                    <li
+                      key={`${q.id}-obj-${idx}`}
+                      className={`quest-objectives__item ${obj.done ? 'quest-objectives__item--done' : ''}`}
+                    >
+                      <span>{obj.done ? '✓' : '○'}</span>
+                      <span>{obj.description}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,204 @@
+import { useState } from 'react';
+import { apiClient, DrawerInventoryDTO, DrawerItemDTO, SceneStateDTO } from '../../api/client';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { CurrencyBadge } from '../shared/CurrencyBadge';
+
+interface InventoryTabProps {
+  inventory: DrawerInventoryDTO;
+  onStateUpdated: (next: SceneStateDTO, message?: string) => void;
+  onNotice: (msg: string) => void;
+}
+
+export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryTabProps) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<DrawerItemDTO | null>(null);
+
+  const runAction = async (
+    itemId: string,
+    fn: () => Promise<{ ok: boolean; message: string; state: SceneStateDTO }>,
+  ) => {
+    setBusyId(itemId);
+    try {
+      const res = await fn();
+      onStateUpdated(res.state, res.message);
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : 'ดำเนินการไม่สำเร็จ');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="drawer-section">
+      <div className="drawer-inv-head">
+        <div className="drawer-inv-head__currency">
+          <CurrencyBadge currency={inventory.currency} showAll />
+        </div>
+        <span className="tag-pill tabular-nums">เสบียง: {inventory.rations_count} วัน</span>
+      </div>
+
+      {inventory.items.length === 0 ? (
+        <div className="drawer-empty">
+          <div className="drawer-empty__title">กระเป๋าว่างเปล่า</div>
+          {inventory.can_visit_shop && (
+            <button
+              type="button"
+              className="btn-gold"
+              onClick={() => onNotice('หน้าร้านค้าเต็มรูปแบบจะเปิดใช้งานในช่วงที่ 5')}
+            >
+              ไปที่ร้านค้า
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="drawer-list">
+          {inventory.items.map((item) => {
+            const busy = busyId === item.item_id;
+            return (
+              <div key={item.item_id} className="item-row">
+                <div className="item-row__top">
+                  <div className="item-row__name-wrap">
+                    <span className="item-row__name">
+                      {item.name}
+                      {item.quantity > 1 ? ` ×${item.quantity}` : ''}
+                    </span>
+                    {item.equipped && <span className="tag-pill tag-pill--gold">สวมอยู่</span>}
+                    {!item.identified && <span className="tag-pill">ยังไม่ระบุตัว</span>}
+                    {(item.cursed || item.cannot_unequip) && (
+                      <span className="tag-pill tag-pill--danger">ติดคำสาป</span>
+                    )}
+                  </div>
+                  {item.sell_price_text && inventory.can_sell_here && (
+                    <span className="item-row__price tabular-nums">{item.sell_price_text}</span>
+                  )}
+                </div>
+
+                {item.description && <div className="item-row__desc">{item.description}</div>}
+
+                {item.curse_lock_reason && (
+                  <div className="item-row__lock-note">{item.curse_lock_reason}</div>
+                )}
+
+                {item.use_disabled_reason && (
+                  <div className="item-row__lock-note">{item.use_disabled_reason}</div>
+                )}
+
+                <div className="item-row__actions">
+                  {item.can_equip && (
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      disabled={busy}
+                      onClick={() =>
+                        void runAction(item.item_id, () => apiClient.equipItem(item.item_id))
+                      }
+                    >
+                      สวม
+                    </button>
+                  )}
+
+                  {item.equipped && (
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      disabled={busy || !item.can_unequip}
+                      aria-disabled={!item.can_unequip}
+                      title={item.curse_lock_reason ?? undefined}
+                      onClick={() => {
+                        if (item.can_unequip) {
+                          void runAction(item.item_id, () => apiClient.unequipItem(item.item_id));
+                        }
+                      }}
+                    >
+                      ถอด
+                    </button>
+                  )}
+
+                  {(item.type === 'consumable' || item.type === 'food') && (
+                    <button
+                      type="button"
+                      className="btn-gold btn-sm"
+                      disabled={busy || !item.can_use}
+                      aria-disabled={!item.can_use}
+                      title={item.use_disabled_reason ?? undefined}
+                      onClick={() => {
+                        if (item.can_use) {
+                          void runAction(item.item_id, () => apiClient.useItem(item.item_id));
+                        }
+                      }}
+                    >
+                      ใช้
+                    </button>
+                  )}
+
+                  {item.can_identify && (
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      disabled={busy}
+                      onClick={() =>
+                        void runAction(item.item_id, () => apiClient.identifyItem(item.item_id))
+                      }
+                    >
+                      ตรวจสอบ
+                    </button>
+                  )}
+
+                  {inventory.can_sell_here && item.sell_price_text && (
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      disabled={busy || !item.can_sell}
+                      aria-disabled={!item.can_sell}
+                      onClick={() =>
+                        onNotice('ระบบขายไอเทมที่ร้านจะเปิดใช้งานในหน้าร้านค้า (ช่วงที่ 5)')
+                      }
+                    >
+                      ขาย {item.sell_price_text}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="btn-danger-outline btn-sm"
+                    disabled={busy || !item.can_drop}
+                    aria-disabled={!item.can_drop}
+                    title={item.drop_disabled_reason ?? undefined}
+                    onClick={() => {
+                      if (item.can_drop) setDropTarget(item);
+                    }}
+                  >
+                    ทิ้ง
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="drawer-footer-note">
+        <span>เงินรวม</span>
+        <CurrencyBadge currency={inventory.currency} showAll compact />
+      </div>
+
+      <ConfirmDialog
+        open={dropTarget !== null}
+        title={dropTarget ? `ทิ้ง ${dropTarget.name} ×1?` : ''}
+        description="ไอเทมที่ทิ้งจะเอาคืนไม่ได้"
+        confirmLabel="ทิ้ง"
+        cancelLabel="ยกเลิก"
+        confirmVariant="danger"
+        safeDefault="cancel"
+        busy={dropTarget !== null && busyId === dropTarget.item_id}
+        onCancel={() => setDropTarget(null)}
+        onConfirm={() => {
+          if (!dropTarget) return;
+          const targetId = dropTarget.item_id;
+          setDropTarget(null);
+          void runAction(targetId, () => apiClient.dropItem(targetId, 1));
+        }}
+      />
+    </div>
+  );
+}

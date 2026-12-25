@@ -84,3 +84,28 @@ def stream_api_narrative(
         stop_event=stop_event,
         engine_override=engine_override,
     )
+
+
+def extract_api_state_updates(
+    narrative_text: str,
+    user_input: str,
+    world_state: Optional[Dict[str, Any]] = None,
+    player_state: Optional[Dict[str, Any]] = None,
+    combat_active: Optional[bool] = None,
+    model: str = "llama3",
+    num_ctx: int = llm_handler.DEFAULT_NUM_CTX,
+    client: Optional[Any] = None,
+    ollama_model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Central extraction gateway for FastAPI scene endpoints."""
+    return llm_handler.extract_state_updates(
+        narrative_text=narrative_text,
+        user_input=user_input,
+        world_state=world_state,
+        player_state=player_state,
+        combat_active=combat_active,
+        model=model,
+        num_ctx=num_ctx,
+        client=client,
+        ollama_model=ollama_model,
+    )

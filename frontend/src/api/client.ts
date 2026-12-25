@@ -274,6 +274,307 @@ export interface CreateCharacterRequest {
   campaign_tone?: string;
 }
 
+// ── Phase 3: Scene, Check Lifecycle, SSE, & 4-Tab Drawer DTOs ──────────────
+
+export interface NarrativeEntryDTO {
+  role: string;
+  content: string;
+}
+
+export interface SceneNpcSummaryDTO {
+  id: string;
+  name: string;
+  role: string;
+  attitude: number;
+  has_secret: boolean;
+}
+
+export interface ChoiceCheckPreviewDTO {
+  skill: string;
+  skill_name: string;
+  skill_label_th: string;
+  stat: string;
+  difficulty: string;
+  dc: number;
+  modifier: number;
+  proficiency: number;
+  total_modifier: number;
+  chance_pct: number;
+  has_advantage: boolean;
+}
+
+export interface SceneChoiceDTO {
+  index: number;
+  text: string;
+  requires_check: boolean;
+  check: ChoiceCheckPreviewDTO | null;
+}
+
+export interface PendingNarrationDTO {
+  user_input: string;
+  roll_result: string | null;
+  round_result: string | null;
+}
+
+export interface PendingStateExtractionDTO {
+  user_input: string;
+  narrative: string;
+}
+
+export interface CheckBonusOptionDTO {
+  id: string;
+  label: string;
+  description: string;
+  kind: 'bonus_dice' | 'advantage';
+  value: string;
+}
+
+export interface PendingCheckResultDTO {
+  action: string;
+  skill: string | null;
+  stat: string;
+  dc: number;
+  roll: number;
+  previous_roll: number | null;
+  modifier: number;
+  proficiency: number;
+  bonus: number;
+  total: number;
+  success: boolean;
+  critical: boolean;
+  fumble: boolean;
+  nat_badge: string | null;
+  can_reroll: boolean;
+  rerolled: boolean;
+  inspiration_current: number;
+  inspiration_max: number;
+}
+
+export interface DrawerAbilityDTO {
+  stat: string;
+  score: number;
+  modifier: number;
+  modifier_text: string;
+  label_th: string;
+  description_th: string;
+}
+
+export interface DrawerCharacterDTO {
+  name: string;
+  level: number;
+  race_display: string;
+  class_display: string;
+  subclass_name: string;
+  fighting_style_name: string;
+  background_name: string;
+  hp_current: number;
+  hp_max: number;
+  hp_temp: number;
+  ac: number;
+  xp_current: number;
+  xp_next: number | null;
+  inspiration_current: number;
+  inspiration_max: number;
+  speed: number;
+  proficiency_bonus: number;
+  abilities: DrawerAbilityDTO[];
+  proficient_skills: string[];
+  active_conditions: string[];
+}
+
+export interface DrawerItemDTO {
+  item_id: string;
+  name: string;
+  type: string;
+  slot: string | null;
+  quantity: number;
+  equipped: boolean;
+  identified: boolean;
+  cursed: boolean;
+  cannot_unequip: boolean;
+  curse_lock_reason: string | null;
+  description: string;
+  sell_price_text: string | null;
+  can_equip: boolean;
+  can_unequip: boolean;
+  can_use: boolean;
+  use_disabled_reason: string | null;
+  can_identify: boolean;
+  can_sell: boolean;
+  can_drop: boolean;
+  drop_disabled_reason: string | null;
+}
+
+export interface DrawerInventoryDTO {
+  currency: CurrencyDTO;
+  rations_count: number;
+  items: DrawerItemDTO[];
+  can_visit_shop: boolean;
+  can_sell_here: boolean;
+}
+
+export interface QuestObjectiveDTO {
+  description: string;
+  done: boolean;
+}
+
+export interface DrawerQuestDTO {
+  id: string;
+  title: string;
+  category: string;
+  status: string;
+  description: string;
+  reward_text: string | null;
+  location_name: string | null;
+  objectives: QuestObjectiveDTO[];
+}
+
+export interface DrawerQuestsDTO {
+  quests: DrawerQuestDTO[];
+  can_visit_board: boolean;
+}
+
+export interface SpellSlotLevelDTO {
+  level: number;
+  current: number;
+  max: number;
+}
+
+export interface DrawerSpellDTO {
+  id: string;
+  name: string;
+  level: number;
+  type: string;
+  target_type: string;
+  description: string;
+  concentration: boolean;
+  castable_out_of_combat: boolean;
+  cast_disabled_reason: string | null;
+  available_slot_levels: number[];
+}
+
+export interface DrawerSpellsDTO {
+  has_spells: boolean;
+  concentration_spell_id: string | null;
+  concentration_spell_name: string | null;
+  slots: SpellSlotLevelDTO[];
+  cantrips: DrawerSpellDTO[];
+  leveled_spells: DrawerSpellDTO[];
+}
+
+export interface SceneStateDTO {
+  session: GameSessionDTO;
+  is_safe_location: boolean;
+  location_type_th: string;
+  room_description: string;
+  recap_text: string | null;
+  narrative_log: NarrativeEntryDTO[];
+  choices: SceneChoiceDTO[];
+  suggestions_status: string;
+  suggestions_notice: string | null;
+  npcs_in_room: SceneNpcSummaryDTO[];
+  pending_narration: PendingNarrationDTO | null;
+  pending_state_extraction: PendingStateExtractionDTO | null;
+  pending_check: PendingCheckResultDTO | null;
+  drawer_character: DrawerCharacterDTO | null;
+  drawer_inventory: DrawerInventoryDTO | null;
+  drawer_quests: DrawerQuestsDTO | null;
+  drawer_spells: DrawerSpellsDTO | null;
+}
+
+export interface PrepareCheckResponse {
+  requires_check: boolean;
+  action_text: string;
+  check: ChoiceCheckPreviewDTO | null;
+  bonus_options: CheckBonusOptionDTO[];
+  inspiration_current: number;
+  inspiration_max: number;
+}
+
+export interface BeginCheckRequest {
+  action_text: string;
+  stat: string;
+  difficulty: string;
+  skill?: string | null;
+  advantage?: boolean;
+  bonus_dice?: string | null;
+}
+
+export interface DrawerActionResponse {
+  ok: boolean;
+  message: string;
+  state: SceneStateDTO;
+}
+
+export interface SseErrorInfo {
+  type: string;
+  message: string;
+  engine: string;
+  retryable: boolean;
+  stage?: 'narration' | 'state_update';
+}
+
+export type SceneSseEvent =
+  | { type: 'status'; status: 'loading_model' | 'narrating' | 'long_wait' | 'updating_state'; elapsed_s: number; engine?: string; model?: string }
+  | { type: 'chunk'; text: string }
+  | { type: 'stopped'; partial_narrative: string; state: SceneStateDTO }
+  | { type: 'error'; error_info: SseErrorInfo; state: SceneStateDTO }
+  | { type: 'done'; suggestions: SceneChoiceDTO[]; suggestions_status: string; suggestions_notice: string | null; state: SceneStateDTO };
+
+async function consumeSseStream(
+  url: string,
+  body: unknown,
+  onEvent: (ev: SceneSseEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errBody = await res.json();
+      if (errBody && typeof errBody.detail === 'string') {
+        detail = errBody.detail;
+      }
+    } catch {
+      // ignore
+    }
+    throw new Error(detail);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let sepIdx = buffer.indexOf('\n\n');
+    while (sepIdx !== -1) {
+      const rawBlock = buffer.slice(0, sepIdx);
+      buffer = buffer.slice(sepIdx + 2);
+      for (const line of rawBlock.split('\n')) {
+        if (line.startsWith('data:')) {
+          const jsonStr = line.slice(5).trim();
+          if (jsonStr) {
+            try {
+              onEvent(JSON.parse(jsonStr) as SceneSseEvent);
+            } catch {
+              // ignore malformed frame
+            }
+          }
+        }
+      }
+      sepIdx = buffer.indexOf('\n\n');
+    }
+  }
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json' },
@@ -322,4 +623,62 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(req),
     }),
+  getSceneState: () => requestJson<SceneStateDTO>('/api/state'),
+  prepareCheck: (action_text: string) =>
+    requestJson<PrepareCheckResponse>('/api/scene/check/prepare', {
+      method: 'POST',
+      body: JSON.stringify({ action_text }),
+    }),
+  beginCheck: (req: BeginCheckRequest) =>
+    requestJson<PendingCheckResultDTO>('/api/scene/check/begin', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
+  rerollCheck: () =>
+    requestJson<PendingCheckResultDTO>('/api/scene/check/reroll', { method: 'POST' }),
+  confirmCheck: () =>
+    requestJson<SceneStateDTO>('/api/scene/check/confirm', { method: 'POST' }),
+  streamSceneAction: (
+    user_input: string,
+    use_pending_narration: boolean,
+    onEvent: (ev: SceneSseEvent) => void,
+    signal?: AbortSignal,
+  ) => consumeSseStream('/api/scene/action', { user_input, use_pending_narration }, onEvent, signal),
+  streamSceneRetry: (onEvent: (ev: SceneSseEvent) => void, signal?: AbortSignal) =>
+    consumeSseStream('/api/scene/retry', undefined, onEvent, signal),
+  stopSceneStream: () => requestJson<{ stopped: boolean }>('/api/scene/stop', { method: 'POST' }),
+  retryStateExtraction: () =>
+    requestJson<DrawerActionResponse>('/api/scene/retry-state', { method: 'POST' }),
+  equipItem: (item_id: string) =>
+    requestJson<DrawerActionResponse>('/api/inventory/equip', {
+      method: 'POST',
+      body: JSON.stringify({ item_id }),
+    }),
+  unequipItem: (item_id: string) =>
+    requestJson<DrawerActionResponse>('/api/inventory/unequip', {
+      method: 'POST',
+      body: JSON.stringify({ item_id }),
+    }),
+  useItem: (item_id: string) =>
+    requestJson<DrawerActionResponse>('/api/inventory/use', {
+      method: 'POST',
+      body: JSON.stringify({ item_id }),
+    }),
+  dropItem: (item_id: string, quantity = 1) =>
+    requestJson<DrawerActionResponse>('/api/inventory/drop', {
+      method: 'POST',
+      body: JSON.stringify({ item_id, quantity }),
+    }),
+  identifyItem: (item_id: string) =>
+    requestJson<DrawerActionResponse>('/api/inventory/identify', {
+      method: 'POST',
+      body: JSON.stringify({ item_id }),
+    }),
+  castSpell: (spell_id: string, upcast_level?: number) =>
+    requestJson<DrawerActionResponse>('/api/spells/cast', {
+      method: 'POST',
+      body: JSON.stringify({ spell_id, upcast_level }),
+    }),
+  dropConcentration: () =>
+    requestJson<DrawerActionResponse>('/api/spells/drop-concentration', { method: 'POST' }),
 };
