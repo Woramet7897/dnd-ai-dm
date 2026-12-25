@@ -267,7 +267,7 @@ export function StartLoadPage() {
             <button
               type="button"
               className="link-btn"
-              onClick={() => setNotice('หน้าตั้งค่า Engine แบบเต็ม จะเปิดทำในช่วงถัดไป')}
+              onClick={() => navigate('/settings')}
             >
               ตั้งค่า Engine
             </button>

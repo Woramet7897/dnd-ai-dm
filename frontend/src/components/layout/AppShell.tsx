@@ -38,12 +38,27 @@ export function AppShell() {
   };
 
   const handleSelectSection = (sec: string) => {
+    setShellToast(null);
     if (sec === 'scene') {
-      setShellToast(null);
       navigate(session.context_flags.is_combat_active ? '/combat' : '/scene');
       return;
     }
-    setShellToast(`เมนู "${sec}" เชื่อมกับ AppShell แล้ว (หน้าเต็มจะเปิดทำในช่วงที่ 5)`);
+    if (sec === 'travel') {
+      navigate('/travel');
+      return;
+    }
+    if (sec === 'town') {
+      navigate('/town');
+      return;
+    }
+    if (sec === 'rest') {
+      navigate('/rest');
+      return;
+    }
+    if (sec === 'settings') {
+      navigate('/settings');
+      return;
+    }
   };
 
   const handleExitToMenu = async () => {
@@ -54,10 +69,15 @@ export function AppShell() {
     navigate('/start');
   };
 
-  const activeSection =
-    location.pathname.startsWith('/scene') || location.pathname.startsWith('/combat')
-      ? 'scene'
-      : 'scene';
+  const activeSection = location.pathname.startsWith('/travel')
+    ? 'travel'
+    : location.pathname.startsWith('/town')
+      ? 'town'
+      : location.pathname.startsWith('/rest')
+        ? 'rest'
+        : location.pathname.startsWith('/settings')
+          ? 'settings'
+          : 'scene';
 
   return (
     <div className="app-shell">

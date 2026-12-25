@@ -55,18 +55,27 @@ from api.schemas import (
     FightingStyleOptionDTO,
     GameSessionDTO,
     NarrativeEntryDTO,
+    NoticeBoardCardDTO,
+    NpcDetailDTO,
+    NpcPageStateDTO,
     PendingCheckResultDTO,
     PendingNarrationDTO,
     PendingStateExtractionDTO,
+    PickpocketTargetItemDTO,
     PointBuyMetaDTO,
     QuestObjectiveDTO,
     RaceOptionDTO,
+    RestOptionDTO,
+    RestPreviewDTO,
     SaveSummaryDTO,
     SceneChoiceDTO,
     SceneNpcSummaryDTO,
     SceneStateDTO,
+    SellableItemDTO,
     ShellContextFlagsDTO,
     ShellPlayerDTO,
+    ShopDTO,
+    ShopItemDTO,
     SkillChoiceOptionDTO,
     SkillSelectionMetaDTO,
     SpellCreationMetaDTO,
@@ -74,7 +83,11 @@ from api.schemas import (
     SpellSlotLevelDTO,
     StatBreakdownDTO,
     SubclassOptionDTO,
+    TownStateDTO,
+    TravelExitDTO,
+    TravelStateDTO,
     TurnOrderChipDTO,
+    VisitedAreaDTO,
 )
 
 RACE_LABELS_TH: Dict[str, str] = {
@@ -2595,5 +2608,606 @@ def serialize_combat_state(
         pending_actions_summary=pending_summary,
         round_summary=round_summary_dto,
         death_save=ds_dto,
+        session=session_dto,
+    )
+
+
+# ── Phase 5: NPC / Pickpocket / Town / Travel / Rest Serializers ───────────
+
+NPC_SECRET_THRESHOLD = 15
+COMPANION_SECRET_THRESHOLD = 65
+SHORT_REST_AMBUSH_PCT = 15
+LONG_REST_AMBUSH_PCT = 25
+
+DIRECTION_LABELS_TH: Dict[str, str] = {
+    "north": "เหนือ",
+    "east": "ตะวันออก",
+    "south": "ใต้",
+    "west": "ตะวันตก",
+}
+
+PERIOD_LABELS_TH_MAP: Dict[str, str] = {
+    "morning": "เช้า",
+    "afternoon": "บ่าย",
+    "evening": "เย็น",
+    "night": "กลางคืน",
+}
+
+BOARD_TYPE_LABELS_TH: Dict[str, str] = {
+    "bounty": "ล่า",
+    "delivery": "ส่งของ",
+    "rumor": "ข่าวลือ",
+    "mediation": "ไกล่เกลี่ย",
+}
+
+BOARD_STATUS_LABELS_TH: Dict[str, str] = {
+    "available": "รับได้",
+    "accepted": "กำลังทำ",
+    "completed": "สำเร็จแล้ว",
+}
+
+
+def _copper_to_gsc_dto(total_cp: int) -> CurrencyDTO:
+    cp_rem = max(0, int(total_cp))
+    gp = cp_rem // 100
+    cp_rem %= 100
+    sp = cp_rem // 10
+    cp = cp_rem % 10
+    return CurrencyDTO(gp=gp, sp=sp, cp=cp, text=format_gsc(gp, sp, cp))
+
+
+def _resolve_npc_dict(npc_id: str, world: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    gen_npcs = world.get("generated_npcs") if isinstance(world.get("generated_npcs"), dict) else {}
+    if npc_id in gen_npcs and isinstance(gen_npcs[npc_id], dict):
+        return gen_npcs[npc_id]
+    npc_cat = _load_npc_catalog()
+    if npc_id in npc_cat and isinstance(npc_cat[npc_id], dict):
+        return npc_cat[npc_id]
+    resolved = state_manager.resolve_npc(npc_id, world)
+    return resolved if isinstance(resolved, dict) else None
+
+
+def _compute_sleight_of_hand_mod(player: Dict[str, Any]) -> int:
+    stats = player.get("stats") or {}
+    dex_mod = int(state_manager.get_modifier(stats.get("DEX", 10)))
+    is_prof = bool(state_manager.is_proficient("Sleight of Hand", player))
+    prof = int(player.get("proficiency_bonus", 2) or 2) if is_prof else 0
+    active_eff = state_manager.get_active_effects(player) if hasattr(state_manager, "get_active_effects") else {}
+    sk_bonus = int((active_eff.get("skill_bonus") or {}).get("Sleight of Hand", 0) or 0)
+    return dex_mod + prof + sk_bonus
+
+
+def serialize_npc_detail(
+    npc_id: str,
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+) -> Optional[NpcDetailDTO]:
+    npc_data = _resolve_npc_dict(npc_id, world)
+    if not isinstance(npc_data, dict):
+        return None
+
+    name = str(npc_data.get("name") or npc_id.replace("_", " ").title())
+    role = str(npc_data.get("role") or "")
+    rels = world.get("npc_relationships") if isinstance(world.get("npc_relationships"), dict) else {}
+    attitude = int(rels.get(npc_id, 0) or 0)
+    attitude_text = f"ความสัมพันธ์ {attitude:+d}"
+
+    # D2: Keep companion approval (0..100) strictly separate from NPC attitude (-100..+100)
+    companions = (world.get("party") or {}).get("companions") or []
+    is_comp = any(isinstance(c, dict) and str(c.get("id") or "") == npc_id for c in companions)
+    comp_approval: Optional[int] = None
+    if is_comp:
+        ca_map = world.get("companions_approval") or {}
+        if isinstance(ca_map.get(npc_id), dict):
+            comp_approval = int(ca_map[npc_id].get("approval", 50) or 50)
+        else:
+            comp_approval = 50
+
+    raw_secret = str(npc_data.get("secret") or "").strip()
+    has_secret = bool(raw_secret)
+    secret_progress = min(max(attitude, 0), NPC_SECRET_THRESHOLD)
+    secret_unlocked = has_secret and (
+        attitude >= NPC_SECRET_THRESHOLD
+        or (comp_approval is not None and comp_approval >= COMPANION_SECRET_THRESHOLD)
+    )
+
+    dc = int(npc_data.get("passive_perception", npc_data.get("dc", 13)) or 13)
+    soh_mod = _compute_sleight_of_hand_mod(player)
+    chance_pct = int(state_manager.calculate_check_success_chance(soh_mod, dc, has_advantage=False))
+
+    item_cat = character_creator._load_catalog("item_catalog.json")
+    targets: List[PickpocketTargetItemDTO] = []
+    gold_amt = int(npc_data.get("gold", 0) or 0)
+    if gold_amt > 0:
+        targets.append(
+            PickpocketTargetItemDTO(
+                item_id="gold",
+                name=f"ถุงทอง ({gold_amt} G)",
+                quantity=1,
+                value_gold=gold_amt,
+                dc=dc,
+                chance_pct=chance_pct,
+                risk_bounty_gp=max(20, gold_amt * 2),
+            )
+        )
+    for it in npc_data.get("inventory") or []:
+        if not isinstance(it, dict):
+            continue
+        iid = str(it.get("item_id") or "")
+        qty = int(it.get("quantity", 1) or 0)
+        if not iid or qty <= 0:
+            continue
+        i_info = item_cat.get(iid) or (world.get("generated_items") or {}).get(iid) or {}
+        val = int(i_info.get("value_gold", 10) or 10)
+        targets.append(
+            PickpocketTargetItemDTO(
+                item_id=iid,
+                name=_item_display_name(iid, item_cat),
+                quantity=qty,
+                value_gold=val,
+                dc=dc,
+                chance_pct=chance_pct,
+                risk_bounty_gp=max(20, val * 2),
+            )
+        )
+
+    combat_active = isinstance(world.get("combat_state"), dict) and world["combat_state"].get("status") == "active"
+    can_pp = (not combat_active) and len(targets) > 0
+    pp_reason = (
+        COMBAT_LOCK_REASON_TH
+        if combat_active
+        else (f"{name} ไม่มีของให้ขโมย" if not targets else None)
+    )
+
+    return NpcDetailDTO(
+        id=str(npc_id),
+        name=name,
+        role=role,
+        attitude=attitude,
+        attitude_text=attitude_text,
+        has_secret=has_secret,
+        secret_threshold=NPC_SECRET_THRESHOLD,
+        secret_progress=secret_progress,
+        secret_unlocked=secret_unlocked,
+        secret_text=raw_secret if secret_unlocked else None,
+        is_companion=is_comp,
+        companion_approval=comp_approval,
+        passive_perception=dc,
+        pickpocket_targets=targets,
+        can_pickpocket=can_pp,
+        pickpocket_disabled_reason=pp_reason,
+    )
+
+
+def serialize_npc_page_state(
+    npc_id: str,
+    character_name: str,
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+) -> Optional[NpcPageStateDTO]:
+    npc_dto = serialize_npc_detail(npc_id, player, world)
+    if npc_dto is None:
+        return None
+    scene_dto = serialize_scene_state(character_name, player, world)
+    return NpcPageStateDTO(
+        npc=npc_dto,
+        npcs_in_room=scene_dto.npcs_in_room,
+        location_name=scene_dto.session.location_name,
+        dialogue_log=scene_dto.narrative_log,
+        choices=scene_dto.choices,
+        suggestions_status=scene_dto.suggestions_status,
+        suggestions_notice=scene_dto.suggestions_notice,
+        session=scene_dto.session,
+    )
+
+
+def serialize_town_state(
+    character_name: str,
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+) -> TownStateDTO:
+    session_dto = serialize_game_session(character_name, player, world)
+    room = dungeon_manager.get_current_room(world) or {}
+    svc = compute_room_service_flags(room)
+    combat_active = session_dto.context_flags.is_combat_active
+    currency = serialize_currency(player)
+
+    if combat_active:
+        return TownStateDTO(
+            accessible=False,
+            unavailable_reason=COMBAT_LOCK_REASON_TH,
+            location_name=session_dto.location_name,
+            period_th=session_dto.period_th,
+            currency=currency,
+            session=session_dto,
+        )
+
+    if not svc["can_access_town_services"]:
+        return TownStateDTO(
+            accessible=False,
+            unavailable_reason="พื้นที่นี้ไม่มีร้านค้าหรือกระดานภารกิจ (เข้าได้เฉพาะในเมืองหรือโรงเตี๊ยม)",
+            location_name=session_dto.location_name,
+            period_th=session_dto.period_th,
+            currency=currency,
+            session=session_dto,
+        )
+
+    shop_cat = state_manager._get_shop_catalog()
+    item_cat = character_creator._load_catalog("item_catalog.json")
+    cur_period = str((world.get("game_time") or {}).get("period") or "morning")
+    cur_day = int((world.get("game_time") or {}).get("day", 1) or 1)
+    player_total_cp = int(state_manager.get_total_copper(player))
+
+    shops_dto: List[ShopDTO] = []
+    for sid in room.get("shops") or []:
+        s_data = shop_cat.get(sid)
+        if not isinstance(s_data, dict):
+            continue
+        open_periods = list(s_data.get("open_periods") or [])
+        open_periods_th = [PERIOD_LABELS_TH_MAP.get(p, p) for p in open_periods]
+        is_open = (not open_periods) or (cur_period in open_periods)
+        closed_reason = (
+            f"ปิดให้บริการในช่วง{session_dto.period_th} (เปิดช่วง {', '.join(open_periods_th)})"
+            if not is_open
+            else None
+        )
+
+        haggle_info = (world.get("shop_haggle_state") or {}).get(sid) or {}
+        disc_mult = float(haggle_info.get("discount_multiplier", 1.0)) if haggle_info.get("haggled_day") == cur_day else 1.0
+        eff_sell_mult = float(s_data.get("sell_multiplier", 1.0)) * disc_mult
+        sell_ids = list(s_data.get("sell_items") or [])
+        if haggle_info.get("secret_unlocked") and haggle_info.get("secret_item_id"):
+            if haggle_info["secret_item_id"] not in sell_ids:
+                sell_ids.append(haggle_info["secret_item_id"])
+
+        items_for_sale: List[ShopItemDTO] = []
+        for iid in sell_ids:
+            i_info = item_cat.get(iid) or (world.get("generated_items") or {}).get(iid) or {}
+            cost = state_manager.get_item_price_breakdown(i_info, eff_sell_mult)
+            c_gp = int(cost.get("gp", 0) or 0)
+            c_sp = int(cost.get("sp", 0) or 0)
+            c_cp = int(cost.get("cp", 0) or 0)
+            price_total_cp = c_gp * 100 + c_sp * 10 + c_cp
+            affordable = bool(state_manager.can_afford(player, gp=c_gp, sp=c_sp, cp=c_cp))
+            shortage_text = None
+            if not affordable:
+                diff_dto = _copper_to_gsc_dto(price_total_cp - player_total_cp)
+                shortage_text = f"เงินไม่พอ (ขาดอีก {diff_dto.text})"
+            items_for_sale.append(
+                ShopItemDTO(
+                    item_id=str(iid),
+                    name=_item_display_name(str(iid), item_cat),
+                    description_th=ITEM_DESC_TH.get(str(iid), str(i_info.get("description") or "")),
+                    price=CurrencyDTO(gp=c_gp, sp=c_sp, cp=c_cp, text=format_gsc(c_gp, c_sp, c_cp)),
+                    can_afford=affordable,
+                    shortage_text=shortage_text,
+                    is_secret=(iid == haggle_info.get("secret_item_id")),
+                )
+            )
+
+        buy_mult = float(s_data.get("buy_multiplier", 0.5))
+        sellable_items: List[SellableItemDTO] = []
+        for inv_it in player.get("inventory") or []:
+            if not isinstance(inv_it, dict) or inv_it.get("equipped"):
+                continue
+            iid = str(inv_it.get("item_id") or "")
+            qty = int(inv_it.get("quantity", 1) or 0)
+            if not iid or qty <= 0:
+                continue
+            i_info = state_manager._inventory_item_info(inv_it, item_cat)
+            if bool(i_info.get("cursed")) or bool(i_info.get("cannot_unequip")):
+                continue
+            gain = state_manager.get_item_sell_breakdown(i_info, buy_mult)
+            g_gp = int(gain.get("gp", 0) or 0)
+            g_sp = int(gain.get("sp", 0) or 0)
+            g_cp = int(gain.get("cp", 0) or 0)
+            sellable_items.append(
+                SellableItemDTO(
+                    item_id=iid,
+                    name=_item_display_name(iid, item_cat),
+                    quantity=qty,
+                    sell_price=CurrencyDTO(gp=g_gp, sp=g_sp, cp=g_cp, text=format_gsc(g_gp, g_sp, g_cp)),
+                )
+            )
+
+        shops_dto.append(
+            ShopDTO(
+                id=str(sid),
+                name=str(s_data.get("name") or sid.replace("_", " ").title()),
+                description=str(s_data.get("description") or ""),
+                is_open=is_open,
+                open_periods_th=open_periods_th,
+                closed_reason=closed_reason,
+                items_for_sale=items_for_sale,
+                sellable_items=sellable_items,
+            )
+        )
+
+    board_dto: List[NoticeBoardCardDTO] = []
+    has_active_med = False
+    if svc["has_notice_board"]:
+        raw_entries = dungeon_manager.get_notice_board(world)
+        inv_ids = {
+            str(it.get("item_id"))
+            for it in (player.get("inventory") or [])
+            if isinstance(it, dict) and int(it.get("quantity", 1) or 0) > 0
+        }
+        cleared = set(world.get("cleared_rooms") or [])
+        gen_npcs = world.get("generated_npcs") or {}
+        for entry in raw_entries:
+            if not isinstance(entry, dict):
+                continue
+            e_type = str(entry.get("type") or "side")
+            e_status = str(entry.get("status") or "available")
+            if e_type == "mediation" and e_status != "completed":
+                has_active_med = True
+
+            # D13: Rumor cards strictly omit ALL reward fields!
+            if e_type == "rumor":
+                r_gold = None
+                r_xp = None
+                r_text = None
+                pac_text = None
+            else:
+                g_val = int(entry.get("reward_gold", 0) or 0)
+                xp_val = int(entry.get("reward_xp", 0) or 0)
+                r_gold = g_val if g_val > 0 else None
+                r_xp = xp_val if xp_val > 0 else None
+                r_parts = []
+                if r_gold:
+                    r_parts.append(format_gsc(r_gold))
+                if r_xp:
+                    r_parts.append(f"{r_xp} XP")
+                r_text = " · ".join(r_parts) if r_parts else None
+                pac_text = "โบนัสเจรจาสันติ +25 G" if e_type == "bounty" else None
+
+            can_complete = False
+            complete_lbl = None
+            if e_status == "accepted":
+                if e_type == "delivery":
+                    tgt_item = str(entry.get("target_item") or "")
+                    if tgt_item and tgt_item in inv_ids:
+                        can_complete = True
+                        complete_lbl = "ส่งมอบสินค้า"
+                elif e_type == "bounty":
+                    tgt_rm = str(entry.get("target_room_id") or "")
+                    tgt_mon = str(entry.get("target_monster") or "")
+                    if (tgt_rm in cleared) or bool(entry.get("pacified_completed")) or (f"pacified_{tgt_mon}" in gen_npcs):
+                        can_complete = True
+                        complete_lbl = "ส่งมอบภารกิจล่า"
+
+            loc_name = str(entry.get("target_room_name") or "").strip() or None
+            board_dto.append(
+                NoticeBoardCardDTO(
+                    id=str(entry.get("id") or ""),
+                    type=e_type,
+                    type_label_th=BOARD_TYPE_LABELS_TH.get(e_type, e_type),
+                    title=str(entry.get("title") or "ประกาศ"),
+                    description=str(entry.get("description") or ""),
+                    status=e_status,
+                    status_label_th=BOARD_STATUS_LABELS_TH.get(e_status, e_status),
+                    reward_gold=r_gold,
+                    reward_xp=r_xp,
+                    reward_text=r_text,
+                    pacifist_bonus_text=pac_text,
+                    location_name=loc_name,
+                    can_accept=(e_status == "available"),
+                    can_complete=can_complete,
+                    complete_label_th=complete_lbl,
+                )
+            )
+
+    return TownStateDTO(
+        accessible=True,
+        location_name=session_dto.location_name,
+        period_th=session_dto.period_th,
+        currency=currency,
+        shops=shops_dto,
+        has_notice_board=svc["has_notice_board"],
+        notice_board=board_dto,
+        has_active_mediation=has_active_med,
+        session=session_dto,
+    )
+
+
+def serialize_travel_state(
+    character_name: str,
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+) -> TravelStateDTO:
+    session_dto = serialize_game_session(character_name, player, world)
+    combat_active = session_dto.context_flags.is_combat_active
+    cur_room_id = str(world.get("current_location") or "")
+    cur_room = dungeon_manager.get_current_room(world) or {}
+    cur_type = str(cur_room.get("type") or "town")
+    visited_ids = list(world.get("visited_rooms") or [])
+    visited_set = set(visited_ids)
+    cleared_set = set(world.get("cleared_rooms") or [])
+
+    exits_raw = dungeon_manager.get_available_exits(world) or {}
+    exits_dto: List[TravelExitDTO] = []
+    for direction in ("north", "east", "south", "west"):
+        dest_id = exits_raw.get(direction)
+        if not dest_id:
+            continue
+        dest = dungeon_manager._get_room(str(dest_id), world)
+        if not isinstance(dest, dict):
+            continue
+        d_type = str(dest.get("type") or "wilderness")
+        d_safe = bool(dest.get("is_safe", d_type == "town"))
+        d_cleared = str(dest_id) in cleared_set
+        exits_dto.append(
+            TravelExitDTO(
+                direction=direction,
+                direction_th=DIRECTION_LABELS_TH.get(direction, direction),
+                room_id=str(dest_id),
+                room_name=str(dest.get("name") or str(dest_id).replace("_", " ").title()),
+                room_type=d_type,
+                room_type_th=LOCATION_TYPE_LABELS_TH.get(d_type, d_type),
+                is_safe=d_safe,
+                is_cleared=d_cleared,
+                is_visited=(str(dest_id) in visited_set),
+                requires_confirm=(not d_safe) and (not d_cleared),
+            )
+        )
+
+    visited_dto: List[VisitedAreaDTO] = []
+    for rid in visited_ids:
+        r_obj = dungeon_manager._get_room(str(rid), world)
+        r_type = str(r_obj.get("type") or "wilderness") if isinstance(r_obj, dict) else "wilderness"
+        r_name = str(r_obj.get("name")) if isinstance(r_obj, dict) and r_obj.get("name") else str(rid).replace("_", " ").title()
+        r_safe = bool(r_obj.get("is_safe", r_type == "town")) if isinstance(r_obj, dict) else False
+        visited_dto.append(
+            VisitedAreaDTO(
+                room_id=str(rid),
+                room_name=r_name,
+                room_type_th=LOCATION_TYPE_LABELS_TH.get(r_type, r_type),
+                is_current=(str(rid) == cur_room_id),
+                is_safe=r_safe,
+                is_cleared=(str(rid) in cleared_set),
+            )
+        )
+
+    is_captive = str(player.get("status") or "") == "captive"
+    can_travel = (not combat_active) and (not is_captive)
+    lock_reason = (
+        COMBAT_LOCK_REASON_TH
+        if combat_active
+        else ("ไม่สามารถเดินทางได้ขณะถูกจับเป็นเชลย" if is_captive else None)
+    )
+
+    return TravelStateDTO(
+        can_travel=can_travel,
+        locked_reason=lock_reason,
+        current_room_id=cur_room_id,
+        current_room_name=session_dto.location_name,
+        current_room_type_th=LOCATION_TYPE_LABELS_TH.get(cur_type, cur_type),
+        day=session_dto.day,
+        period_th=session_dto.period_th,
+        exits=exits_dto,
+        visited_areas=visited_dto,
+        session=session_dto,
+    )
+
+
+def serialize_rest_preview(
+    character_name: str,
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+) -> RestPreviewDTO:
+    """D3: Deterministic rest preview strictly derived from preview_rest_time() & player state."""
+    session_dto = serialize_game_session(character_name, player, world)
+    combat_active = session_dto.context_flags.is_combat_active
+    room = dungeon_manager.get_current_room(world) or {}
+    is_town = room.get("type") == "town"
+    is_safe = bool(room.get("is_safe", is_town))
+    is_cleared = str(world.get("current_location") or "") in set(world.get("cleared_rooms") or [])
+    has_sp = bool(state_manager.has_spells(player))
+
+    prev = state_manager.preview_rest_time(world)
+    cur = prev["current"]
+    short_after = prev["short_rest_after"]
+    long_after = prev["long_rest_after"]
+
+    hp = player.get("hp") or {}
+    hp_cur = max(0, int(hp.get("current", 0) or 0))
+    hp_max = max(1, int(hp.get("max", 10) or 10))
+    short_heal = max(1, hp_max // 2)
+
+    short_effects: List[str] = [f"ฟื้นฟู HP +{short_heal} (ไม่เกิน {hp_max})", "รีชาร์จท่าไม้ตายอาวุธ"]
+    cls_id = str(player.get("class") or "").strip().lower()
+    resources = player.get("class_resources") or {}
+    short_res_names = {
+        "second_wind": "Second Wind",
+        "action_surge": "Action Surge",
+        "superiority_dice": "Superiority Dice",
+        "channel_divinity": "Channel Divinity",
+        "channel_oath": "Channel Oath",
+    }
+    for k, label in short_res_names.items():
+        if k in resources:
+            short_effects.append(f"รีชาร์จ {label}")
+    if has_sp and (cls_id == "warlock" or resources.get("pact_magic")):
+        short_effects.append("รีชาร์จสล็อตเวทมนตร์ Pact Magic")
+
+    long_effects: List[str] = [f"ฟื้นฟู HP เต็ม ({hp_max}/{hp_max})", "ล้างสถานะอ่อนล้าและรีชาร์จท่าไม้ตายอาวุธ"]
+    if has_sp:
+        long_effects.append("ฟื้นฟูสล็อตเวทมนตร์ทั้งหมด")
+    if resources:
+        long_effects.append("รีชาร์จความสามารถประจำคลาสทั้งหมด")
+
+    short_ambush_pct = SHORT_REST_AMBUSH_PCT if ((not is_safe) and (not is_town) and (not is_cleared)) else 0
+    long_ambush_pct = LONG_REST_AMBUSH_PCT if ((not is_safe) and (not is_cleared)) else 0
+
+    any_expended_slot = has_sp and any(
+        isinstance(v, dict) and int(v.get("current", 0) or 0) < int(v.get("max", 0) or 0)
+        for v in (player.get("spell_slots") or {}).values()
+    )
+    any_expended_res = any(
+        isinstance(v, dict) and int(v.get("current", 0) or 0) < int(v.get("max", 0) or 0)
+        for v in resources.values()
+    )
+    conds = {
+        (c.get("condition") or c.get("name")) if isinstance(c, dict) else str(c)
+        for c in (player.get("active_conditions") or [])
+    }
+    needs_long_rest = (
+        (hp_cur < hp_max)
+        or any_expended_slot
+        or any_expended_res
+        or ("exhausted" in conds)
+        or (not bool(player.get("weapon_actions_available", True)))
+    )
+
+    short_dto = RestOptionDTO(
+        kind="short",
+        title_th="พักสั้น",
+        rule_duration_th="1 ชั่วโมง",
+        time_summary_th=short_after["summary_th"],
+        effects_th=short_effects,
+        ambush_risk_pct=short_ambush_pct,
+        ambush_warning_th=f"เสี่ยงถูกซุ่มโจมตี {short_ambush_pct}%" if short_ambush_pct > 0 else None,
+        recommended=False,
+        available=(not combat_active),
+        disabled_reason=COMBAT_LOCK_REASON_TH if combat_active else None,
+    )
+    long_dto = RestOptionDTO(
+        kind="long",
+        title_th="พักยาว",
+        rule_duration_th="8 ชั่วโมง",
+        time_summary_th=long_after["summary_th"],
+        effects_th=long_effects,
+        ambush_risk_pct=long_ambush_pct,
+        ambush_warning_th=f"เสี่ยงถูกซุ่มโจมตี {long_ambush_pct}%" if long_ambush_pct > 0 else None,
+        recommended=needs_long_rest,
+        available=(not combat_active),
+        disabled_reason=COMBAT_LOCK_REASON_TH if combat_active else None,
+    )
+
+    loc_badge = (
+        "โรงเตี๊ยม · พักได้ปลอดภัย"
+        if is_town
+        else ("ตั้งแคมป์ · พื้นที่ปลอดภัย" if (is_safe or is_cleared) else "ตั้งแคมป์ · พื้นที่อันตราย")
+    )
+
+    return RestPreviewDTO(
+        can_rest=(not combat_active),
+        locked_reason=COMBAT_LOCK_REASON_TH if combat_active else None,
+        location_name=session_dto.location_name,
+        location_badge_th=loc_badge,
+        is_town=is_town,
+        is_safe=(is_safe or is_cleared),
+        day=int(cur["day"]),
+        period=str(cur["period"]),
+        period_th=str(cur["period_th"]),
+        step_index=int(cur["step"]),
+        steps_per_period=int(cur["steps_per_period"]),
+        short_rest_after_period=str(short_after["period"]),
+        short_rest_after_step=int(short_after["step"]),
+        has_spells=has_sp,
+        hp_current=hp_cur,
+        hp_max=hp_max,
+        short_rest=short_dto,
+        long_rest=long_dto,
         session=session_dto,
     )

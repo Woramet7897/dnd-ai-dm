@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { DrawerQuestDTO, DrawerQuestsDTO } from '../../api/client';
+import { useGame } from '../../context/GameContext';
 
 interface QuestsTabProps {
   quests: DrawerQuestsDTO;
@@ -39,7 +41,9 @@ function QuestCard({ q }: { q: DrawerQuestDTO }) {
   );
 }
 
-export function QuestsTab({ quests, onNotice }: QuestsTabProps) {
+export function QuestsTab({ quests }: QuestsTabProps) {
+  const navigate = useNavigate();
+  const { closeDrawer } = useGame();
   const [showCompleted, setShowCompleted] = useState(false);
 
   if (quests.quests.length === 0) {
@@ -54,7 +58,10 @@ export function QuestsTab({ quests, onNotice }: QuestsTabProps) {
             <button
               type="button"
               className="btn-gold"
-              onClick={() => onNotice('หน้ากระดานภารกิจเต็มรูปแบบจะเปิดใช้งานในช่วงที่ 5')}
+              onClick={() => {
+                closeDrawer();
+                navigate('/town?tab=board');
+              }}
             >
               ไปที่กระดานภารกิจ
             </button>

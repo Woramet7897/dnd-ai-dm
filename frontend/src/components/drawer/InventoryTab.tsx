@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiClient, DrawerInventoryDTO, DrawerItemDTO, SceneStateDTO } from '../../api/client';
+import { useGame } from '../../context/GameContext';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { CurrencyBadge } from '../shared/CurrencyBadge';
 
@@ -26,6 +28,8 @@ function matchesCategory(item: DrawerItemDTO, category: InventoryCategory): bool
 }
 
 export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryTabProps) {
+  const navigate = useNavigate();
+  const { closeDrawer } = useGame();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DrawerItemDTO | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -93,7 +97,10 @@ export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryT
             <button
               type="button"
               className="btn-gold"
-              onClick={() => onNotice('หน้าร้านค้าเต็มรูปแบบจะเปิดใช้งานในช่วงที่ 5')}
+              onClick={() => {
+                closeDrawer();
+                navigate('/town');
+              }}
             >
               ไปที่ร้านค้า
             </button>

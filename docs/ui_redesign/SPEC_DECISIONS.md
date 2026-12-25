@@ -94,3 +94,9 @@
 
 - **D22 (Deferred — ทำหลังจบงาน UI หลักและระบบอื่นๆ เสร็จแล้ว):**
   - **โหมดเสริม "Prologue / Level 0 Mode":** โหมดเริ่มเกมแยกจากการสร้างตัวละคร Lv.1 ปกติ — ผู้เล่นเริ่มจากคนธรรมดาที่ยังไม่มีคลาส แล้วเล่นผ่านฉากนำเรื่อง (Prologue) ให้เหตุการณ์และการตัดสินใจในเนื้อเรื่องเป็นตัวปลดล็อก/กำหนดคลาส Lv.1 (ต้องออกแบบกฎและสเปกย่อยแยกต่างหากในอนาคต ไม่แก้ระบบสร้างตัวละคร Lv.1 ปัจจุบัน)
+
+- **D23 (Deferred — Phase 7: Top-Down Procedural Tilemap Battlemap & World Node Map):**
+  - แยกหน้าที่ตามจังหวะการเล่นเพื่อให้ AI เล่าเรื่องและสร้างห้องใหม่ได้ไม่จำกัด ไม่ถูกขังด้วยแผนที่ตายตัว:
+    - `/scene`: ใช้ **Theater of the Mind** (เล่าเรื่องอิสระ 100%) — อนาคตหลัง **D21** สามารถเสริมภาพปกบรรยากาศห้องแบบแคชในเครื่องได้
+    - `/travel`: **World Node Map** วาดจุดเชื่อมต่อห้องอัตโนมัติจาก `visited_rooms` + `dynamic_rooms` ขยายตามโลกที่ AI สร้าง
+    - `/combat`: **Full 2D Grid Procedural Tilemap Battlemap (`10×8` ช่อง, 5ft/ช่อง)** แบบ Top-Down คล้าย Unity 2D Tilemap แบ่ง 4 Layer: (1) Ground Tilemap (2) Hazard & Terrain Tilemap (`chasm`, `high_ground`, `surface`, กำแพง) (3) Props & Interactive Objects (`loose_boulder`, ต้นไม้, คบเพลิง) (4) Entities & VFX — ใช้ Tile Palette แบบ Offline ~8–10 ธีม ประกอบใหม่ตามแท็กของห้อง/AI (`biome`, `near_chasm`, `acid_pool`, `high_ground`, `room_surface`, `interactive_objects`) โดยเพิ่มโมดูล `combat/grid.py` แบบ opt-in / backward-compatible ไม่กระทบเทสเดิม

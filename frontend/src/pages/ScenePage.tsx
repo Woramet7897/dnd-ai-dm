@@ -335,7 +335,7 @@ export function ScenePage() {
           onStop={() => void handleStopStream()}
           onRetryNarration={() => void startStream('retry')}
           onRetryStateUpdate={() => void handleRetryStateUpdate()}
-          onSwitchEngine={() => setToast('หน้าตั้งค่า Engine เต็มรูปแบบจะเปิดทำในช่วงที่ 5')}
+          onSwitchEngine={() => navigate('/settings')}
         />
 
         {/* Narrative Card */}
@@ -391,7 +391,7 @@ export function ScenePage() {
                   key={npc.id}
                   type="button"
                   className="tag-pill scene-npc-pill"
-                  onClick={() => setToast(`หน้าคุยกับ ${npc.name} จะเปิดทำในช่วงที่ 5`)}
+                  onClick={() => navigate(`/npc/${npc.id}`)}
                 >
                   {npc.name}
                   {npc.role ? ` · ${npc.role}` : ''}

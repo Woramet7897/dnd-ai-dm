@@ -777,3 +777,289 @@ class CombatActionResponse(BaseModel):
     death_save_roll: Optional[DeathSaveRollDTO] = None
     last_roll: Optional[CombatLastRollDTO] = None
     state: SceneStateDTO
+
+
+# ── Phase 5: Full Pages (/npc/:id, Pickpocket, /town, /travel, /rest, /settings) ──
+
+
+class PickpocketTargetItemDTO(BaseModel):
+    item_id: str
+    name: str
+    quantity: int = 1
+    value_gold: int = 0
+    dc: int = 13
+    chance_pct: int = 50
+    risk_bounty_gp: int = 20
+
+
+class NpcDetailDTO(BaseModel):
+    id: str
+    name: str
+    role: str = ""
+    attitude: int = 0
+    attitude_text: str = "ความสัมพันธ์ +0"
+    has_secret: bool = False
+    secret_threshold: int = 15
+    secret_progress: int = 0
+    secret_unlocked: bool = False
+    secret_text: Optional[str] = None
+    is_companion: bool = False
+    companion_approval: Optional[int] = None
+    passive_perception: int = 13
+    pickpocket_targets: List[PickpocketTargetItemDTO] = Field(default_factory=list)
+    can_pickpocket: bool = False
+    pickpocket_disabled_reason: Optional[str] = None
+
+
+class NpcPageStateDTO(BaseModel):
+    npc: NpcDetailDTO
+    npcs_in_room: List[SceneNpcSummaryDTO] = Field(default_factory=list)
+    location_name: str = ""
+    dialogue_log: List[NarrativeEntryDTO] = Field(default_factory=list)
+    choices: List[SceneChoiceDTO] = Field(default_factory=list)
+    suggestions_status: str = "ok"
+    suggestions_notice: Optional[str] = None
+    session: GameSessionDTO
+
+
+class NpcTalkRequest(BaseModel):
+    message: str
+
+
+class PickpocketRequest(BaseModel):
+    item_id: str
+
+
+class PickpocketResponse(BaseModel):
+    ok: bool = True
+    success: bool = False
+    roll: int = 1
+    modifier: int = 0
+    total: int = 1
+    dc: int = 13
+    critical: bool = False
+    fumble: bool = False
+    item_stolen_name: Optional[str] = None
+    is_wanted: bool = False
+    bounty: int = 0
+    bounty_added: int = 0
+    guard_confrontation: bool = False
+    message_th: str = ""
+    npc: NpcDetailDTO
+    state: SceneStateDTO
+
+
+class ShopItemDTO(BaseModel):
+    item_id: str
+    name: str
+    description_th: str = ""
+    price: CurrencyDTO
+    can_afford: bool = True
+    shortage_text: Optional[str] = None
+    is_secret: bool = False
+
+
+class SellableItemDTO(BaseModel):
+    item_id: str
+    name: str
+    quantity: int = 1
+    sell_price: CurrencyDTO
+
+
+class ShopDTO(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    is_open: bool = True
+    open_periods_th: List[str] = Field(default_factory=list)
+    closed_reason: Optional[str] = None
+    items_for_sale: List[ShopItemDTO] = Field(default_factory=list)
+    sellable_items: List[SellableItemDTO] = Field(default_factory=list)
+
+
+class NoticeBoardCardDTO(BaseModel):
+    id: str
+    type: str
+    type_label_th: str
+    title: str
+    description: str = ""
+    status: str = "available"
+    status_label_th: str = "รับได้"
+    reward_gold: Optional[int] = None
+    reward_xp: Optional[int] = None
+    reward_text: Optional[str] = None
+    pacifist_bonus_text: Optional[str] = None
+    location_name: Optional[str] = None
+    can_accept: bool = False
+    can_complete: bool = False
+    complete_label_th: Optional[str] = None
+
+
+class TownStateDTO(BaseModel):
+    accessible: bool = False
+    unavailable_reason: Optional[str] = None
+    location_name: str = ""
+    period_th: str = ""
+    currency: CurrencyDTO = Field(default_factory=CurrencyDTO)
+    shops: List[ShopDTO] = Field(default_factory=list)
+    has_notice_board: bool = False
+    notice_board: List[NoticeBoardCardDTO] = Field(default_factory=list)
+    has_active_mediation: bool = False
+    session: GameSessionDTO
+
+
+class TownShopTradeRequest(BaseModel):
+    item_id: str
+
+
+class TownActionResponse(BaseModel):
+    ok: bool = True
+    message_th: str = ""
+    town: TownStateDTO
+    state: SceneStateDTO
+
+
+class TravelExitDTO(BaseModel):
+    direction: str
+    direction_th: str
+    room_id: str
+    room_name: str
+    room_type: str = "wilderness"
+    room_type_th: str = "ป่า / กลางแจ้ง"
+    is_safe: bool = False
+    is_cleared: bool = False
+    is_visited: bool = False
+    requires_confirm: bool = False
+
+
+class VisitedAreaDTO(BaseModel):
+    room_id: str
+    room_name: str
+    room_type_th: str = ""
+    is_current: bool = False
+    is_safe: bool = False
+    is_cleared: bool = False
+
+
+class TravelStateDTO(BaseModel):
+    can_travel: bool = True
+    locked_reason: Optional[str] = None
+    current_room_id: str = ""
+    current_room_name: str = ""
+    current_room_type_th: str = ""
+    day: int = 1
+    period_th: str = ""
+    exits: List[TravelExitDTO] = Field(default_factory=list)
+    visited_areas: List[VisitedAreaDTO] = Field(default_factory=list)
+    session: GameSessionDTO
+
+
+class TravelMoveRequest(BaseModel):
+    direction: str
+
+
+class TravelMoveResponse(BaseModel):
+    ok: bool = True
+    message_th: str = ""
+    destination_name: str = ""
+    combat_started: bool = False
+    travel: TravelStateDTO
+    state: SceneStateDTO
+
+
+class RestOptionDTO(BaseModel):
+    kind: str  # "short" | "long"
+    title_th: str
+    rule_duration_th: str
+    time_summary_th: str
+    effects_th: List[str] = Field(default_factory=list)
+    ambush_risk_pct: int = 0
+    ambush_warning_th: Optional[str] = None
+    recommended: bool = True
+    available: bool = True
+    disabled_reason: Optional[str] = None
+
+
+class RestPreviewDTO(BaseModel):
+    can_rest: bool = True
+    locked_reason: Optional[str] = None
+    location_name: str = ""
+    location_badge_th: str = ""
+    is_town: bool = True
+    is_safe: bool = True
+    day: int = 1
+    period: str = "morning"
+    period_th: str = ""
+    step_index: int = 0
+    steps_per_period: int = 4
+    short_rest_after_period: str = "morning"
+    short_rest_after_step: int = 1
+    has_spells: bool = False
+    hp_current: int = 10
+    hp_max: int = 10
+    short_rest: RestOptionDTO
+    long_rest: RestOptionDTO
+    session: GameSessionDTO
+
+
+class RestActionResponse(BaseModel):
+    ok: bool = True
+    message_th: str = ""
+    ambushed: bool = False
+    preview: RestPreviewDTO
+    state: SceneStateDTO
+
+
+class LlmSettingsDTO(BaseModel):
+    configured_engine: str
+    active_engine: str
+    ready: bool = False
+    status_label: str = ""
+    ollama_model: str = ""
+    ollama_reachable: bool = False
+    ollama_models: List[str] = Field(default_factory=list)
+    gemini_model: str = ""
+    gemini_models: List[str] = Field(default_factory=list)
+    gemini_has_api_key: bool = False
+    gemini_cooldown_seconds: int = 0
+    gemini_disabled_reason: Optional[str] = None
+    groq_model: str = ""
+    groq_models: List[str] = Field(default_factory=list)
+    groq_has_api_key: bool = False
+    groq_cooldown_seconds: int = 0
+    groq_disabled_reason: Optional[str] = None
+
+
+class UpdateLlmSettingsRequest(BaseModel):
+    engine: str
+    model: Optional[str] = None
+    api_key: Optional[str] = None
+
+
+class TestLlmResponse(BaseModel):
+    ok: bool = False
+    engine: str
+    model: str
+    message_th: str
+    latency_ms: int = 0
+
+
+class DebugCheckRequest(BaseModel):
+    stat: str = "STR"
+    difficulty: str = "medium"
+    skill: Optional[str] = None
+    advantage: bool = False
+
+
+class DebugCheckResponse(BaseModel):
+    stat: str
+    skill: Optional[str] = None
+    dc: int
+    roll: int
+    modifier: int
+    proficiency: int = 0
+    total: int
+    success: bool
+    critical: bool = False
+    fumble: bool = False
+    nat_badge: Optional[str] = None

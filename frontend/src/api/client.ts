@@ -739,6 +739,275 @@ export interface CombatActionResponse {
   state: SceneStateDTO;
 }
 
+// ── Phase 5: NPC / Pickpocket / Town / Travel / Rest / Settings DTOs ───────
+
+export interface PickpocketTargetItemDTO {
+  item_id: string;
+  name: string;
+  quantity: number;
+  value_gold: number;
+  dc: number;
+  chance_pct: number;
+  risk_bounty_gp: number;
+}
+
+export interface NpcDetailDTO {
+  id: string;
+  name: string;
+  role: string;
+  attitude: number;
+  attitude_text: string;
+  has_secret: boolean;
+  secret_threshold: number;
+  secret_progress: number;
+  secret_unlocked: boolean;
+  secret_text: string | null;
+  is_companion: boolean;
+  companion_approval: number | null;
+  passive_perception: number;
+  pickpocket_targets: PickpocketTargetItemDTO[];
+  can_pickpocket: boolean;
+  pickpocket_disabled_reason: string | null;
+}
+
+export interface NpcPageStateDTO {
+  npc: NpcDetailDTO;
+  npcs_in_room: SceneNpcSummaryDTO[];
+  location_name: string;
+  dialogue_log: NarrativeEntryDTO[];
+  choices: SceneChoiceDTO[];
+  suggestions_status: string;
+  suggestions_notice: string | null;
+  session: GameSessionDTO;
+}
+
+export interface PickpocketResponse {
+  ok: boolean;
+  success: boolean;
+  roll: number;
+  modifier: number;
+  total: number;
+  dc: number;
+  critical: boolean;
+  fumble: boolean;
+  item_stolen_name: string | null;
+  is_wanted: boolean;
+  bounty: number;
+  bounty_added: number;
+  guard_confrontation: boolean;
+  message_th: string;
+  npc: NpcDetailDTO;
+  state: SceneStateDTO;
+}
+
+export interface ShopItemDTO {
+  item_id: string;
+  name: string;
+  description_th: string;
+  price: CurrencyDTO;
+  can_afford: boolean;
+  shortage_text: string | null;
+  is_secret: boolean;
+}
+
+export interface SellableItemDTO {
+  item_id: string;
+  name: string;
+  quantity: number;
+  sell_price: CurrencyDTO;
+}
+
+export interface ShopDTO {
+  id: string;
+  name: string;
+  description: string;
+  is_open: boolean;
+  open_periods_th: string[];
+  closed_reason: string | null;
+  items_for_sale: ShopItemDTO[];
+  sellable_items: SellableItemDTO[];
+}
+
+export interface NoticeBoardCardDTO {
+  id: string;
+  type: string;
+  type_label_th: string;
+  title: string;
+  description: string;
+  status: string;
+  status_label_th: string;
+  reward_gold: number | null;
+  reward_xp: number | null;
+  reward_text: string | null;
+  pacifist_bonus_text: string | null;
+  location_name: string | null;
+  can_accept: boolean;
+  can_complete: boolean;
+  complete_label_th: string | null;
+}
+
+export interface TownStateDTO {
+  accessible: boolean;
+  unavailable_reason: string | null;
+  location_name: string;
+  period_th: string;
+  currency: CurrencyDTO;
+  shops: ShopDTO[];
+  has_notice_board: boolean;
+  notice_board: NoticeBoardCardDTO[];
+  has_active_mediation: boolean;
+  session: GameSessionDTO;
+}
+
+export interface TownActionResponse {
+  ok: boolean;
+  message_th: string;
+  town: TownStateDTO;
+  state: SceneStateDTO;
+}
+
+export interface TravelExitDTO {
+  direction: string;
+  direction_th: string;
+  room_id: string;
+  room_name: string;
+  room_type: string;
+  room_type_th: string;
+  is_safe: boolean;
+  is_cleared: boolean;
+  is_visited: boolean;
+  requires_confirm: boolean;
+}
+
+export interface VisitedAreaDTO {
+  room_id: string;
+  room_name: string;
+  room_type_th: string;
+  is_current: boolean;
+  is_safe: boolean;
+  is_cleared: boolean;
+}
+
+export interface TravelStateDTO {
+  can_travel: boolean;
+  locked_reason: string | null;
+  current_room_id: string;
+  current_room_name: string;
+  current_room_type_th: string;
+  day: number;
+  period_th: string;
+  exits: TravelExitDTO[];
+  visited_areas: VisitedAreaDTO[];
+  session: GameSessionDTO;
+}
+
+export interface TravelMoveResponse {
+  ok: boolean;
+  message_th: string;
+  destination_name: string;
+  combat_started: boolean;
+  travel: TravelStateDTO;
+  state: SceneStateDTO;
+}
+
+export interface RestOptionDTO {
+  kind: 'short' | 'long' | string;
+  title_th: string;
+  rule_duration_th: string;
+  time_summary_th: string;
+  effects_th: string[];
+  ambush_risk_pct: number;
+  ambush_warning_th: string | null;
+  recommended: boolean;
+  available: boolean;
+  disabled_reason: string | null;
+}
+
+export interface RestPreviewDTO {
+  can_rest: boolean;
+  locked_reason: string | null;
+  location_name: string;
+  location_badge_th: string;
+  is_town: boolean;
+  is_safe: boolean;
+  day: number;
+  period: string;
+  period_th: string;
+  step_index: number;
+  steps_per_period: number;
+  short_rest_after_period: string;
+  short_rest_after_step: number;
+  has_spells: boolean;
+  hp_current: number;
+  hp_max: number;
+  short_rest: RestOptionDTO;
+  long_rest: RestOptionDTO;
+  session: GameSessionDTO;
+}
+
+export interface RestActionResponse {
+  ok: boolean;
+  message_th: string;
+  ambushed: boolean;
+  preview: RestPreviewDTO;
+  state: SceneStateDTO;
+}
+
+export interface LlmSettingsDTO {
+  configured_engine: string;
+  active_engine: string;
+  ready: boolean;
+  status_label: string;
+  ollama_model: string;
+  ollama_reachable: boolean;
+  ollama_models: string[];
+  gemini_model: string;
+  gemini_models: string[];
+  gemini_has_api_key: boolean;
+  gemini_cooldown_seconds: number;
+  gemini_disabled_reason: string | null;
+  groq_model: string;
+  groq_models: string[];
+  groq_has_api_key: boolean;
+  groq_cooldown_seconds: number;
+  groq_disabled_reason: string | null;
+}
+
+export interface UpdateLlmSettingsRequest {
+  engine: string;
+  model?: string | null;
+  api_key?: string | null;
+}
+
+export interface TestLlmResponse {
+  ok: boolean;
+  engine: string;
+  model: string;
+  message_th: string;
+  latency_ms: number;
+}
+
+export interface DebugCheckRequest {
+  stat: string;
+  difficulty: string;
+  skill?: string | null;
+  advantage?: boolean;
+}
+
+export interface DebugCheckResponse {
+  stat: string;
+  skill: string | null;
+  dc: number;
+  roll: number;
+  modifier: number;
+  proficiency: number;
+  total: number;
+  success: boolean;
+  critical: boolean;
+  fumble: boolean;
+  nat_badge: string | null;
+}
+
 export interface SseErrorInfo {
   type: string;
   message: string;
@@ -924,4 +1193,66 @@ export const apiClient = {
     requestJson<CombatActionResponse>('/api/combat/end-turn', { method: 'POST' }),
   rollDeathSave: () =>
     requestJson<CombatActionResponse>('/api/combat/death-save', { method: 'POST' }),
+  getNpcPage: (npcId: string) =>
+    requestJson<NpcPageStateDTO>(`/api/npcs/${encodeURIComponent(npcId)}`),
+  streamNpcTalk: (
+    npcId: string,
+    message: string,
+    onEvent: (ev: SceneSseEvent) => void,
+    signal?: AbortSignal,
+  ) =>
+    consumeSseStream(
+      `/api/npcs/${encodeURIComponent(npcId)}/talk`,
+      { message },
+      onEvent,
+      signal,
+    ),
+  pickpocketNpc: (npcId: string, item_id: string) =>
+    requestJson<PickpocketResponse>(`/api/npcs/${encodeURIComponent(npcId)}/pickpocket`, {
+      method: 'POST',
+      body: JSON.stringify({ item_id }),
+    }),
+  getTownState: () => requestJson<TownStateDTO>('/api/town'),
+  buyShopItem: (shopId: string, item_id: string) =>
+    requestJson<TownActionResponse>(`/api/town/shops/${encodeURIComponent(shopId)}/buy`, {
+      method: 'POST',
+      body: JSON.stringify({ item_id }),
+    }),
+  sellShopItem: (shopId: string, item_id: string) =>
+    requestJson<TownActionResponse>(`/api/town/shops/${encodeURIComponent(shopId)}/sell`, {
+      method: 'POST',
+      body: JSON.stringify({ item_id }),
+    }),
+  requestMediationQuest: () =>
+    requestJson<TownActionResponse>('/api/town/board/mediation', { method: 'POST' }),
+  acceptBoardQuest: (questId: string) =>
+    requestJson<TownActionResponse>(`/api/town/board/${encodeURIComponent(questId)}/accept`, {
+      method: 'POST',
+    }),
+  completeBoardQuest: (questId: string) =>
+    requestJson<TownActionResponse>(`/api/town/board/${encodeURIComponent(questId)}/complete`, {
+      method: 'POST',
+    }),
+  getTravelState: () => requestJson<TravelStateDTO>('/api/travel'),
+  moveTravel: (direction: string) =>
+    requestJson<TravelMoveResponse>('/api/travel/move', {
+      method: 'POST',
+      body: JSON.stringify({ direction }),
+    }),
+  getRestPreview: () => requestJson<RestPreviewDTO>('/api/rest/preview'),
+  takeShortRest: () => requestJson<RestActionResponse>('/api/rest/short', { method: 'POST' }),
+  takeLongRest: () => requestJson<RestActionResponse>('/api/rest/long', { method: 'POST' }),
+  getLlmSettings: () => requestJson<LlmSettingsDTO>('/api/settings/llm'),
+  updateLlmSettings: (req: UpdateLlmSettingsRequest) =>
+    requestJson<LlmSettingsDTO>('/api/settings/llm', {
+      method: 'PUT',
+      body: JSON.stringify(req),
+    }),
+  testLlmConnection: () =>
+    requestJson<TestLlmResponse>('/api/settings/llm/test', { method: 'POST' }),
+  runDebugCheck: (req: DebugCheckRequest) =>
+    requestJson<DebugCheckResponse>('/api/debug/check', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
 };

@@ -4,8 +4,13 @@ import { AppShell } from './components/layout/AppShell';
 import { GameProvider, useGame } from './context/GameContext';
 import { CharacterCreatePage } from './pages/CharacterCreatePage';
 import { CombatPage } from './pages/CombatPage';
+import { NpcPage } from './pages/NpcPage';
+import { RestPage } from './pages/RestPage';
 import { ScenePage } from './pages/ScenePage';
+import { SettingsPage } from './pages/SettingsPage';
 import { StartLoadPage } from './pages/StartLoadPage';
+import { TownPage } from './pages/TownPage';
+import { TravelPage } from './pages/TravelPage';
 
 /**
  * TODO(REMOVE-BEFORE-FINAL-RELEASE):
@@ -106,6 +111,11 @@ export default function App() {
           <Route path="/create" element={<CharacterCreatePage />} />
           <Route path="/scene" element={<ScenePage />} />
           <Route path="/combat" element={<CombatPage />} />
+          <Route path="/npc/:id" element={<NpcPage />} />
+          <Route path="/town" element={<TownPage />} />
+          <Route path="/travel" element={<TravelPage />} />
+          <Route path="/rest" element={<RestPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="/shell-preview" element={<ShellLoadedPlaceholder />} />
           <Route path="*" element={<Navigate to="/start" replace />} />
         </Route>

@@ -52,6 +52,7 @@ ORDERED_TEST_FILES = [
     "test_phase2_character_creation.py",
     "test_phase3_scene_and_drawer.py",
     "test_phase4_combat_api.py",
+    "test_phase5_full_pages_api.py",
 ]
 
 
