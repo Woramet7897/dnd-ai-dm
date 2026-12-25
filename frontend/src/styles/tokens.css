@@ -4511,6 +4511,77 @@ button.tag-pill:hover:not(:disabled),
   gap: 10px;
 }
 
+.engine-cards--4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.d21-prefs-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.content-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.content-mode-card {
+  min-height: 68px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.content-mode-card span {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.engine-card:focus:not(:focus-visible),
+.content-mode-card:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.content-mode-card--active {
+  border-color: var(--accent-gold);
+  background-color: rgba(201, 169, 106, 0.12);
+}
+
+.d21-toggle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.d21-toggle-list .combat-mod-check {
+  align-items: flex-start;
+  line-height: 1.45;
+}
+
+.d21-toggle-list .combat-mod-check input[type='checkbox'] {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+  .engine-cards--4,
+  .content-mode-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .engine-card {
   padding: 12px 14px;
   border-radius: var(--radius-lg);

@@ -1015,6 +1015,13 @@ class RestActionResponse(BaseModel):
     state: SceneStateDTO
 
 
+class OpenAICompatPresetDTO(BaseModel):
+    id: str
+    label: str
+    base_url: str
+    models: List[str] = Field(default_factory=list)
+
+
 class LlmSettingsDTO(BaseModel):
     configured_engine: str
     active_engine: str
@@ -1033,12 +1040,32 @@ class LlmSettingsDTO(BaseModel):
     groq_has_api_key: bool = False
     groq_cooldown_seconds: int = 0
     groq_disabled_reason: Optional[str] = None
+    openai_compat_preset: str = "openrouter"
+    openai_compat_base_url: str = "https://openrouter.ai/api/v1"
+    openai_compat_model: str = "deepseek/deepseek-chat-v3-0324:free"
+    openai_compat_models: List[str] = Field(default_factory=list)
+    openai_compat_has_api_key: bool = False
+    openai_compat_cooldown_seconds: int = 0
+    openai_compat_disabled_reason: Optional[str] = None
+    openai_compat_presets: List[OpenAICompatPresetDTO] = Field(default_factory=list)
+    single_pass_enabled: bool = True
+    auto_failover: bool = True
+    failover_order: List[str] = Field(default_factory=lambda: ["openai_compat", "groq", "gemini", "ollama"])
+    content_mode: str = "standard"
+    thai_language_strict: bool = True
 
 
 class UpdateLlmSettingsRequest(BaseModel):
     engine: str
     model: Optional[str] = None
     api_key: Optional[str] = None
+    base_url: Optional[str] = None
+    preset: Optional[str] = None
+    single_pass_enabled: Optional[bool] = None
+    auto_failover: Optional[bool] = None
+    failover_order: Optional[List[str]] = None
+    content_mode: Optional[str] = None
+    thai_language_strict: Optional[bool] = None
 
 
 class TestLlmResponse(BaseModel):

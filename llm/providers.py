@@ -33,6 +33,9 @@ def _redact(text: Any, key: Optional[str] = None) -> str:
     groq_key = llm_handler.get_groq_api_key()
     if groq_key and str(groq_key).strip():
         keys_to_redact.add(str(groq_key).strip())
+    oai_key = llm_handler.get_openai_compat_api_key()
+    if oai_key and str(oai_key).strip():
+        keys_to_redact.add(str(oai_key).strip())
 
     for k in keys_to_redact:
         s = s.replace(k, "[REDACTED_API_KEY]")
@@ -297,6 +300,21 @@ def set_active_engine(engine: str) -> None:
     except Exception as ex:
         logger.error(f"set_active_engine: failed to update Gemini config: {ex}")
 
+    if clean_eng == "openai_compat" or os.path.exists(llm_handler.OPENAI_COMPAT_CONFIG_PATH):
+        try:
+            oai_data: Dict[str, Any] = {}
+            if os.path.exists(llm_handler.OPENAI_COMPAT_CONFIG_PATH):
+                with open(llm_handler.OPENAI_COMPAT_CONFIG_PATH, "r", encoding="utf-8") as f:
+                    parsed = json.load(f)
+                    if isinstance(parsed, dict):
+                        oai_data = parsed
+            oai_data["engine"] = clean_eng
+            os.makedirs(os.path.dirname(llm_handler.OPENAI_COMPAT_CONFIG_PATH), exist_ok=True)
+            with open(llm_handler.OPENAI_COMPAT_CONFIG_PATH, "w", encoding="utf-8") as f:
+                json.dump(oai_data, f, indent=2)
+        except Exception as ex:
+            logger.error(f"set_active_engine: failed to update OpenAI-Compatible config: {ex}")
+
 
 def get_groq_available_models(api_key: Optional[str] = None) -> List[str]:
     """Retrieve list of active text models from Groq API or return default list (cached for 10 min)."""
@@ -381,12 +399,16 @@ def get_groq_api_key() -> Optional[str]:
 
 
 def get_active_engine() -> str:
-    """Return active LLM engine: 'groq', 'gemini' or 'ollama'."""
+    """Return active LLM engine: 'openai_compat', 'groq', 'gemini' or 'ollama'."""
     import llm_handler
     now = time.time()
     env_e = os.environ.get("LLM_ENGINE")
     if env_e:
         engine = env_e.lower().strip()
+        if engine == "openai_compat":
+            if not llm_handler._openai_compat_session_disabled and now >= llm_handler._openai_compat_cooldown_until:
+                return "openai_compat"
+            return "ollama"
         if engine == "groq":
             if not llm_handler._groq_session_disabled and now >= llm_handler._groq_cooldown_until:
                 return "groq"
@@ -396,6 +418,11 @@ def get_active_engine() -> str:
                 return "gemini"
             return "ollama"
         return engine
+
+    oai_cfg = llm_handler.load_openai_compat_config()
+    if oai_cfg.get("engine") == "openai_compat" and llm_handler.get_openai_compat_api_key():
+        if not llm_handler._openai_compat_session_disabled and now >= llm_handler._openai_compat_cooldown_until:
+            return "openai_compat"
 
     groq_cfg = llm_handler.load_groq_config()
     if groq_cfg.get("engine") == "groq" and llm_handler.get_groq_api_key():
@@ -1088,3 +1115,476 @@ def stream_gemini_api(
         if isinstance(ex, (requests.ConnectionError, requests.RequestException)):
             raise LLMProviderError(redacted, error_type="network", engine="gemini") from ex
         raise LLMProviderError(redacted, error_type="other", engine="gemini") from ex
+
+
+# ── D21: OpenAI-Compatible Provider & Cloud-First Preferences / Failover ────
+
+DEFAULT_LLM_PREFERENCES: Dict[str, Any] = {
+    "single_pass_enabled": True,
+    "auto_failover": True,
+    "failover_order": ["openai_compat", "groq", "gemini", "ollama"],
+    "content_mode": "standard",  # "standard" | "mature"
+    "thai_language_strict": True,
+}
+
+_VALID_ENGINES = ("openai_compat", "groq", "gemini", "ollama")
+
+
+def _normalize_openai_compat_url(base_url: str) -> str:
+    """Normalize an OpenAI-compatible base URL into its /chat/completions endpoint."""
+    clean = (base_url or "").strip().rstrip("/")
+    if not clean:
+        return ""
+    if clean.endswith("/chat/completions"):
+        return clean
+    return f"{clean}/chat/completions"
+
+
+def load_openai_compat_config() -> Dict[str, Any]:
+    """Load OpenAI-Compatible API config from data/openai_compat_config.json."""
+    import llm_handler
+    cfg_path = llm_handler.OPENAI_COMPAT_CONFIG_PATH
+    if os.path.exists(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            return {}
+    return {}
+
+
+def save_openai_compat_config(
+    api_key: Optional[str] = None,
+    model: Optional[str] = None,
+    base_url: Optional[str] = None,
+    preset: Optional[str] = None,
+    engine: Optional[str] = None,
+    **kwargs: Any,
+) -> bool:
+    """Save OpenAI-Compatible API configuration locally in data/openai_compat_config.json."""
+    import llm_handler
+    cfg_path = llm_handler.OPENAI_COMPAT_CONFIG_PATH
+    try:
+        os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
+        existing = llm_handler.load_openai_compat_config()
+        if api_key is not None:
+            existing["api_key"] = api_key.strip()
+        if model is not None:
+            existing["model"] = model.strip()
+        if base_url is not None:
+            existing["base_url"] = base_url.strip().rstrip("/")
+        if preset is not None:
+            existing["preset"] = preset.strip().lower()
+        if engine is not None:
+            existing["engine"] = engine.strip().lower()
+        for k, v in kwargs.items():
+            existing[k] = v
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            json.dump(existing, f, indent=2)
+        return True
+    except Exception as ex:
+        logger.error(f"Failed to save OpenAI-Compatible config: {ex}")
+        return False
+
+
+def get_openai_compat_api_key() -> Optional[str]:
+    """Retrieve OpenAI-Compatible API key from env or local config file."""
+    import llm_handler
+    env_k = os.environ.get("OPENAI_COMPAT_API_KEY") or os.environ.get("OPENROUTER_API_KEY")
+    if env_k and env_k.strip():
+        return env_k.strip()
+    cfg = llm_handler.load_openai_compat_config()
+    cfg_k = cfg.get("api_key")
+    if cfg_k and str(cfg_k).strip():
+        return str(cfg_k).strip()
+    return None
+
+
+def reset_openai_compat_state() -> None:
+    """Reset runtime cooldown and session disabled state for OpenAI-Compatible provider."""
+    import llm_handler
+    llm_handler._openai_compat_cooldown_until = 0.0
+    llm_handler._openai_compat_session_disabled = False
+    llm_handler._openai_compat_disabled_reason = None
+    llm_handler._openai_compat_last_error_type = None
+
+
+def get_openai_compat_status() -> Dict[str, Any]:
+    """Expose current OpenAI-Compatible provider status for UI and monitoring."""
+    import llm_handler
+    now = time.time()
+    in_cooldown = now < llm_handler._openai_compat_cooldown_until
+    return {
+        "engine": llm_handler.get_active_engine(),
+        "cooldown_until": llm_handler._openai_compat_cooldown_until if in_cooldown else None,
+        "cooldown_seconds_remaining": int(llm_handler._openai_compat_cooldown_until - now) if in_cooldown else 0,
+        "session_disabled": llm_handler._openai_compat_session_disabled,
+        "disabled_reason": llm_handler._openai_compat_disabled_reason,
+        "last_error_type": llm_handler._openai_compat_last_error_type,
+    }
+
+
+def is_saved_openai_compat_pair(
+    api_key: Optional[str],
+    model: Optional[str],
+    base_url: Optional[str] = None,
+) -> bool:
+    import llm_handler
+    cfg = llm_handler.load_openai_compat_config()
+    configured_key = (llm_handler.get_openai_compat_api_key() or "").strip()
+    configured_model = (cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL).strip()
+    configured_url = (cfg.get("base_url") or llm_handler.DEFAULT_OPENAI_COMPAT_BASE_URL).strip().rstrip("/")
+    test_k = (api_key or "").strip()
+    test_m = (model or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL).strip()
+    test_u = (base_url or configured_url).strip().rstrip("/")
+    return (test_k == configured_key) and (test_m == configured_model) and (test_u == configured_url)
+
+
+def _openai_compat_headers(api_key: str, base_url: str) -> Dict[str, str]:
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    if "openrouter.ai" in (base_url or "").lower():
+        headers["HTTP-Referer"] = "http://localhost:8000"
+        headers["X-Title"] = "DnD 5e AI DM"
+    return headers
+
+
+def call_openai_compat_api(
+    messages: List[Dict[str, str]],
+    model: Optional[str] = None,
+    base_url: Optional[str] = None,
+    temperature: float = 0.7,
+    response_json: bool = False,
+    api_key: Optional[str] = None,
+    bypass_state: bool = False,
+) -> Tuple[Optional[str], Dict[str, Any]]:
+    """Call an OpenAI-compatible /chat/completions endpoint (OpenRouter, Typhoon, DeepSeek, Custom)."""
+    import llm_handler
+    now = time.time()
+
+    if not bypass_state:
+        if llm_handler._openai_compat_session_disabled:
+            return None, {
+                "error": f"OpenAI-Compatible disabled for this session: {llm_handler._openai_compat_disabled_reason or 'Error'}",
+                "error_type": "disabled",
+                "elapsed_seconds": 0.0,
+            }
+        if now < llm_handler._openai_compat_cooldown_until:
+            remaining = int(llm_handler._openai_compat_cooldown_until - now)
+            return None, {
+                "error": f"OpenAI-Compatible quota cooldown active ({remaining}s remaining)",
+                "error_type": "cooldown",
+                "elapsed_seconds": 0.0,
+            }
+
+    import requests
+    cfg = llm_handler.load_openai_compat_config()
+    key = api_key or llm_handler.get_openai_compat_api_key()
+    if not key:
+        return None, {"error": "Missing OpenAI-Compatible API Key", "error_type": "auth", "elapsed_seconds": 0.0}
+
+    chosen_base = (base_url or cfg.get("base_url") or llm_handler.DEFAULT_OPENAI_COMPAT_BASE_URL).strip()
+    url = _normalize_openai_compat_url(chosen_base)
+    if not url:
+        return None, {"error": "Missing OpenAI-Compatible Base URL", "error_type": "other", "elapsed_seconds": 0.0}
+
+    chosen_model = (model or cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL).strip()
+    headers = _openai_compat_headers(key, chosen_base)
+    payload: Dict[str, Any] = {
+        "model": chosen_model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": 4096,
+    }
+    if response_json:
+        payload["response_format"] = {"type": "json_object"}
+
+    start_t = time.time()
+    try:
+        resp = requests.post(url, json=payload, headers=headers, timeout=30)
+        elapsed = time.time() - start_t
+        if resp.status_code != 200:
+            resp_text = _redact(resp.text or "", key)
+            truncated_body = resp_text[:300] + "..." if len(resp_text) > 300 else resp_text
+            err_msg = _redact(f"HTTP {resp.status_code}: {truncated_body}", key)
+
+            if resp.status_code == 429:
+                error_type = "quota"
+            elif resp.status_code in (401, 403):
+                error_type = "auth"
+            elif resp.status_code == 404 or "model_not_found" in resp_text.lower():
+                error_type = "not_found"
+            elif resp.status_code >= 500:
+                error_type = "server_error"
+            else:
+                error_type = "other"
+
+            if bypass_state:
+                logger.warning(_redact(f"OpenAI-Compatible test failed ({error_type}, HTTP {resp.status_code}): {truncated_body}", key))
+            else:
+                if error_type == "quota":
+                    retry_header = resp.headers.get("retry-after") or resp.headers.get("Retry-After")
+                    try:
+                        cooldown_secs = int(retry_header) if retry_header else 60
+                    except (ValueError, TypeError):
+                        cooldown_secs = 60
+                    llm_handler._openai_compat_cooldown_until = time.time() + cooldown_secs
+                    llm_handler._openai_compat_last_error_type = "quota"
+                elif error_type == "auth":
+                    llm_handler._openai_compat_session_disabled = True
+                    llm_handler._openai_compat_disabled_reason = "Authentication failed (Invalid API key)"
+                    llm_handler._openai_compat_last_error_type = "auth"
+                elif error_type == "not_found":
+                    llm_handler._openai_compat_session_disabled = True
+                    llm_handler._openai_compat_disabled_reason = f"Model '{chosen_model}' not found (HTTP 404)"
+                    llm_handler._openai_compat_last_error_type = "not_found"
+                else:
+                    llm_handler._openai_compat_last_error_type = error_type
+                logger.error(_redact(f"OpenAI-Compatible API error: {err_msg}", key))
+
+            return None, {"error": err_msg, "error_type": error_type, "elapsed_seconds": elapsed}
+
+        data = resp.json()
+        choices = data.get("choices", [])
+        if not choices:
+            return "", {"elapsed_seconds": elapsed, "engine": "openai_compat", "model": chosen_model}
+        text = choices[0].get("message", {}).get("content", "")
+        usage = data.get("usage", {})
+        metrics = {
+            "eval_count": usage.get("completion_tokens", 0),
+            "prompt_eval_count": usage.get("prompt_tokens", 0),
+            "eval_duration": 0,
+            "total_duration": 0,
+            "elapsed_seconds": elapsed,
+            "engine": "openai_compat",
+            "model": chosen_model,
+        }
+        return text, metrics
+    except Exception as ex:
+        elapsed = time.time() - start_t
+        redacted_ex = _redact(str(ex), key)
+        if isinstance(ex, requests.exceptions.Timeout):
+            error_type = "timeout"
+        elif isinstance(ex, requests.exceptions.RequestException):
+            error_type = "network"
+        else:
+            error_type = "other"
+        logger.error(_redact(f"OpenAI-Compatible API failed ({error_type}) after {elapsed:.2f}s: {redacted_ex}", key))
+        return None, {"error": redacted_ex, "error_type": error_type, "elapsed_seconds": elapsed}
+
+
+def stream_openai_compat_api(
+    messages: List[Dict[str, str]],
+    model: Optional[str] = None,
+    base_url: Optional[str] = None,
+    temperature: float = 0.7,
+    api_key: Optional[str] = None,
+    stop_event: Optional[Any] = None,
+) -> Iterator[str]:
+    """Stream text deltas from an OpenAI-compatible SSE endpoint with safe incremental Thai UTF-8 decoding."""
+    import llm_handler
+    import requests
+
+    now = time.time()
+    if llm_handler._openai_compat_session_disabled:
+        raise LLMProviderError(
+            _redact(f"OpenAI-Compatible is disabled for this session: {llm_handler._openai_compat_disabled_reason}", api_key),
+            error_type=llm_handler._openai_compat_last_error_type or "other",
+            engine="openai_compat",
+        )
+    if now < llm_handler._openai_compat_cooldown_until:
+        rem = int(llm_handler._openai_compat_cooldown_until - now)
+        raise LLMProviderError(
+            f"OpenAI-Compatible rate-limit cooldown active ({rem}s remaining)",
+            error_type="quota",
+            engine="openai_compat",
+        )
+
+    cfg = llm_handler.load_openai_compat_config()
+    key = api_key or llm_handler.get_openai_compat_api_key()
+    if not key:
+        raise LLMProviderError("Missing OpenAI-Compatible API Key", error_type="auth", engine="openai_compat")
+
+    chosen_base = (base_url or cfg.get("base_url") or llm_handler.DEFAULT_OPENAI_COMPAT_BASE_URL).strip()
+    url = _normalize_openai_compat_url(chosen_base)
+    if not url:
+        raise LLMProviderError("Missing OpenAI-Compatible Base URL", error_type="other", engine="openai_compat")
+
+    chosen_model = (model or cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL).strip()
+    headers = _openai_compat_headers(key, chosen_base)
+    payload = {
+        "model": chosen_model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": 2048,
+        "stream": True,
+    }
+
+    try:
+        with requests.post(url, json=payload, headers=headers, stream=True, timeout=(10, 35)) as resp:
+            if resp.status_code != 200:
+                body = _redact(resp.text or "", key)[:300]
+                if resp.status_code == 429:
+                    err_t = "quota"
+                    llm_handler._openai_compat_cooldown_until = time.time() + 60
+                elif resp.status_code in (401, 403):
+                    err_t = "auth"
+                    llm_handler._openai_compat_session_disabled = True
+                    llm_handler._openai_compat_disabled_reason = "Authentication failed (Invalid API key)"
+                elif resp.status_code == 404:
+                    err_t = "not_found"
+                elif resp.status_code >= 500:
+                    err_t = "server_error"
+                else:
+                    err_t = "other"
+                llm_handler._openai_compat_last_error_type = err_t
+                raise LLMProviderError(f"HTTP {resp.status_code}: {body}", error_type=err_t, engine="openai_compat")
+
+            raw_iter = resp.raw.stream(256, decode_content=True)
+            for data_str in iter_sse_data_lines(raw_iter):
+                if stop_event is not None and stop_event.is_set():
+                    resp.close()
+                    return
+                try:
+                    obj = json.loads(data_str)
+                    choices = obj.get("choices") or []
+                    if choices:
+                        delta = choices[0].get("delta", {}).get("content")
+                        if delta:
+                            yield str(delta)
+                except Exception:
+                    continue
+    except LLMProviderError:
+        raise
+    except Exception as ex:
+        redacted = _redact(str(ex), key)
+        if isinstance(ex, requests.exceptions.Timeout):
+            raise LLMProviderError(redacted, error_type="timeout", engine="openai_compat") from ex
+        if isinstance(ex, requests.exceptions.RequestException):
+            raise LLMProviderError(redacted, error_type="network", engine="openai_compat") from ex
+        raise LLMProviderError(redacted, error_type="other", engine="openai_compat") from ex
+
+
+def test_openai_compat_connection(
+    api_key: str,
+    model: Optional[str] = None,
+    base_url: Optional[str] = None,
+) -> Tuple[bool, str]:
+    import llm_handler
+    if not api_key or not api_key.strip():
+        return False, "API Key ว่างเปล่า"
+    cfg = llm_handler.load_openai_compat_config()
+    chosen_model = (model or cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL).strip()
+    chosen_base = (base_url or cfg.get("base_url") or llm_handler.DEFAULT_OPENAI_COMPAT_BASE_URL).strip()
+    txt, metrics = llm_handler.call_openai_compat_api(
+        messages=[{"role": "user", "content": "Reply with 'OK' only."}],
+        model=chosen_model,
+        base_url=chosen_base,
+        api_key=api_key.strip(),
+        bypass_state=True,
+    )
+    if txt is not None:
+        if is_saved_openai_compat_pair(api_key, chosen_model, chosen_base):
+            reset_openai_compat_state()
+        elapsed = metrics.get("elapsed_seconds", 0)
+        return True, _redact(f"เชื่อมต่อสำเร็จใน {elapsed:.2f}s! ({chosen_model})", api_key)
+    err = metrics.get("error", "Unknown error")
+    return False, _redact(f"เชื่อมต่อไม่สำเร็จ: {err}", api_key)
+
+
+def load_llm_preferences() -> Dict[str, Any]:
+    """Load non-secret D21 LLM preferences merged with safe defaults."""
+    import llm_handler
+    prefs = dict(DEFAULT_LLM_PREFERENCES)
+    prefs["failover_order"] = list(DEFAULT_LLM_PREFERENCES["failover_order"])
+    cfg_path = llm_handler.LLM_PREFERENCES_PATH
+    if os.path.exists(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                if isinstance(data.get("single_pass_enabled"), bool):
+                    prefs["single_pass_enabled"] = data["single_pass_enabled"]
+                if isinstance(data.get("auto_failover"), bool):
+                    prefs["auto_failover"] = data["auto_failover"]
+                if isinstance(data.get("thai_language_strict"), bool):
+                    prefs["thai_language_strict"] = data["thai_language_strict"]
+                if data.get("content_mode") in ("standard", "mature"):
+                    prefs["content_mode"] = data["content_mode"]
+                raw_order = data.get("failover_order")
+                if isinstance(raw_order, list):
+                    cleaned = [str(e).strip().lower() for e in raw_order if str(e).strip().lower() in _VALID_ENGINES]
+                    if cleaned:
+                        prefs["failover_order"] = cleaned
+        except Exception:
+            pass
+    return prefs
+
+
+def save_llm_preferences(**kwargs: Any) -> Dict[str, Any]:
+    """Persist non-secret D21 LLM preferences to data/llm_preferences.json."""
+    import llm_handler
+    prefs = load_llm_preferences()
+    if "single_pass_enabled" in kwargs and kwargs["single_pass_enabled"] is not None:
+        prefs["single_pass_enabled"] = bool(kwargs["single_pass_enabled"])
+    if "auto_failover" in kwargs and kwargs["auto_failover"] is not None:
+        prefs["auto_failover"] = bool(kwargs["auto_failover"])
+    if "thai_language_strict" in kwargs and kwargs["thai_language_strict"] is not None:
+        prefs["thai_language_strict"] = bool(kwargs["thai_language_strict"])
+    if "content_mode" in kwargs and kwargs["content_mode"] in ("standard", "mature"):
+        prefs["content_mode"] = kwargs["content_mode"]
+    if "failover_order" in kwargs and isinstance(kwargs["failover_order"], list):
+        cleaned = [str(e).strip().lower() for e in kwargs["failover_order"] if str(e).strip().lower() in _VALID_ENGINES]
+        if cleaned:
+            prefs["failover_order"] = cleaned
+
+    cfg_path = llm_handler.LLM_PREFERENCES_PATH
+    try:
+        os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            json.dump(prefs, f, indent=2, ensure_ascii=False)
+    except Exception as ex:
+        logger.error(f"Failed to save LLM preferences: {ex}")
+    return prefs
+
+
+def _is_cloud_provider_ready(engine: str) -> bool:
+    import llm_handler
+    now = time.time()
+    if engine == "openai_compat":
+        return bool(
+            llm_handler.get_openai_compat_api_key()
+            and not llm_handler._openai_compat_session_disabled
+            and now >= llm_handler._openai_compat_cooldown_until
+        )
+    if engine == "groq":
+        return bool(
+            llm_handler.get_groq_api_key()
+            and not llm_handler._groq_session_disabled
+            and now >= llm_handler._groq_cooldown_until
+        )
+    if engine == "gemini":
+        return bool(
+            llm_handler.get_gemini_api_key()
+            and not llm_handler._gemini_session_disabled
+            and now >= llm_handler._gemini_cooldown_until
+        )
+    return False
+
+
+def get_cloud_failover_chain(primary_engine: str) -> List[str]:
+    """Return ordered list of cloud engines to try starting with primary_engine."""
+    import llm_handler
+    prefs = llm_handler.load_llm_preferences()
+    chain = [primary_engine]
+    if not prefs.get("auto_failover", True):
+        return chain
+    for cand in prefs.get("failover_order", []):
+        if cand in ("openai_compat", "groq", "gemini") and cand != primary_engine and cand not in chain:
+            if _is_cloud_provider_ready(cand):
+                chain.append(cand)
+    return chain

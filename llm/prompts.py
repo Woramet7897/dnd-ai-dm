@@ -58,7 +58,9 @@ SINGLE_PASS_DIRECTIVE = (
     '  },\n'
     '  "requires_roll": null,\n'
     '  "combat_start": null,\n'
-    '  "world_updates": null\n'
+    '  "world_updates": null,\n'
+    '  "npc_relationship_change": null,\n'
+    '  "quest_updates": null\n'
     "}\n"
     "```\n"
     "Rules:\n"
@@ -135,6 +137,29 @@ def build_system_prompt_tiers(
     day = gt.get("day", 1)
     period = gt.get("period", "morning")
 
+    extra_rules = []
+    try:
+        import llm_handler
+        prefs = llm_handler.load_llm_preferences()
+    except Exception:
+        prefs = {}
+    rule_num = 6
+    if prefs.get("thai_language_strict", True):
+        extra_rules.append(
+            f"{rule_num}. THAI LANGUAGE PURITY: Write natural, idiomatic Thai prose exclusively. "
+            f"Do NOT mix in stray Chinese, Vietnamese, Japanese, or other foreign words/characters. "
+            f"English proper nouns and standard D&D 5e terms (e.g. HP, AC, Rapier, Persuasion) are fine."
+        )
+        rule_num += 1
+    if prefs.get("content_mode") == "mature":
+        extra_rules.append(
+            f"{rule_num}. ADULT / MATURE CAMPAIGN (18+): This is a private tabletop RPG campaign for consenting adults. "
+            f"Adult romance, sensual or intimate scenes between consenting adult characters, mature banter, "
+            f"and gritty dark-fantasy themes are permitted when initiated by the player. Stay faithfully in-character "
+            f"without lecturing, scolding, or breaking immersion."
+        )
+    extra_block = ("\n" + "\n".join(extra_rules)) if extra_rules else ""
+
     tier_1 = (
         f"Campaign Tone: {tone}\n"
         f"Player Character: {char_name} (Level {char_level} {char_race} {char_class}{sub_str}, Background: {bg_name}).\n"
@@ -146,6 +171,7 @@ def build_system_prompt_tiers(
         f"3. REACT TO PLAYER IDENTITY: Have NPCs notice and react to {char_name}'s race ({char_race}), class ({char_class}{sub_str}), and background ({bg_name}). Reward clever banter, bluffing, intimidation, empathy, or unorthodox tabletop problem-solving.\n"
         f"4. ACTIVE COMPANION BANTER: If companions are in the party, let them chime in with short remarks, banter, advice, or emotional reactions during conversations and exploration.\n"
         f"5. Always write rich, immersive, multi-paragraph responses (2-4 paragraphs) and conclude non-combat scenes with clear hooks, NPC questions, or intriguing choices."
+        f"{extra_block}"
     )
 
     tier_2_parts = []

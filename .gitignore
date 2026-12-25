@@ -28,6 +28,9 @@ gemini_config.json
 data/gemini_config.json
 groq_config.json
 data/groq_config.json
+openai_compat_config.json
+data/openai_compat_config.json
+data/llm_preferences.json
 .env
 
 # Frontend build & dependencies

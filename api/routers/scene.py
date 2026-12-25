@@ -56,6 +56,8 @@ def _require_session():
 
 def _get_active_model() -> str:
     engine = llm_handler.get_active_engine()
+    if engine == "openai_compat":
+        return str(llm_handler.load_openai_compat_config().get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL)
     if engine == "groq":
         return str(llm_handler.load_groq_config().get("model") or llm_handler.DEFAULT_GROQ_MODEL)
     if engine == "gemini":
@@ -131,7 +133,11 @@ def _stream_turn_events(
     raw_suggs: List[str] = []
     sugg_status = "missing"
     sugg_notice: Optional[str] = SUGGESTIONS_EMPTY_NOTICE_TH
+    sp_updates: Optional[Dict[str, Any]] = None
     stream_done = False
+
+    prefs = llm_handler.load_llm_preferences()
+    use_single_pass = bool(prefs.get("single_pass_enabled", True))
 
     try:
         for ev in llm_service.stream_api_narrative(
@@ -142,6 +148,7 @@ def _stream_turn_events(
             roll_result=roll_result_str,
             round_result=round_result_str,
             include_suggestions=True,
+            single_pass=use_single_pass,
             model=active_model,
             stop_event=stop_ev,
         ):
@@ -157,6 +164,18 @@ def _stream_turn_events(
                     "engine": active_engine,
                     "model": active_model,
                 })
+
+            if ev_type == "failover":
+                active_engine = str(ev.get("to_engine") or active_engine)
+                active_model = str(ev.get("to_model") or active_model)
+                yield _sse_event({
+                    "type": "status",
+                    "status": "narrating",
+                    "elapsed_s": elapsed,
+                    "engine": active_engine,
+                    "model": active_model,
+                })
+                continue
 
             if ev_type == "chunk":
                 if initial_status == "loading_model":
@@ -197,6 +216,8 @@ def _stream_turn_events(
                 if sugg_status == "ok" and not raw_suggs:
                     sugg_status = "missing"
                 sugg_notice = SUGGESTIONS_EMPTY_NOTICE_TH if sugg_status != "ok" else None
+                if ev.get("single_pass_updates") is not None and isinstance(ev.get("single_pass_updates"), dict):
+                    sp_updates = ev.get("single_pass_updates")
                 stream_done = True
 
         if not stream_done:
@@ -228,41 +249,48 @@ def _stream_turn_events(
         world["suggestions_status"] = sugg_status
         state_manager.clear_pending_narration(char_name, player, world, save=True)
 
-        yield _sse_event({
-            "type": "status",
-            "status": "updating_state",
-            "elapsed_s": round(time.time() - start_t, 1),
-            "engine": active_engine,
-            "model": active_model,
-        })
-
-        # Stage 2: State extraction (failure preserves pending_state_extraction for retry-state D8)
-        try:
-            ext_res = llm_service.extract_api_state_updates(
-                narrative_text=clean_narrative,
-                user_input=user_input,
-                world_state=world,
-                player_state=player,
-                model=active_model,
-            )
-            _apply_extracted_updates(player, world, ext_res)
+        # Stage 2: Single-Pass skips extra LLM extraction call (50% fewer calls!); otherwise extract separately
+        if use_single_pass and sp_updates is not None:
+            _apply_extracted_updates(player, world, sp_updates)
             world.pop("pending_state_extraction", None)
             state_manager.save_character(char_name, player)
             state_manager.save_world(char_name, world)
-        except Exception as exc:
-            err_msg = llm_handler._redact(str(exc))
+        else:
             yield _sse_event({
-                "type": "error",
-                "error_info": {
-                    "type": "invalid_response",
-                    "message": err_msg or "อัปเดตสถานะเกมไม่สำเร็จ",
-                    "engine": active_engine,
-                    "retryable": True,
-                    "stage": "state_update",
-                },
-                "state": serialize_scene_state(char_name, player, world).model_dump(),
+                "type": "status",
+                "status": "updating_state",
+                "elapsed_s": round(time.time() - start_t, 1),
+                "engine": active_engine,
+                "model": active_model,
             })
-            return
+
+            # Stage 2: State extraction (failure preserves pending_state_extraction for retry-state D8)
+            try:
+                ext_res = llm_service.extract_api_state_updates(
+                    narrative_text=clean_narrative,
+                    user_input=user_input,
+                    world_state=world,
+                    player_state=player,
+                    model=active_model,
+                )
+                _apply_extracted_updates(player, world, ext_res)
+                world.pop("pending_state_extraction", None)
+                state_manager.save_character(char_name, player)
+                state_manager.save_world(char_name, world)
+            except Exception as exc:
+                err_msg = llm_handler._redact(str(exc))
+                yield _sse_event({
+                    "type": "error",
+                    "error_info": {
+                        "type": "invalid_response",
+                        "message": err_msg or "อัปเดตสถานะเกมไม่สำเร็จ",
+                        "engine": active_engine,
+                        "retryable": True,
+                        "stage": "state_update",
+                    },
+                    "state": serialize_scene_state(char_name, player, world).model_dump(),
+                })
+                return
 
         state_dto = serialize_scene_state(char_name, player, world)
         yield _sse_event({

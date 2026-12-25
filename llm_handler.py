@@ -48,7 +48,49 @@ GROQ_AVAILABLE_MODELS = [
     "llama-3.1-8b-instant",
 ]
 
-# Module-level state for Gemini & Groq quota cooldown and session error tracking
+OPENAI_COMPAT_CONFIG_PATH = os.path.join(paths.DATA_DIR, "openai_compat_config.json")
+LLM_PREFERENCES_PATH = os.path.join(paths.DATA_DIR, "llm_preferences.json")
+DEFAULT_OPENAI_COMPAT_PRESET = "openrouter"
+DEFAULT_OPENAI_COMPAT_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_OPENAI_COMPAT_MODEL = "deepseek/deepseek-chat-v3-0324:free"
+OPENAI_COMPAT_PRESETS: Dict[str, Dict[str, Any]] = {
+    "openrouter": {
+        "label": "OpenRouter (แนะนำ · ฟรี/ถูก หลายโมเดล · รองรับ 18+)",
+        "base_url": "https://openrouter.ai/api/v1",
+        "models": [
+            "deepseek/deepseek-chat-v3-0324:free",
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "mistralai/mistral-small-3.1-24b-instruct:free",
+            "qwen/qwen3-32b:free",
+            "google/gemma-3-27b-it:free",
+            "deepseek/deepseek-chat-v3-0324",
+            "gryphe/mythomax-l2-13b",
+        ],
+    },
+    "typhoon": {
+        "label": "Typhoon API (SCB 10X · ภาษาไทยเฉพาะทาง)",
+        "base_url": "https://api.opentyphoon.ai/v1",
+        "models": [
+            "typhoon-v2.1-12b-instruct",
+            "typhoon-v2-70b-instruct",
+        ],
+    },
+    "deepseek": {
+        "label": "DeepSeek API (ภาษาไทยดี · ราคาประหยัด)",
+        "base_url": "https://api.deepseek.com/v1",
+        "models": [
+            "deepseek-chat",
+            "deepseek-reasoner",
+        ],
+    },
+    "custom": {
+        "label": "Custom OpenAI-Compatible (Together / Fireworks / LM Studio)",
+        "base_url": "",
+        "models": [],
+    },
+}
+
+# Module-level state for Gemini, Groq & OpenAI-Compatible quota cooldown and session error tracking
 _gemini_cooldown_until: float = 0.0
 _gemini_session_disabled: bool = False
 _gemini_disabled_reason: Optional[str] = None
@@ -60,18 +102,27 @@ _groq_disabled_reason: Optional[str] = None
 _groq_last_error_type: Optional[str] = None
 _groq_models_cache: Dict[str, Any] = {"models": [], "expires_at": 0.0, "key": None}
 
+_openai_compat_cooldown_until: float = 0.0
+_openai_compat_session_disabled: bool = False
+_openai_compat_disabled_reason: Optional[str] = None
+_openai_compat_last_error_type: Optional[str] = None
+
 
 # ── Re-export from llm/ submodules ────────────────────────────────────────────
 
 from llm.providers import (
+    DEFAULT_LLM_PREFERENCES,
     LLMProviderError,
     MODEL_NAME_PATTERN,
+    _normalize_openai_compat_url,
     _redact,
     _update_gemini_config_fields,
     call_gemini_api,
     call_groq_api,
+    call_openai_compat_api,
     decode_utf8_byte_stream,
     get_active_engine,
+    get_cloud_failover_chain,
     get_gemini_api_key,
     get_gemini_daily_calls,
     get_gemini_status,
@@ -80,24 +131,34 @@ from llm.providers import (
     get_groq_available_models,
     get_groq_status,
     get_installed_models,
+    get_openai_compat_api_key,
+    get_openai_compat_status,
     get_pacific_date_str,
     increment_gemini_daily_calls,
     is_saved_gemini_pair,
     is_saved_groq_pair,
+    is_saved_openai_compat_pair,
     iter_sse_data_lines,
     load_gemini_config,
     load_groq_config,
+    load_llm_preferences,
+    load_openai_compat_config,
     reset_gemini_state,
     reset_groq_state,
+    reset_openai_compat_state,
     resolve_model,
     save_gemini_config,
     save_groq_config,
+    save_llm_preferences,
+    save_openai_compat_config,
     set_active_engine,
     set_gemini_user_daily_limit,
     stream_gemini_api,
     stream_groq_api,
+    stream_openai_compat_api,
     test_gemini_connection,
     test_groq_connection,
+    test_openai_compat_connection,
 )
 
 from llm.prompts import (

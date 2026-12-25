@@ -18,6 +18,7 @@ from api.schemas import (
     DebugCheckRequest,
     DebugCheckResponse,
     LlmSettingsDTO,
+    OpenAICompatPresetDTO,
     TestLlmResponse,
     UpdateLlmSettingsRequest,
 )
@@ -52,6 +53,28 @@ def _build_settings_dto() -> LlmSettingsDTO:
         grq_models.insert(0, grq_model)
     grq_stat = llm_handler.get_groq_status()
 
+    oai_cfg = llm_handler.load_openai_compat_config()
+    oai_preset = str(oai_cfg.get("preset") or llm_handler.DEFAULT_OPENAI_COMPAT_PRESET).strip().lower()
+    if oai_preset not in llm_handler.OPENAI_COMPAT_PRESETS:
+        oai_preset = llm_handler.DEFAULT_OPENAI_COMPAT_PRESET
+    preset_info = llm_handler.OPENAI_COMPAT_PRESETS[oai_preset]
+    oai_base_url = str(oai_cfg.get("base_url") or preset_info.get("base_url") or llm_handler.DEFAULT_OPENAI_COMPAT_BASE_URL)
+    oai_model = str(oai_cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL)
+    oai_models = list(preset_info.get("models") or [])
+    if oai_model and oai_model not in oai_models:
+        oai_models.insert(0, oai_model)
+    oai_stat = llm_handler.get_openai_compat_status()
+    oai_presets_dto = [
+        OpenAICompatPresetDTO(
+            id=pid,
+            label=str(pinfo.get("label") or pid),
+            base_url=str(pinfo.get("base_url") or ""),
+            models=list(pinfo.get("models") or []),
+        )
+        for pid, pinfo in llm_handler.OPENAI_COMPAT_PRESETS.items()
+    ]
+    prefs = llm_handler.load_llm_preferences()
+
     return LlmSettingsDTO(
         configured_engine=configured,
         active_engine=active,
@@ -70,6 +93,19 @@ def _build_settings_dto() -> LlmSettingsDTO:
         groq_has_api_key=bool(llm_handler.get_groq_api_key()),
         groq_cooldown_seconds=int(grq_stat.get("cooldown_seconds_remaining", 0) or 0),
         groq_disabled_reason=grq_stat.get("disabled_reason"),
+        openai_compat_preset=oai_preset,
+        openai_compat_base_url=oai_base_url,
+        openai_compat_model=oai_model,
+        openai_compat_models=oai_models,
+        openai_compat_has_api_key=bool(llm_handler.get_openai_compat_api_key()),
+        openai_compat_cooldown_seconds=int(oai_stat.get("cooldown_seconds_remaining", 0) or 0),
+        openai_compat_disabled_reason=oai_stat.get("disabled_reason"),
+        openai_compat_presets=oai_presets_dto,
+        single_pass_enabled=bool(prefs.get("single_pass_enabled", True)),
+        auto_failover=bool(prefs.get("auto_failover", True)),
+        failover_order=list(prefs.get("failover_order", ["openai_compat", "groq", "gemini", "ollama"])),
+        content_mode=str(prefs.get("content_mode", "standard")),
+        thai_language_strict=bool(prefs.get("thai_language_strict", True)),
     )
 
 
@@ -81,16 +117,37 @@ def get_llm_settings() -> LlmSettingsDTO:
 @router.put("/settings/llm", response_model=LlmSettingsDTO)
 def update_llm_settings(req: UpdateLlmSettingsRequest) -> LlmSettingsDTO:
     engine = (req.engine or "").strip().lower()
-    if engine not in ("ollama", "gemini", "groq"):
-        raise HTTPException(status_code=400, detail="Engine ต้องเป็น ollama, gemini หรือ groq เท่านั้น")
+    if engine not in ("ollama", "gemini", "groq", "openai_compat"):
+        raise HTTPException(status_code=400, detail="Engine ต้องเป็น openai_compat, groq, gemini หรือ ollama เท่านั้น")
 
     clean_model = (req.model or "").strip() or None
     clean_key = (req.api_key or "").strip() or None
+    clean_base_url = (req.base_url or "").strip() or None
+    clean_preset = (req.preset or "").strip().lower() or None
 
     if engine == "ollama":
         if clean_model:
             os.environ["OLLAMA_MODEL"] = clean_model
         llm_handler.set_active_engine("ollama")
+    elif engine == "openai_compat":
+        existing_key = llm_handler.get_openai_compat_api_key() or ""
+        target_key = clean_key if clean_key is not None else existing_key
+        cfg = llm_handler.load_openai_compat_config()
+        target_preset = clean_preset or str(cfg.get("preset") or llm_handler.DEFAULT_OPENAI_COMPAT_PRESET)
+        if target_preset not in llm_handler.OPENAI_COMPAT_PRESETS:
+            target_preset = "custom"
+        preset_url = str(llm_handler.OPENAI_COMPAT_PRESETS[target_preset].get("base_url") or "")
+        target_base_url = clean_base_url or preset_url or str(cfg.get("base_url") or llm_handler.DEFAULT_OPENAI_COMPAT_BASE_URL)
+        target_model = clean_model or str(cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL)
+        llm_handler.save_openai_compat_config(
+            api_key=target_key,
+            model=target_model,
+            base_url=target_base_url,
+            preset=target_preset,
+            engine="openai_compat",
+        )
+        llm_handler.reset_openai_compat_state()
+        llm_handler.set_active_engine("openai_compat")
     elif engine == "gemini":
         existing_key = llm_handler.get_gemini_api_key() or ""
         target_key = clean_key if clean_key is not None else existing_key
@@ -120,6 +177,22 @@ def update_llm_settings(req: UpdateLlmSettingsRequest) -> LlmSettingsDTO:
             )
             llm_handler.reset_groq_state()
         llm_handler.set_active_engine("groq")
+
+    pref_updates = {}
+    if req.single_pass_enabled is not None:
+        pref_updates["single_pass_enabled"] = req.single_pass_enabled
+    if req.auto_failover is not None:
+        pref_updates["auto_failover"] = req.auto_failover
+    if req.failover_order is not None:
+        pref_updates["failover_order"] = req.failover_order
+    if req.content_mode is not None:
+        if req.content_mode not in ("standard", "mature"):
+            raise HTTPException(status_code=400, detail="content_mode ต้องเป็น 'standard' หรือ 'mature'")
+        pref_updates["content_mode"] = req.content_mode
+    if req.thai_language_strict is not None:
+        pref_updates["thai_language_strict"] = req.thai_language_strict
+    if pref_updates:
+        llm_handler.save_llm_preferences(**pref_updates)
 
     return _build_settings_dto()
 
@@ -154,6 +227,43 @@ def test_llm_connection() -> TestLlmResponse:
             engine="ollama",
             model=model,
             message_th=f"เชื่อมต่อ Ollama สำเร็จ · พร้อมใช้ {model}",
+            latency_ms=ms,
+        )
+
+    if configured == "openai_compat":
+        cfg = llm_handler.load_openai_compat_config()
+        model = str(cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL)
+        base_url = str(cfg.get("base_url") or llm_handler.DEFAULT_OPENAI_COMPAT_BASE_URL)
+        key = llm_handler.get_openai_compat_api_key()
+        if not key:
+            return TestLlmResponse(
+                ok=False,
+                engine="openai_compat",
+                model=model,
+                message_th="ยังไม่ได้ตั้งค่า API key ของ OpenAI-Compatible",
+                latency_ms=int((time.time() - t0) * 1000),
+            )
+        _, info = llm_handler.call_openai_compat_api(
+            [{"role": "user", "content": "Reply with OK"}],
+            model=model,
+            base_url=base_url,
+            api_key=key,
+            bypass_state=True,
+        )
+        ms = int((time.time() - t0) * 1000)
+        if info.get("error"):
+            return TestLlmResponse(
+                ok=False,
+                engine="openai_compat",
+                model=model,
+                message_th=f"เชื่อมต่อไม่สำเร็จ: {llm_handler._redact(info['error'], key)[:180]}",
+                latency_ms=ms,
+            )
+        return TestLlmResponse(
+            ok=True,
+            engine="openai_compat",
+            model=model,
+            message_th=f"เชื่อมต่อสำเร็จ ({model})",
             latency_ms=ms,
         )
 

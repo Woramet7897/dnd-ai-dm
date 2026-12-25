@@ -20,9 +20,15 @@ export function SettingsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [selectedEngine, setSelectedEngine] = useState<'ollama' | 'gemini' | 'groq'>('ollama');
+  const [selectedEngine, setSelectedEngine] = useState<'openai_compat' | 'groq' | 'gemini' | 'ollama'>('groq');
   const [modelInput, setModelInput] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState('');
+  const [presetInput, setPresetInput] = useState('openrouter');
+  const [baseUrlInput, setBaseUrlInput] = useState('');
+  const [singlePassEnabled, setSinglePassEnabled] = useState(true);
+  const [autoFailover, setAutoFailover] = useState(true);
+  const [thaiStrict, setThaiStrict] = useState(true);
+  const [contentMode, setContentMode] = useState<'standard' | 'mature'>('standard');
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
 
@@ -38,12 +44,27 @@ export function SettingsPage() {
 
   const applySettings = useCallback((data: LlmSettingsDTO) => {
     setSettings(data);
-    const eng = (data.configured_engine === 'gemini' || data.configured_engine === 'groq')
-      ? data.configured_engine
-      : 'ollama';
+    const eng =
+      data.configured_engine === 'openai_compat' ||
+      data.configured_engine === 'gemini' ||
+      data.configured_engine === 'groq'
+        ? data.configured_engine
+        : 'ollama';
     setSelectedEngine(eng);
+    setPresetInput(data.openai_compat_preset || 'openrouter');
+    setBaseUrlInput(data.openai_compat_base_url || '');
+    setSinglePassEnabled(data.single_pass_enabled ?? true);
+    setAutoFailover(data.auto_failover ?? true);
+    setThaiStrict(data.thai_language_strict ?? true);
+    setContentMode(data.content_mode === 'mature' ? 'mature' : 'standard');
     setModelInput(
-      eng === 'gemini' ? data.gemini_model : eng === 'groq' ? data.groq_model : data.ollama_model,
+      eng === 'openai_compat'
+        ? data.openai_compat_model
+        : eng === 'gemini'
+          ? data.gemini_model
+          : eng === 'groq'
+            ? data.groq_model
+            : data.ollama_model,
     );
   }, []);
 
@@ -64,14 +85,29 @@ export function SettingsPage() {
     void loadSettings();
   }, [loadSettings]);
 
-  const handleEngineSwitch = (eng: 'ollama' | 'gemini' | 'groq') => {
+  const handleEngineSwitch = (eng: 'openai_compat' | 'groq' | 'gemini' | 'ollama') => {
     setSelectedEngine(eng);
     setApiKeyInput('');
     setTestResult(null);
     if (!settings) return;
     setModelInput(
-      eng === 'gemini' ? settings.gemini_model : eng === 'groq' ? settings.groq_model : settings.ollama_model,
+      eng === 'openai_compat'
+        ? settings.openai_compat_model
+        : eng === 'gemini'
+          ? settings.gemini_model
+          : eng === 'groq'
+            ? settings.groq_model
+            : settings.ollama_model,
     );
+  };
+
+  const handlePresetChange = (nextPresetId: string) => {
+    setPresetInput(nextPresetId);
+    const presetObj = settings?.openai_compat_presets.find((p) => p.id === nextPresetId);
+    if (presetObj) {
+      if (presetObj.base_url) setBaseUrlInput(presetObj.base_url);
+      if (presetObj.models.length > 0) setModelInput(presetObj.models[0]);
+    }
   };
 
   const handleSave = async () => {
@@ -84,10 +120,16 @@ export function SettingsPage() {
         engine: selectedEngine,
         model: modelInput.trim() || null,
         api_key: apiKeyInput.trim() ? apiKeyInput.trim() : null,
+        base_url: selectedEngine === 'openai_compat' ? baseUrlInput.trim() || null : null,
+        preset: selectedEngine === 'openai_compat' ? presetInput : null,
+        single_pass_enabled: singlePassEnabled,
+        auto_failover: autoFailover,
+        thai_language_strict: thaiStrict,
+        content_mode: contentMode,
       });
       applySettings(updated);
       setApiKeyInput('');
-      setNotice('บันทึกการตั้งค่า Engine เรียบร้อยแล้ว');
+      setNotice('บันทึกการตั้งค่า Engine และโหมดการเล่นเรียบร้อยแล้ว');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'บันทึกการตั้งค่าไม่สำเร็จ');
     } finally {
@@ -147,20 +189,26 @@ export function SettingsPage() {
     }
   };
 
+  const activePresetObj = settings?.openai_compat_presets.find((p) => p.id === presetInput);
+
   const modelOptions = settings
-    ? selectedEngine === 'gemini'
-      ? settings.gemini_models
-      : selectedEngine === 'groq'
-        ? settings.groq_models
-        : settings.ollama_models
+    ? selectedEngine === 'openai_compat'
+      ? activePresetObj?.models ?? settings.openai_compat_models
+      : selectedEngine === 'gemini'
+        ? settings.gemini_models
+        : selectedEngine === 'groq'
+          ? settings.groq_models
+          : settings.ollama_models
     : [];
 
   const hasApiKeyForSelected = settings
-    ? selectedEngine === 'gemini'
-      ? settings.gemini_has_api_key
-      : selectedEngine === 'groq'
-        ? settings.groq_has_api_key
-        : false
+    ? selectedEngine === 'openai_compat'
+      ? settings.openai_compat_has_api_key
+      : selectedEngine === 'gemini'
+        ? settings.gemini_has_api_key
+        : selectedEngine === 'groq'
+          ? settings.groq_has_api_key
+          : false
     : false;
 
   return (
@@ -206,21 +254,32 @@ export function SettingsPage() {
                 </span>
               </div>
 
-              <div className="engine-cards">
-                {(['ollama', 'gemini', 'groq'] as const).map((eng) => {
-                  const title = eng === 'ollama' ? 'Ollama (Local)' : eng === 'gemini' ? 'Google Gemini' : 'Groq Cloud';
+              <div className="engine-cards engine-cards--4">
+                {(['openai_compat', 'groq', 'gemini', 'ollama'] as const).map((eng) => {
+                  const title =
+                    eng === 'openai_compat'
+                      ? 'OpenRouter / Custom AI'
+                      : eng === 'groq'
+                        ? 'Groq Cloud'
+                        : eng === 'gemini'
+                          ? 'Google Gemini'
+                          : 'Ollama (Local)';
                   const sub =
-                    eng === 'ollama'
-                      ? settings.ollama_reachable
-                        ? `เชื่อมต่อได้ · ${settings.ollama_models.length} โมเดล`
-                        : 'ติดต่อไม่ได้'
-                      : eng === 'gemini'
-                        ? settings.gemini_has_api_key
+                    eng === 'openai_compat'
+                      ? settings.openai_compat_has_api_key
+                        ? `ตั้งค่าแล้ว · ${settings.openai_compat_preset}`
+                        : 'แนะนำสำหรับไทยเนียน & 18+'
+                      : eng === 'groq'
+                        ? settings.groq_has_api_key
                           ? 'ตั้งค่า API key แล้ว'
                           : 'ยังไม่ได้ตั้ง API key'
-                        : settings.groq_has_api_key
-                          ? 'ตั้งค่า API key แล้ว'
-                          : 'ยังไม่ได้ตั้ง API key';
+                        : eng === 'gemini'
+                          ? settings.gemini_has_api_key
+                            ? 'ตั้งค่า API key แล้ว'
+                            : 'ยังไม่ได้ตั้ง API key'
+                          : settings.ollama_reachable
+                            ? `เชื่อมต่อได้ · ${settings.ollama_models.length} โมเดล`
+                            : 'ตัวเลือกเสริม (ติดต่อไม่ได้)';
                   return (
                     <button
                       key={eng}
@@ -236,12 +295,42 @@ export function SettingsPage() {
               </div>
 
               <div className="settings-form">
+                {selectedEngine === 'openai_compat' && (
+                  <>
+                    <label className="settings-field">
+                      <span>ผู้ให้บริการ (Preset)</span>
+                      <select
+                        className="drawer-search-input"
+                        value={presetInput}
+                        onChange={(e) => handlePresetChange(e.target.value)}
+                      >
+                        {settings.openai_compat_presets.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="settings-field">
+                      <span>Base URL</span>
+                      <input
+                        type="text"
+                        className="drawer-search-input"
+                        value={baseUrlInput}
+                        placeholder="ระบุ Base URL จากผู้ให้บริการ OpenAI-Compatible"
+                        onChange={(e) => setBaseUrlInput(e.target.value)}
+                      />
+                    </label>
+                  </>
+                )}
+
                 <label className="settings-field">
-                  <span>โมเดล</span>
+                  <span>{selectedEngine === 'openai_compat' ? 'โมเดลแนะนำ' : 'โมเดล'}</span>
                   {modelOptions.length > 0 ? (
                     <select
                       className="drawer-search-input"
-                      value={modelInput}
+                      value={modelOptions.includes(modelInput) ? modelInput : modelInput}
                       onChange={(e) => setModelInput(e.target.value)}
                     >
                       {!modelOptions.includes(modelInput) && modelInput && (
@@ -264,6 +353,19 @@ export function SettingsPage() {
                   )}
                 </label>
 
+                {selectedEngine === 'openai_compat' && (
+                  <label className="settings-field">
+                    <span>ระบุชื่อโมเดลเองได้ (Model ID)</span>
+                    <input
+                      type="text"
+                      className="drawer-search-input"
+                      value={modelInput}
+                      placeholder="เช่น deepseek/deepseek-chat-v3-0324:free"
+                      onChange={(e) => setModelInput(e.target.value)}
+                    />
+                  </label>
+                )}
+
                 {selectedEngine !== 'ollama' && (
                   <label className="settings-field">
                     <span>API Key</span>
@@ -274,12 +376,66 @@ export function SettingsPage() {
                       placeholder={
                         hasApiKeyForSelected
                           ? 'ตั้งค่าแล้ว (ซ่อนคีย์ · เว้นว่างหากไม่ต้องการเปลี่ยน)'
-                          : `วาง API key ของ ${selectedEngine}`
+                          : selectedEngine === 'openai_compat'
+                            ? 'วาง API key ของผู้ให้บริการ'
+                            : `วาง API key ของ ${selectedEngine}`
                       }
                       onChange={(e) => setApiKeyInput(e.target.value)}
                     />
                   </label>
                 )}
+              </div>
+
+              <div className="d21-prefs-box">
+                <div className="panel-card__section-title">โหมดการเล่น &amp; ประหยัดโควต้า (Cloud-First)</div>
+
+                <div className="content-mode-grid">
+                  <button
+                    type="button"
+                    className={`content-mode-card ${contentMode === 'standard' ? 'content-mode-card--active' : ''}`}
+                    onClick={() => setContentMode('standard')}
+                  >
+                    <strong>มาตรฐาน (Standard)</strong>
+                    <span>ผจญภัยแฟนตาซีทั่วไป เหมาะกับทุกบรรยากาศ</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`content-mode-card ${contentMode === 'mature' ? 'content-mode-card--active' : ''}`}
+                    onClick={() => setContentMode('mature')}
+                  >
+                    <strong>18+ / Mature (ผู้ใหญ่)</strong>
+                    <span>อนุญาตความสัมพันธ์/ฉากผู้ใหญ่และโทนดาร์กแฟนตาซี (ความยินยอมระหว่างผู้ใหญ่)</span>
+                  </button>
+                </div>
+
+                <div className="d21-toggle-list">
+                  <label className="combat-mod-check">
+                    <input
+                      type="checkbox"
+                      checked={thaiStrict}
+                      onChange={(e) => setThaiStrict(e.target.checked)}
+                    />
+                    <span>บังคับภาษาไทยธรรมชาติ (กันหลุดคำจีน/เวียดนาม)</span>
+                  </label>
+
+                  <label className="combat-mod-check">
+                    <input
+                      type="checkbox"
+                      checked={singlePassEnabled}
+                      onChange={(e) => setSinglePassEnabled(e.target.checked)}
+                    />
+                    <span>Single-Pass Mode (รวมอัปเดตสถานะใน 1 call · ประหยัดโควต้า 50%)</span>
+                  </label>
+
+                  <label className="combat-mod-check">
+                    <input
+                      type="checkbox"
+                      checked={autoFailover}
+                      onChange={(e) => setAutoFailover(e.target.checked)}
+                    />
+                    <span>Auto-Failover (สลับ Cloud อัตโนมัติเมื่อติด Rate Limit / Timeout)</span>
+                  </label>
+                </div>
               </div>
 
               {testResult && (
@@ -435,7 +591,7 @@ export function SettingsPage() {
       <ConfirmDialog
         open={resetDialogOpen}
         title="รีเซ็ตค่าแนะนำ?"
-        description="การดำเนินการนี้จะล้างสถานะระงับและคูลดาวน์ของ Gemini และ Groq (ไม่ลบ API key) และสลับ Engine ที่ใช้ตามลำดับ gemini → groq → ollama เท่าที่มีคีย์"
+        description="การดำเนินการนี้จะล้างสถานะระงับและคูลดาวน์ของ OpenAI-Compatible, Groq และ Gemini (ไม่ลบ API key) และสลับ Engine ตามลำดับ openai_compat → groq → gemini → ollama เท่าที่มีคีย์"
         cancelLabel="ยกเลิก"
         confirmLabel="รีเซ็ต"
         confirmVariant="gold"

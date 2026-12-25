@@ -48,20 +48,49 @@ def _classify_exception(exc: Exception) -> str:
 
 class NarrativeStreamFilter:
     """
-    Incremental prose stream filter that withholds trailing markdown JSON fences (` ``` ` or `{"suggestions"`)
-    so streamed prose never leaks raw JSON tokens to the UI.
+    Incremental prose stream filter that:
+    1) suppresses <think>...</think> reasoning blocks emitted by reasoning models, and
+    2) withholds trailing markdown JSON fences (` ``` ` or `{"suggestions"`)
+    so streamed prose never leaks raw JSON or reasoning tokens to the UI.
     """
 
     _FENCE_RE = re.compile(
         r"(?:```|\{\s*\"(?:suggestions|state_updates)\")",
         flags=re.IGNORECASE,
     )
+    _THINK_OPEN_RE = re.compile(r"<think>", flags=re.IGNORECASE)
+    _THINK_CLOSE_RE = re.compile(r"</think>", flags=re.IGNORECASE)
     _HOLDBACK_CHARS = 28
 
     def __init__(self) -> None:
         self._pending = ""
         self._fence_hit = False
+        self._in_think = False
         self.full_raw_text = ""
+
+    def _strip_think_incremental(self, text: str) -> str:
+        """Consume <think>...</think> blocks incrementally, returning safe non-think prose."""
+        out_parts: List[str] = []
+        buf = text
+        while buf:
+            if self._in_think:
+                m_close = self._THINK_CLOSE_RE.search(buf)
+                if m_close:
+                    self._in_think = False
+                    buf = buf[m_close.end():].lstrip("\r\n")
+                else:
+                    # Keep only a tiny tail in case </think> splits across chunks
+                    return ""
+            else:
+                m_open = self._THINK_OPEN_RE.search(buf)
+                if m_open:
+                    out_parts.append(buf[:m_open.start()])
+                    self._in_think = True
+                    buf = buf[m_open.end():]
+                else:
+                    out_parts.append(buf)
+                    break
+        return "".join(out_parts)
 
     def feed(self, text_delta: str) -> str:
         if not text_delta:
@@ -71,6 +100,16 @@ class NarrativeStreamFilter:
             return ""
 
         self._pending += text_delta
+
+        # Strip completed or ongoing <think> blocks before fence detection
+        if self._in_think or "<" in self._pending:
+            cleaned = self._strip_think_incremental(self._pending)
+            if self._in_think:
+                # Hold minimal tail for split </think>
+                self._pending = self._pending[-8:] if len(self._pending) > 8 else self._pending
+                return cleaned
+            self._pending = cleaned
+
         m = self._FENCE_RE.search(self._pending)
         if m:
             self._fence_hit = True
@@ -86,7 +125,7 @@ class NarrativeStreamFilter:
         return ""
 
     def flush(self) -> str:
-        if self._fence_hit or not self._pending:
+        if self._fence_hit or self._in_think or not self._pending:
             self._pending = ""
             return ""
         m = self._FENCE_RE.search(self._pending)
@@ -163,6 +202,39 @@ def generate_narrative_response(
                 "total_duration": response.get("total_duration", 0),
                 "elapsed_seconds": time.time() - start_t,
             }
+        elif llm_handler.get_active_engine() == "openai_compat" and llm_handler.get_openai_compat_api_key():
+            oai_messages = [{"role": "system", "content": system_prompt}]
+            for h in format_llm_history(history, max_turns=12):
+                oai_messages.append({"role": h.get("role", "user"), "content": h.get("content", "")})
+            oai_messages.append({"role": "user", "content": user_content})
+            oai_cfg = llm_handler.load_openai_compat_config()
+            oai_m = oai_cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL
+            o_text, o_metrics = llm_handler.call_openai_compat_api(
+                messages=oai_messages,
+                model=oai_m,
+                temperature=0.7,
+            )
+            if o_text is not None:
+                raw_text = o_text
+                metrics = o_metrics
+            else:
+                primary_cloud_error = {
+                    "engine": "openai_compat",
+                    "type": o_metrics.get("error_type", "other"),
+                    "message": o_metrics.get("error", "OpenAI-Compatible API failed"),
+                }
+                logger.warning(f"OpenAI-Compatible API call failed ({o_metrics.get('error')}). Attempting fallback...")
+                attempted_engine = "ollama"
+                import ollama  # type: ignore
+                response = ollama.chat(model=effective_fallback_model, messages=messages, options=options)
+                raw_text = response.get("message", {}).get("content", "")
+                metrics = {
+                    "eval_count": response.get("eval_count", 0),
+                    "prompt_eval_count": response.get("prompt_eval_count", 0),
+                    "eval_duration": response.get("eval_duration", 0),
+                    "total_duration": response.get("total_duration", 0),
+                    "elapsed_seconds": time.time() - start_t,
+                }
         elif llm_handler.get_active_engine() == "groq" and llm_handler.get_groq_api_key():
             groq_messages = [{"role": "system", "content": system_prompt}]
             for h in format_llm_history(history, max_turns=12):
@@ -249,6 +321,7 @@ def generate_narrative_response(
             }
 
         elapsed = time.time() - start_t
+        raw_text = re.sub(r"<think>[\s\S]*?</think>", "", raw_text, flags=re.IGNORECASE).strip()
         if single_pass:
             clean_narrative, suggestions, raw_suggestions, suggestions_status, single_pass_updates = parse_single_pass_with_status(
                 raw_text, world_state=world_state, player_state=player_state
@@ -387,24 +460,29 @@ def stream_narrative_response(
     chosen_eng = (engine_override or "").strip().lower() or llm_handler.get_active_engine()
     attempted_engine = "mock" if client is not None else chosen_eng
 
-    def _iter_raw_deltas() -> Iterator[str]:
-        nonlocal attempted_engine
-        if client is not None:
-            resp_or_iter = client.chat(model=effective_model, messages=messages, options=options)
-            if isinstance(resp_or_iter, dict):
-                yield str(resp_or_iter.get("message", {}).get("content", ""))
-            else:
-                for item in resp_or_iter:
-                    if isinstance(item, dict):
-                        yield str(item.get("message", {}).get("content", ""))
-                    else:
-                        msg_obj = getattr(item, "message", None)
-                        yield str(getattr(msg_obj, "content", "") or "")
+    def _get_engine_model(eng: str) -> str:
+        if eng == "openai_compat":
+            return str(llm_handler.load_openai_compat_config().get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL)
+        if eng == "groq":
+            return str(llm_handler.load_groq_config().get("model") or llm_handler.DEFAULT_GROQ_MODEL)
+        if eng == "gemini":
+            return str(llm_handler.load_gemini_config().get("model") or llm_handler.DEFAULT_GEMINI_MODEL)
+        return effective_fallback_model
+
+    def _stream_single_engine(eng: str) -> Iterator[str]:
+        if eng == "openai_compat" and llm_handler.get_openai_compat_api_key():
+            oai_msgs = [{"role": "system", "content": system_prompt}]
+            for h in format_llm_history(history, max_turns=12):
+                oai_msgs.append({"role": h.get("role", "user"), "content": h.get("content", "")})
+            oai_msgs.append({"role": "user", "content": user_content})
+            oai_cfg = llm_handler.load_openai_compat_config()
+            oai_m = oai_cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL
+            yield from llm_handler.stream_openai_compat_api(
+                messages=oai_msgs, model=oai_m, temperature=0.7, stop_event=stop_event
+            )
             return
 
-        active_eng = chosen_eng
-        if active_eng == "groq" and llm_handler.get_groq_api_key():
-            attempted_engine = "groq"
+        if eng == "groq" and llm_handler.get_groq_api_key():
             groq_msgs = [{"role": "system", "content": system_prompt}]
             for h in format_llm_history(history, max_turns=12):
                 groq_msgs.append({"role": h.get("role", "user"), "content": h.get("content", "")})
@@ -416,8 +494,7 @@ def stream_narrative_response(
             )
             return
 
-        if active_eng == "gemini" and llm_handler.get_gemini_api_key():
-            attempted_engine = "gemini"
+        if eng == "gemini" and llm_handler.get_gemini_api_key():
             gem_contents = []
             for h in format_llm_history(history, max_turns=12):
                 g_role = "model" if h.get("role") == "assistant" else "user"
@@ -428,7 +505,6 @@ def stream_narrative_response(
             )
             return
 
-        attempted_engine = "ollama"
         import ollama  # type: ignore
         ollama_target = (
             effective_fallback_model
@@ -446,8 +522,9 @@ def stream_narrative_response(
             if txt:
                 yield str(txt)
 
-    try:
-        for delta in _iter_raw_deltas():
+    def _run_stream_with_filter(delta_iter: Iterator[str]) -> Iterator[Dict[str, Any]]:
+        nonlocal ttft_seconds
+        for delta in delta_iter:
             if stop_event is not None and stop_event.is_set():
                 yield {
                     "type": "stopped",
@@ -461,6 +538,60 @@ def stream_narrative_response(
                     ttft_seconds = time.time() - start_t
                 emitted_parts.append(safe_chunk)
                 yield {"type": "chunk", "text": safe_chunk}
+
+    try:
+        if client is not None:
+            resp_or_iter = client.chat(model=effective_model, messages=messages, options=options)
+            def _client_iter() -> Iterator[str]:
+                if isinstance(resp_or_iter, dict):
+                    yield str(resp_or_iter.get("message", {}).get("content", ""))
+                else:
+                    for item in resp_or_iter:
+                        if isinstance(item, dict):
+                            yield str(item.get("message", {}).get("content", ""))
+                        else:
+                            msg_obj = getattr(item, "message", None)
+                            yield str(getattr(msg_obj, "content", "") or "")
+            for ev in _run_stream_with_filter(_client_iter()):
+                yield ev
+                if ev.get("type") == "stopped":
+                    return
+        else:
+            if (not engine_override) and chosen_eng in ("openai_compat", "groq", "gemini"):
+                candidates = llm_handler.get_cloud_failover_chain(chosen_eng)
+            else:
+                candidates = [chosen_eng]
+
+            for idx, cand in enumerate(candidates):
+                attempted_engine = cand
+                stream_filter = NarrativeStreamFilter()
+                try:
+                    for ev in _run_stream_with_filter(_stream_single_engine(cand)):
+                        yield ev
+                        if ev.get("type") == "stopped":
+                            return
+                    break
+                except Exception as cand_exc:
+                    err_t = _classify_exception(cand_exc)
+                    has_next = (idx + 1) < len(candidates)
+                    if (
+                        has_next
+                        and (not emitted_parts)
+                        and err_t in ("quota", "timeout", "server_error", "network")
+                    ):
+                        next_cand = candidates[idx + 1]
+                        next_model = _get_engine_model(next_cand)
+                        reason = llm_handler._redact(str(cand_exc))
+                        logger.warning(f"Cloud failover: {cand} failed ({err_t}) -> switching to {next_cand} ({next_model})")
+                        yield {
+                            "type": "failover",
+                            "from_engine": cand,
+                            "to_engine": next_cand,
+                            "to_model": next_model,
+                            "reason": reason,
+                        }
+                        continue
+                    raise
 
         if stop_event is not None and stop_event.is_set():
             yield {
@@ -477,7 +608,7 @@ def stream_narrative_response(
             emitted_parts.append(tail_chunk)
             yield {"type": "chunk", "text": tail_chunk}
 
-        raw_text = stream_filter.full_raw_text
+        raw_text = re.sub(r"<think>[\s\S]*?</think>", "", stream_filter.full_raw_text, flags=re.IGNORECASE).strip()
         if single_pass:
             clean_narrative, padded_suggs, raw_suggs, sugg_status, sp_updates = parse_single_pass_with_status(
                 raw_text, world_state=world_state, player_state=player_state
@@ -582,6 +713,37 @@ def extract_state_updates(
                     "engine": "client",
                 }
                 content = resp.get("message", {}).get("content", "")
+            elif not force_ollama and llm_handler.get_active_engine() == "openai_compat" and llm_handler.get_openai_compat_api_key():
+                oai_cfg = llm_handler.load_openai_compat_config()
+                oai_m = oai_cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL
+                o_text, o_metrics = llm_handler.call_openai_compat_api(
+                    messages=msgs,
+                    model=oai_m,
+                    temperature=0.1,
+                    response_json=True,
+                )
+                if o_text is None:
+                    # Retry once without response_format in case endpoint doesn't support JSON mode
+                    o_text, o_metrics = llm_handler.call_openai_compat_api(
+                        messages=msgs,
+                        model=oai_m,
+                        temperature=0.1,
+                        response_json=False,
+                    )
+                m = o_metrics or {}
+                if o_text is not None:
+                    content = o_text
+                else:
+                    import ollama  # type: ignore
+                    resp = ollama.chat(model=effective_fallback_model, messages=msgs, format="json", options=options)
+                    m = {
+                        "eval_count": resp.get("eval_count", 0),
+                        "prompt_eval_count": resp.get("prompt_eval_count", 0),
+                        "eval_duration": resp.get("eval_duration", 0),
+                        "total_duration": resp.get("total_duration", 0),
+                        "engine": "ollama",
+                    }
+                    content = resp.get("message", {}).get("content", "")
             elif not force_ollama and llm_handler.get_active_engine() == "groq" and llm_handler.get_groq_api_key():
                 groq_cfg = llm_handler.load_groq_config()
                 cached_models = llm_handler._groq_models_cache.get("models", [])
@@ -643,7 +805,11 @@ def extract_state_updates(
                 }
                 content = resp.get("message", {}).get("content", "")
 
-            parsed = json.loads(content)
+            cleaned_content = re.sub(r"<think>[\s\S]*?</think>", "", str(content or ""), flags=re.IGNORECASE).strip()
+            m_fence = re.search(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", cleaned_content, flags=re.DOTALL)
+            if m_fence:
+                cleaned_content = m_fence.group(1).strip()
+            parsed = json.loads(cleaned_content)
             if not isinstance(parsed, dict):
                 parsed = {}
             return parsed, m

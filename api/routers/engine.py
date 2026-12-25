@@ -19,26 +19,32 @@ router = APIRouter(prefix="/api/engine", tags=["engine"])
 
 def get_configured_engine() -> str:
     """
-    Read the engine explicitly selected by the user ('ollama', 'gemini', or 'groq'),
+    Read the engine explicitly selected by the user ('openai_compat', 'ollama', 'gemini', or 'groq'),
     even when its API key is not yet set or is in cooldown (unlike get_active_engine() which falls back to ollama).
     """
     env_e = os.environ.get("LLM_ENGINE", "").strip().lower()
-    if env_e in ("ollama", "gemini", "groq"):
+    if env_e in ("openai_compat", "ollama", "gemini", "groq"):
         return env_e
 
     gem_path = llm_handler.GEMINI_CONFIG_PATH
     grq_path = llm_handler.GROQ_CONFIG_PATH
+    oai_path = llm_handler.OPENAI_COMPAT_CONFIG_PATH
     gem_cfg = llm_handler.load_gemini_config()
     grq_cfg = llm_handler.load_groq_config()
+    oai_cfg = llm_handler.load_openai_compat_config()
 
     gem_eng = str(gem_cfg.get("engine") or "").strip().lower()
     grq_eng = str(grq_cfg.get("engine") or "").strip().lower()
+    oai_eng = str(oai_cfg.get("engine") or "").strip().lower()
 
     candidates: List[Tuple[float, str]] = []
-    if gem_eng in ("ollama", "gemini", "groq"):
+    if oai_eng in ("openai_compat", "ollama", "gemini", "groq"):
+        mtime_oai = os.path.getmtime(oai_path) if os.path.isfile(oai_path) else 1.0
+        candidates.append((mtime_oai, oai_eng))
+    if gem_eng in ("openai_compat", "ollama", "gemini", "groq"):
         mtime_gem = os.path.getmtime(gem_path) if os.path.isfile(gem_path) else 1.0
         candidates.append((mtime_gem, gem_eng))
-    if grq_eng in ("ollama", "gemini", "groq"):
+    if grq_eng in ("openai_compat", "ollama", "gemini", "groq"):
         mtime_grq = os.path.getmtime(grq_path) if os.path.isfile(grq_path) else 1.0
         candidates.append((mtime_grq, grq_eng))
 
@@ -117,6 +123,63 @@ def get_engine_status() -> EngineStatusDTO:
     configured = get_configured_engine()
     active_runtime = llm_handler.get_active_engine()
     now = time.time()
+
+    if configured == "openai_compat":
+        cfg = llm_handler.load_openai_compat_config()
+        model = str(cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL)
+        preset = str(cfg.get("preset") or llm_handler.DEFAULT_OPENAI_COMPAT_PRESET)
+        preset_short = {
+            "openrouter": "OpenRouter",
+            "typhoon": "Typhoon",
+            "deepseek": "DeepSeek",
+            "custom": "OpenAI-Compat",
+        }.get(preset, "OpenAI-Compat")
+        has_key = bool(llm_handler.get_openai_compat_api_key())
+        if not has_key:
+            return EngineStatusDTO(
+                configured_engine="openai_compat",
+                active_engine=active_runtime,
+                active_model=model,
+                api_key_configured=False,
+                ollama_reachable=None,
+                ollama_models=[],
+                ready=False,
+                status_label=f"{preset_short} · ยังไม่ได้ตั้ง API key",
+            )
+        if llm_handler._openai_compat_session_disabled:
+            reason = llm_handler._openai_compat_disabled_reason or "API key ใช้ไม่ได้"
+            return EngineStatusDTO(
+                configured_engine="openai_compat",
+                active_engine=active_runtime,
+                active_model=model,
+                api_key_configured=True,
+                ollama_reachable=None,
+                ollama_models=[],
+                ready=False,
+                status_label=f"{preset_short} · ตั้งค่าแล้ว ({reason})",
+            )
+        if now < llm_handler._openai_compat_cooldown_until:
+            rem = max(1, int(llm_handler._openai_compat_cooldown_until - now))
+            return EngineStatusDTO(
+                configured_engine="openai_compat",
+                active_engine=active_runtime,
+                active_model=model,
+                api_key_configured=True,
+                ollama_reachable=None,
+                ollama_models=[],
+                ready=False,
+                status_label=f"{preset_short} · ตั้งค่าแล้ว (พักโควตา {rem}s)",
+            )
+        return EngineStatusDTO(
+            configured_engine="openai_compat",
+            active_engine="openai_compat",
+            active_model=model,
+            api_key_configured=True,
+            ollama_reachable=None,
+            ollama_models=[],
+            ready=True,
+            status_label=f"{preset_short} · ตั้งค่าแล้ว ({model})",
+        )
 
     if configured == "gemini":
         cfg = llm_handler.load_gemini_config()
@@ -260,12 +323,15 @@ def get_engine_status() -> EngineStatusDTO:
 
 @router.post("/reset-recommended", response_model=EngineStatusDTO)
 def reset_recommended_engine() -> EngineStatusDTO:
+    llm_handler.reset_openai_compat_state()
     llm_handler.reset_gemini_state()
     llm_handler.reset_groq_state()
-    if llm_handler.get_gemini_api_key():
-        llm_handler.set_active_engine("gemini")
+    if llm_handler.get_openai_compat_api_key():
+        llm_handler.set_active_engine("openai_compat")
     elif llm_handler.get_groq_api_key():
         llm_handler.set_active_engine("groq")
+    elif llm_handler.get_gemini_api_key():
+        llm_handler.set_active_engine("gemini")
     else:
         llm_handler.set_active_engine("ollama")
     return get_engine_status()

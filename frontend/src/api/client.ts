@@ -958,6 +958,13 @@ export interface RestActionResponse {
   state: SceneStateDTO;
 }
 
+export interface OpenAICompatPresetDTO {
+  id: string;
+  label: string;
+  base_url: string;
+  models: string[];
+}
+
 export interface LlmSettingsDTO {
   configured_engine: string;
   active_engine: string;
@@ -976,12 +983,32 @@ export interface LlmSettingsDTO {
   groq_has_api_key: boolean;
   groq_cooldown_seconds: number;
   groq_disabled_reason: string | null;
+  openai_compat_preset: string;
+  openai_compat_base_url: string;
+  openai_compat_model: string;
+  openai_compat_models: string[];
+  openai_compat_has_api_key: boolean;
+  openai_compat_cooldown_seconds: number;
+  openai_compat_disabled_reason: string | null;
+  openai_compat_presets: OpenAICompatPresetDTO[];
+  single_pass_enabled: boolean;
+  auto_failover: boolean;
+  failover_order: string[];
+  content_mode: 'standard' | 'mature';
+  thai_language_strict: boolean;
 }
 
 export interface UpdateLlmSettingsRequest {
   engine: string;
   model?: string | null;
   api_key?: string | null;
+  base_url?: string | null;
+  preset?: string | null;
+  single_pass_enabled?: boolean | null;
+  auto_failover?: boolean | null;
+  failover_order?: string[] | null;
+  content_mode?: 'standard' | 'mature' | null;
+  thai_language_strict?: boolean | null;
 }
 
 export interface TestLlmResponse {

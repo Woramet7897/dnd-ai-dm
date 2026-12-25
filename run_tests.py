@@ -54,6 +54,7 @@ ORDERED_TEST_FILES = [
     "test_phase4_combat_api.py",
     "test_phase5_full_pages_api.py",
     "test_phase6_prison_levelup_api.py",
+    "test_d21_cloud_ai_engine.py",
 ]
 
 
