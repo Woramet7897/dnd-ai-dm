@@ -85,6 +85,189 @@ export interface EngineStatusDTO {
   dev_shell_preview_enabled: boolean;
 }
 
+// ── Phase 2: Character Creation DTOs ────────────────────────────────────────
+
+export interface RaceOptionDTO {
+  id: string;
+  name: string;
+  label_th: string;
+  display_label: string;
+  stat_bonuses: Record<string, number>;
+  trait: string;
+  trait_description: string;
+  speed: number;
+  size: string;
+}
+
+export interface BackgroundOptionDTO {
+  id: string;
+  name: string;
+  skill_proficiencies: string[];
+  background_hook: string;
+  starting_gold: number;
+  starting_gold_text: string;
+  equipment_note: string;
+}
+
+export interface SubclassOptionDTO {
+  id: string;
+  name: string;
+  description: string;
+  bonus_spells: string[];
+}
+
+export interface FightingStyleOptionDTO {
+  id: string;
+  name: string;
+  description: string;
+  label: string;
+}
+
+export interface SpellOptionDTO {
+  id: string;
+  name: string;
+  level: number;
+  type: string;
+  description: string;
+  is_subclass_bonus: boolean;
+}
+
+export interface ClassOptionDTO {
+  id: string;
+  name: string;
+  label_th: string;
+  display_label: string;
+  hit_die: number;
+  primary_stat: string;
+  proficient_saves: string[];
+  armor_proficiencies: string[];
+  armor_proficiencies_th: string;
+  weapon_proficiencies: string[];
+  proficient_skills_choose: number;
+  proficient_skills_options: string[];
+  subclass_heading: string;
+  default_subclass: string | null;
+  subclasses: SubclassOptionDTO[];
+  fighting_styles: FightingStyleOptionDTO[];
+  default_fighting_style: string | null;
+  level_1_feature: string;
+  spellcasting: boolean;
+  cantrips_known_catalog: number;
+  cantrip_choose_count: number;
+  cantrip_options: SpellOptionDTO[];
+  default_cantrips: string[];
+  level1_spells_readonly: SpellOptionDTO[];
+  recommended_priority: string[];
+}
+
+export interface PointBuyMetaDTO {
+  budget: number;
+  min_stat: number;
+  max_stat: number;
+  costs: Record<string, number>;
+  stat_names: string[];
+}
+
+export interface CampaignToneOptionDTO {
+  id: string;
+  name: string;
+}
+
+export interface CreationCatalogResponse {
+  races: RaceOptionDTO[];
+  backgrounds: BackgroundOptionDTO[];
+  classes: ClassOptionDTO[];
+  point_buy: PointBuyMetaDTO;
+  campaign_tones: CampaignToneOptionDTO[];
+}
+
+export interface StatBreakdownDTO {
+  stat: string;
+  base: number;
+  cost: number;
+  racial_bonus: number;
+  final: number;
+  modifier: number;
+  modifier_text: string;
+}
+
+export interface SkillChoiceOptionDTO {
+  skill: string;
+  locked_by_background: boolean;
+  selectable: boolean;
+  granted_by: string | null;
+}
+
+export interface SkillSelectionMetaDTO {
+  choose_count: number;
+  background_name: string;
+  background_skills: string[];
+  options: SkillChoiceOptionDTO[];
+  default_chosen_skills: string[];
+}
+
+export interface SpellCreationMetaDTO {
+  has_spells: boolean;
+  cantrips_known_catalog: number;
+  cantrip_choose_count: number;
+  cantrip_options: SpellOptionDTO[];
+  default_cantrips: string[];
+  level1_spells_readonly: SpellOptionDTO[];
+  level1_slots_max: number;
+}
+
+export interface CharacterPreviewRequest {
+  name?: string;
+  race_id?: string | null;
+  class_id?: string | null;
+  background_id?: string | null;
+  subclass_id?: string | null;
+  fighting_style_id?: string | null;
+  base_stats?: Record<string, number> | null;
+  chosen_skills?: string[] | null;
+  chosen_cantrips?: string[] | null;
+}
+
+export interface CharacterPreviewResponse {
+  has_class: boolean;
+  race_display: string;
+  class_display: string;
+  subclass_name: string;
+  background_name: string;
+  speed: number | null;
+  hp_max: number | null;
+  ac: number | null;
+  ac_breakdown: string;
+  proficiency_bonus: number;
+  starting_currency: CurrencyDTO;
+  point_buy_spent: number;
+  point_buy_remaining: number;
+  point_buy_valid: boolean;
+  point_buy_error: string | null;
+  stats: StatBreakdownDTO[];
+  skill_options: SkillSelectionMetaDTO | null;
+  skills_valid: boolean;
+  skills_error: string | null;
+  spell_options: SpellCreationMetaDTO | null;
+  cantrips_valid: boolean;
+  cantrips_error: string | null;
+  fighting_style_info: FightingStyleOptionDTO | null;
+  starting_equipment_names: string[];
+}
+
+export interface CreateCharacterRequest {
+  name: string;
+  race_id: string;
+  class_id: string;
+  background_id: string;
+  subclass_id?: string | null;
+  fighting_style_id?: string | null;
+  base_stats: Record<string, number>;
+  chosen_skills: string[];
+  chosen_cantrips: string[];
+  campaign_tone?: string;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json' },
@@ -122,4 +305,15 @@ export const apiClient = {
   getEngineStatus: () => requestJson<EngineStatusDTO>('/api/engine/status'),
   resetRecommendedEngine: () =>
     requestJson<EngineStatusDTO>('/api/engine/reset-recommended', { method: 'POST' }),
+  getCreationCatalog: () => requestJson<CreationCatalogResponse>('/api/catalogs/creation'),
+  previewCharacter: (req: CharacterPreviewRequest) =>
+    requestJson<CharacterPreviewResponse>('/api/characters/preview', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
+  createCharacter: (req: CreateCharacterRequest) =>
+    requestJson<GameSessionDTO>('/api/characters', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
 };

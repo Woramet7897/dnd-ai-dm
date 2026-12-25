@@ -49,6 +49,7 @@ ORDERED_TEST_FILES = [
     "test_bg3_classes_and_spells.py",
     "test_phase1a_backend_fixes.py",
     "test_phase1b_api_and_offline.py",
+    "test_phase2_character_creation.py",
 ]
 
 

@@ -1,8 +1,8 @@
 """
-api/schemas.py — Pydantic v2 data transfer models for Phase 1B (saves, shell state, lightweight engine status).
+api/schemas.py — Pydantic v2 data transfer models for Phase 1B & Phase 2 (saves, shell state, engine status, character creation).
 """
 
-from typing import List, Optional
+from typing import Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -101,3 +101,187 @@ class EngineStatusDTO(BaseModel):
     ready: bool
     status_label: str
     dev_shell_preview_enabled: bool = False
+
+
+# ── Phase 2: 5-Step Character Creation DTOs ─────────────────────────────────
+
+
+class RaceOptionDTO(BaseModel):
+    id: str
+    name: str
+    label_th: str
+    display_label: str
+    stat_bonuses: Dict[str, int] = Field(default_factory=dict)
+    trait: str = ""
+    trait_description: str = ""
+    speed: int = 30
+    size: str = "Medium"
+
+
+class BackgroundOptionDTO(BaseModel):
+    id: str
+    name: str
+    skill_proficiencies: List[str] = Field(default_factory=list)
+    background_hook: str = ""
+    starting_gold: int = 0
+    starting_gold_text: str = "0 G"
+    equipment_note: str = ""
+
+
+class SubclassOptionDTO(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    bonus_spells: List[str] = Field(default_factory=list)
+
+
+class FightingStyleOptionDTO(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    label: str = ""
+
+
+class SpellOptionDTO(BaseModel):
+    id: str
+    name: str
+    level: int = 0
+    type: str = ""
+    description: str = ""
+    is_subclass_bonus: bool = False
+
+
+class ClassOptionDTO(BaseModel):
+    id: str
+    name: str
+    label_th: str
+    display_label: str
+    hit_die: int = 8
+    primary_stat: str = "STR"
+    proficient_saves: List[str] = Field(default_factory=list)
+    armor_proficiencies: List[str] = Field(default_factory=list)
+    armor_proficiencies_th: str = ""
+    weapon_proficiencies: List[str] = Field(default_factory=list)
+    proficient_skills_choose: int = 2
+    proficient_skills_options: List[str] = Field(default_factory=list)
+    subclass_heading: str = "สายย่อย"
+    default_subclass: Optional[str] = None
+    subclasses: List[SubclassOptionDTO] = Field(default_factory=list)
+    fighting_styles: List[FightingStyleOptionDTO] = Field(default_factory=list)
+    default_fighting_style: Optional[str] = None
+    level_1_feature: str = ""
+    spellcasting: bool = False
+    cantrips_known_catalog: int = 0
+    cantrip_choose_count: int = 0
+    cantrip_options: List[SpellOptionDTO] = Field(default_factory=list)
+    default_cantrips: List[str] = Field(default_factory=list)
+    level1_spells_readonly: List[SpellOptionDTO] = Field(default_factory=list)
+    recommended_priority: List[str] = Field(default_factory=list)
+
+
+class PointBuyMetaDTO(BaseModel):
+    budget: int = 27
+    min_stat: int = 8
+    max_stat: int = 15
+    costs: Dict[str, int] = Field(default_factory=dict)
+    stat_names: List[str] = Field(default_factory=list)
+
+
+class CampaignToneOptionDTO(BaseModel):
+    id: str
+    name: str
+
+
+class CreationCatalogResponse(BaseModel):
+    races: List[RaceOptionDTO] = Field(default_factory=list)
+    backgrounds: List[BackgroundOptionDTO] = Field(default_factory=list)
+    classes: List[ClassOptionDTO] = Field(default_factory=list)
+    point_buy: PointBuyMetaDTO = Field(default_factory=PointBuyMetaDTO)
+    campaign_tones: List[CampaignToneOptionDTO] = Field(default_factory=list)
+
+
+class StatBreakdownDTO(BaseModel):
+    stat: str
+    base: int
+    cost: int
+    racial_bonus: int
+    final: int
+    modifier: int
+    modifier_text: str
+
+
+class SkillChoiceOptionDTO(BaseModel):
+    skill: str
+    locked_by_background: bool = False
+    selectable: bool = True
+    granted_by: Optional[str] = None
+
+
+class SkillSelectionMetaDTO(BaseModel):
+    choose_count: int = 2
+    background_name: str = ""
+    background_skills: List[str] = Field(default_factory=list)
+    options: List[SkillChoiceOptionDTO] = Field(default_factory=list)
+    default_chosen_skills: List[str] = Field(default_factory=list)
+
+
+class SpellCreationMetaDTO(BaseModel):
+    has_spells: bool = False
+    cantrips_known_catalog: int = 0
+    cantrip_choose_count: int = 0
+    cantrip_options: List[SpellOptionDTO] = Field(default_factory=list)
+    default_cantrips: List[str] = Field(default_factory=list)
+    level1_spells_readonly: List[SpellOptionDTO] = Field(default_factory=list)
+    level1_slots_max: int = 0
+
+
+class CharacterPreviewRequest(BaseModel):
+    name: str = ""
+    race_id: Optional[str] = None
+    class_id: Optional[str] = None
+    background_id: Optional[str] = None
+    subclass_id: Optional[str] = None
+    fighting_style_id: Optional[str] = None
+    base_stats: Optional[Dict[str, int]] = None
+    chosen_skills: Optional[List[str]] = None
+    chosen_cantrips: Optional[List[str]] = None
+
+
+class CharacterPreviewResponse(BaseModel):
+    has_class: bool = False
+    race_display: str = ""
+    class_display: str = ""
+    subclass_name: str = ""
+    background_name: str = ""
+    speed: Optional[int] = None
+    hp_max: Optional[int] = None
+    ac: Optional[int] = None
+    ac_breakdown: str = ""
+    proficiency_bonus: int = 2
+    starting_currency: CurrencyDTO = Field(default_factory=CurrencyDTO)
+    point_buy_spent: int = 0
+    point_buy_remaining: int = 27
+    point_buy_valid: bool = True
+    point_buy_error: Optional[str] = None
+    stats: List[StatBreakdownDTO] = Field(default_factory=list)
+    skill_options: Optional[SkillSelectionMetaDTO] = None
+    skills_valid: bool = True
+    skills_error: Optional[str] = None
+    spell_options: Optional[SpellCreationMetaDTO] = None
+    cantrips_valid: bool = True
+    cantrips_error: Optional[str] = None
+    fighting_style_info: Optional[FightingStyleOptionDTO] = None
+    starting_equipment_names: List[str] = Field(default_factory=list)
+
+
+class CreateCharacterRequest(BaseModel):
+    name: str
+    race_id: str
+    class_id: str
+    background_id: str
+    subclass_id: Optional[str] = None
+    fighting_style_id: Optional[str] = None
+    base_stats: Dict[str, int]
+    chosen_skills: List[str]
+    chosen_cantrips: List[str] = Field(default_factory=list)
+    campaign_tone: str = "classic"

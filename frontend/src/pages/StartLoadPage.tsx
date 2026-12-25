@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient, EngineStatusDTO, SaveSummaryDTO } from '../api/client';
+import { ConfirmDialog } from '../components/shared/ConfirmDialog';
 import { useGame } from '../context/GameContext';
 
 const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
@@ -16,6 +17,8 @@ export function StartLoadPage() {
   const [busyName, setBusyName] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [engineStatus, setEngineStatus] = useState<EngineStatusDTO | null>(null);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
 
   const fetchInitialData = useCallback(async () => {
     setLoadingSaves(true);
@@ -88,13 +91,18 @@ export function StartLoadPage() {
     }
   };
 
-  const handleResetEngine = async () => {
+  const handleConfirmResetEngine = async () => {
+    setResetBusy(true);
     try {
       const updated = await apiClient.resetRecommendedEngine();
       setEngineStatus(updated);
+      setResetDialogOpen(false);
       setNotice('รีเซ็ตการตั้งค่า Engine เป็นค่าแนะนำแล้ว');
     } catch (err) {
+      setResetDialogOpen(false);
       setNotice(err instanceof Error ? err.message : 'รีเซ็ตไม่สำเร็จ');
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -235,7 +243,7 @@ export function StartLoadPage() {
           <button
             type="button"
             className="btn-new-adventure"
-            onClick={() => setNotice('หน้าสร้างตัวละคร 5 ขั้น จะเปิดให้ใช้งานในช่วงที่ 2 ถัดไป')}
+            onClick={() => navigate('/create')}
           >
             สร้างตัวละครและเริ่มการผจญภัยใหม่
           </button>
@@ -266,13 +274,26 @@ export function StartLoadPage() {
             <button
               type="button"
               className="link-btn"
-              onClick={() => void handleResetEngine()}
+              onClick={() => setResetDialogOpen(true)}
             >
               รีเซ็ตค่าแนะนำ
             </button>
           </span>
         </footer>
       </div>
+
+      <ConfirmDialog
+        open={resetDialogOpen}
+        title="รีเซ็ตค่าแนะนำของ Engine?"
+        description="ล้างสถานะระงับและคูลดาวน์ของ Gemini และ Groq โดยไม่ลบ API key ที่ตั้งไว้ และจะสลับ Engine ที่ใช้งานตามลำดับ Gemini → Groq → Ollama เท่าที่มีคีย์"
+        confirmLabel="รีเซ็ตค่าแนะนำ"
+        cancelLabel="ยกเลิก"
+        confirmVariant="gold"
+        safeDefault="cancel"
+        busy={resetBusy}
+        onConfirm={() => void handleConfirmResetEngine()}
+        onCancel={() => setResetDialogOpen(false)}
+      />
     </div>
   );
 }

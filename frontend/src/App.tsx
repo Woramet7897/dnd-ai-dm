@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { apiClient } from './api/client';
 import { AppShell } from './components/layout/AppShell';
 import { GameProvider, useGame } from './context/GameContext';
+import { CharacterCreatePage } from './pages/CharacterCreatePage';
 import { StartLoadPage } from './pages/StartLoadPage';
 
 /**
@@ -100,6 +101,7 @@ export default function App() {
         <Route element={<AppShell />}>
           <Route path="/" element={<Navigate to="/start" replace />} />
           <Route path="/start" element={<StartLoadPage />} />
+          <Route path="/create" element={<CharacterCreatePage />} />
           <Route path="/shell-preview" element={<ShellLoadedPlaceholder />} />
           <Route path="*" element={<Navigate to="/start" replace />} />
         </Route>
