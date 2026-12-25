@@ -563,10 +563,25 @@ export function CharacterCreatePage() {
                     <span>ค่าสุดท้าย</span>
                     <span>Modifier</span>
                   </div>
-                  {(preview?.stats ?? []).map((row) => (
-                    <div key={row.stat} className="stat-pb-row" role="row">
-                      <span className="stat-pb-name">{row.stat}</span>
-                      <span className="stat-pb-controls">
+                  {(preview?.stats ?? []).map((row) => {
+                    const tipTitle = row.label_th ? `${row.stat} · ${row.label_th}` : row.stat;
+                    const tipText = row.description_th ?? '';
+                    return (
+                      <div key={row.stat} className="stat-pb-row" role="row">
+                        <div
+                          className="hover-tip-wrap hover-tip-wrap--inline"
+                          tabIndex={0}
+                          title={tipText ? `${tipTitle}: ${tipText}` : tipTitle}
+                        >
+                          <span className="stat-pb-name">{row.stat}</span>
+                          {tipText && (
+                            <span className="hover-tip" role="tooltip">
+                              <strong className="hover-tip__title">{tipTitle}</strong>
+                              <span className="hover-tip__body">{tipText}</span>
+                            </span>
+                          )}
+                        </div>
+                        <span className="stat-pb-controls">
                         <button
                           type="button"
                           className="pb-step-btn"
@@ -596,7 +611,8 @@ export function CharacterCreatePage() {
                         {row.modifier_text}
                       </span>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -621,26 +637,52 @@ export function CharacterCreatePage() {
                         const selected = chosenSkills.includes(opt.skill);
                         const atLimit =
                           !selected && chosenSkills.length >= skillMeta.choose_count;
+                        const isDisabled = opt.locked_by_background || atLimit;
+                        const tipTitle = [
+                          opt.skill,
+                          opt.label_th ? `· ${opt.label_th}` : '',
+                          opt.ability ? `(${opt.ability})` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ');
+                        const tipText = opt.description_th ?? '';
                         return (
-                          <button
+                          <div
                             key={opt.skill}
-                            type="button"
-                            className={`skill-chip ${selected ? 'skill-chip--selected' : ''} ${opt.locked_by_background ? 'skill-chip--locked' : ''}`}
-                            disabled={opt.locked_by_background || atLimit}
-                            aria-disabled={opt.locked_by_background || atLimit}
-                            onClick={() =>
-                              handleToggleSkill(
-                                opt.skill,
-                                opt.locked_by_background,
-                                skillMeta.choose_count,
-                              )
-                            }
+                            className="hover-tip-wrap"
+                            tabIndex={isDisabled ? 0 : undefined}
+                            title={tipText ? `${tipTitle}: ${tipText}` : tipTitle}
                           >
-                            <span>{opt.skill}</span>
-                            {opt.locked_by_background && (
-                              <span className="skill-chip__badge">ได้จากภูมิหลัง ✓</span>
+                            <button
+                              type="button"
+                              className={`skill-chip ${selected ? 'skill-chip--selected' : ''} ${opt.locked_by_background ? 'skill-chip--locked' : ''}`}
+                              disabled={isDisabled}
+                              aria-disabled={isDisabled}
+                              onClick={() =>
+                                handleToggleSkill(
+                                  opt.skill,
+                                  opt.locked_by_background,
+                                  skillMeta.choose_count,
+                                )
+                              }
+                            >
+                              <span className="skill-chip__main">
+                                <span>{opt.skill}</span>
+                                {opt.ability && (
+                                  <span className="skill-chip__stat">({opt.ability})</span>
+                                )}
+                              </span>
+                              {opt.locked_by_background && (
+                                <span className="skill-chip__badge">ได้จากภูมิหลัง ✓</span>
+                              )}
+                            </button>
+                            {tipText && (
+                              <span className="hover-tip" role="tooltip">
+                                <strong className="hover-tip__title">{tipTitle}</strong>
+                                <span className="hover-tip__body">{tipText}</span>
+                              </span>
                             )}
-                          </button>
+                          </div>
                         );
                       })}
                     </div>

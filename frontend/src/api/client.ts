@@ -190,6 +190,8 @@ export interface StatBreakdownDTO {
   final: number;
   modifier: number;
   modifier_text: string;
+  label_th?: string;
+  description_th?: string;
 }
 
 export interface SkillChoiceOptionDTO {
@@ -197,6 +199,9 @@ export interface SkillChoiceOptionDTO {
   locked_by_background: boolean;
   selectable: boolean;
   granted_by: string | null;
+  ability?: string;
+  label_th?: string;
+  description_th?: string;
 }
 
 export interface SkillSelectionMetaDTO {

@@ -125,6 +125,19 @@ class TestPhase2CharacterCreation(unittest.TestCase):
         }
         self.assertEqual(locked_skills, {"Animal Handling", "Survival"})
 
+        # Thai hover metadata for skills and ability scores + '+0' zero modifier format
+        sk_map = {o["skill"]: o for o in p2["skill_options"]["options"]}
+        self.assertEqual(sk_map["Athletics"]["ability"], "STR")
+        self.assertRegex(sk_map["Athletics"]["label_th"], r"[\u0E00-\u0E7F]")
+        self.assertRegex(sk_map["Athletics"]["description_th"], r"[\u0E00-\u0E7F]")
+
+        stat_map = {st["stat"]: st for st in p2["stats"]}
+        self.assertRegex(stat_map["STR"]["label_th"], r"[\u0E00-\u0E7F]")
+        self.assertRegex(stat_map["STR"]["description_th"], r"[\u0E00-\u0E7F]")
+        # Fighter Human INT = 10 + 1 = 11 -> modifier 0 -> '+0'
+        self.assertEqual(stat_map["INT"]["modifier"], 0)
+        self.assertEqual(stat_map["INT"]["modifier_text"], "+0")
+
         # Overlapping background skill rejected in preview
         r_bad_sk = self.client.post(
             "/api/characters/preview",

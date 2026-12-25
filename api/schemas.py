@@ -209,6 +209,8 @@ class StatBreakdownDTO(BaseModel):
     final: int
     modifier: int
     modifier_text: str
+    label_th: str = ""
+    description_th: str = ""
 
 
 class SkillChoiceOptionDTO(BaseModel):
@@ -216,6 +218,9 @@ class SkillChoiceOptionDTO(BaseModel):
     locked_by_background: bool = False
     selectable: bool = True
     granted_by: Optional[str] = None
+    ability: str = ""
+    label_th: str = ""
+    description_th: str = ""
 
 
 class SkillSelectionMetaDTO(BaseModel):

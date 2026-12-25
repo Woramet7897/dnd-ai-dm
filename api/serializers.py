@@ -416,6 +416,37 @@ SPELL_DESC_TH: Dict[str, str] = {
 }
 
 
+ABILITY_INFO_TH: Dict[str, tuple[str, str]] = {
+    "STR": ("พละกำลัง", "ใช้โจมตีอาวุธระยะประชิด, ผลักศัตรู (Shove) และทักษะ Athletics"),
+    "DEX": ("ความคล่องแคล่ว", "ใช้เพิ่ม AC, ลำดับเทิร์น (Initiative), อาวุธเบา/ธนู, ซ่อนตัว และล้วงกระเป๋า"),
+    "CON": ("ความอึด", "ใช้คำนวณ HP สูงสุด, รักษาสมาธิเวท (Concentration) และต้านทานพิษ/ความเหนื่อยล้า"),
+    "INT": ("สติปัญญา", "ใช้สืบสวน หาเบาะแส ความรู้เวทมนตร์ ประวัติศาสตร์ และเป็นค่าพลังเวทของ Wizard"),
+    "WIS": ("ปัญญาญาณ", "ใช้สังเกตกับดัก (Perception), อ่านใจ (Insight), เอาตัวรอด และเป็นค่าพลังเวทของ Cleric/Druid/Ranger"),
+    "CHA": ("เสน่ห์", "ใช้เจรจา โน้มน้าว หลอกลวง ข่มขู่ ต่อรองราคา และเป็นค่าพลังเวทของ Bard/Paladin/Sorcerer/Warlock"),
+}
+
+SKILL_INFO_TH: Dict[str, tuple[str, str, str]] = {
+    "Acrobatics": ("DEX", "กายกรรม", "ทรงตัว กระโดดหลบสิ่งกีดขวาง และต้านทานการถูกผลักล้ม"),
+    "Animal Handling": ("WIS", "ดูแลสัตว์", "ปลอบสัตว์ให้สงบ ควบคุมสัตว์พาหนะ และอ่านท่าทีสัตว์ป่า"),
+    "Arcana": ("INT", "เวทมนตร์ศาสตร์", "วิเคราะห์คาถา อักขระโบราณ สัญลักษณ์เวท และตรวจสอบไอเทมต้องคำสาป"),
+    "Athletics": ("STR", "กรีฑา", "ปีนป่าย ว่ายน้ำ พังประตู และใช้ผลักศัตรู (Shove) ในการต่อสู้"),
+    "Deception": ("CHA", "หลอกลวง", "โกหก ปั้นเรื่อง ปลอมตัว และเบี่ยงเบนความสนใจในบทสนทนา"),
+    "History": ("INT", "ประวัติศาสตร์", "จดจำตำนาน อาณาจักร เหตุการณ์ในอดีต และตระกูลสำคัญ"),
+    "Insight": ("WIS", "อ่านใจ", "จับพิรุธ อ่านเจตนาและอารมณ์ที่ซ่อนอยู่ของ NPC ระหว่างคุย"),
+    "Intimidation": ("CHA", "ข่มขู่", "กดดัน ขู่ขวัญคู่สนทนาหรือศัตรูให้ยอมจำนนหรือเปิดเผยข้อมูล"),
+    "Investigation": ("INT", "สืบสวน", "ตรวจหาช่องลับ เบาะแส กลไกกับดัก และเชื่อมโยงหลักฐาน"),
+    "Medicine": ("WIS", "การแพทย์", "ปฐมพยาบาล ประเมินบาดแผล โรคภัย และตรวจหาสาเหตุการตาย"),
+    "Nature": ("INT", "ธรรมชาติวิทยา", "รู้จักพืชสมุนไพร สัตว์ประหลาด ภูมิอากาศ และระบบนิเวศ"),
+    "Perception": ("WIS", "การสังเกต", "มองเห็นหรือได้ยินศัตรูที่ซ่อนตัว กับดัก และสิ่งผิดปกติรอบฉาก"),
+    "Performance": ("CHA", "การแสดง", "ร้องเพลง เล่นดนตรี เล่าเรื่อง และดึงดูดความสนใจผู้คน"),
+    "Persuasion": ("CHA", "โน้มน้าว", "เจรจาต่อรองราคา เกลี้ยกล่อม NPC ขอลดความขัดแย้ง และเกลี้ยกล่อมยาม"),
+    "Religion": ("INT", "ศาสนา", "เข้าใจพิธีกรรม เทพเจ้า ลัทธิ และสิ่งมีชีวิตอันเดดหรือปีศาจ"),
+    "Sleight of Hand": ("DEX", "มือไว", "ล้วงกระเป๋า สะเดาะกุญแจหนีคุก และซ่อนของชิ้นเล็กไม่ให้ถูกจับได้"),
+    "Stealth": ("DEX", "ลอบเร้น", "ย่องเงียบ ซ่อนตัวจากศัตรู หลบหนียาม และเปิดฉากโจมตีจากเงามืด"),
+    "Survival": ("WIS", "เอาตัวรอด", "แกะรอย หาเส้นทางในป่า หาเสบียง และทำอาหารรอบกองไฟ"),
+}
+
+
 def format_class_display(cls_raw: str) -> str:
     """Format class name strictly per UI_SPEC §9.11: '{class_th} ({class_en})' e.g. 'นักรบ (Fighter)'."""
     raw = str(cls_raw or "").strip()
@@ -444,7 +475,7 @@ def _format_armor_prof_th(profs: List[str]) -> str:
 
 
 def _format_mod(mod: int) -> str:
-    if mod > 0:
+    if mod >= 0:
         return f"+{mod}"
     return str(mod)
 
@@ -805,6 +836,7 @@ def build_character_preview(req: CharacterPreviewRequest) -> CharacterPreviewRes
         final_v = base_v + bonus_v
         final_stats[s] = final_v
         mod = character_creator.get_modifier(final_v)
+        ab_label, ab_desc = ABILITY_INFO_TH.get(s, ("", ""))
         stat_rows.append(
             StatBreakdownDTO(
                 stat=s,
@@ -814,6 +846,8 @@ def build_character_preview(req: CharacterPreviewRequest) -> CharacterPreviewRes
                 final=final_v,
                 modifier=mod,
                 modifier_text=_format_mod(mod),
+                label_th=ab_label,
+                description_th=ab_desc,
             )
         )
 
@@ -869,11 +903,22 @@ def build_character_preview(req: CharacterPreviewRequest) -> CharacterPreviewRes
 
     # Skill options & validation
     skill_meta_raw = character_creator.get_skill_selection_options(class_id, bg_id)
+    enriched_skill_opts: List[SkillChoiceOptionDTO] = []
+    for o in skill_meta_raw["options"]:
+        sk_ab, sk_label_th, sk_desc_th = SKILL_INFO_TH.get(o["skill"], ("", "", ""))
+        enriched_skill_opts.append(
+            SkillChoiceOptionDTO(
+                **o,
+                ability=sk_ab,
+                label_th=sk_label_th,
+                description_th=sk_desc_th,
+            )
+        )
     skill_opts_dto = SkillSelectionMetaDTO(
         choose_count=skill_meta_raw["choose_count"],
         background_name=skill_meta_raw["background_name"],
         background_skills=skill_meta_raw["background_skills"],
-        options=[SkillChoiceOptionDTO(**o) for o in skill_meta_raw["options"]],
+        options=enriched_skill_opts,
         default_chosen_skills=skill_meta_raw["default_chosen_skills"],
     )
     if req.chosen_skills is not None:
