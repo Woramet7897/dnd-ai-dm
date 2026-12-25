@@ -17,15 +17,6 @@ from api.schemas import EngineStatusDTO
 router = APIRouter(prefix="/api/engine", tags=["engine"])
 
 
-def is_dev_shell_preview_enabled() -> bool:
-    """
-    TODO(REMOVE-BEFORE-FINAL-RELEASE): Remove /shell-preview and DND_DEV_SHELL_PREVIEW
-    once /scene is implemented in Phase 3.
-    """
-    val = os.environ.get("DND_DEV_SHELL_PREVIEW", "").strip().lower()
-    return val in ("1", "true", "yes")
-
-
 def get_configured_engine() -> str:
     """
     Read the engine explicitly selected by the user ('ollama', 'gemini', or 'groq'),
@@ -85,8 +76,6 @@ def probe_ollama_tags(timeout_sec: float = 0.5) -> Tuple[bool, List[str]]:
 
 @router.get("/status", response_model=EngineStatusDTO)
 def get_engine_status() -> EngineStatusDTO:
-    dev_preview = is_dev_shell_preview_enabled()
-
     # Optional dev-only mock override for screenshot verification without touching real config files
     mock_mode = os.environ.get("DND_DEV_MOCK_ENGINE_STATUS", "").strip().lower()
     if mock_mode == "ollama_ready":
@@ -100,7 +89,6 @@ def get_engine_status() -> EngineStatusDTO:
             ollama_models=[mock_model],
             ready=True,
             status_label=f"Ollama พร้อม · {mock_model}",
-            dev_shell_preview_enabled=dev_preview,
         )
     if mock_mode == "ollama_down":
         mock_model = os.environ.get("OLLAMA_MODEL", "").strip() or llm_handler.DEFAULT_MODEL
@@ -113,7 +101,6 @@ def get_engine_status() -> EngineStatusDTO:
             ollama_models=[],
             ready=False,
             status_label="ติดต่อ Ollama ไม่ได้ · เปิดโปรแกรม Ollama หรือสลับ Engine",
-            dev_shell_preview_enabled=dev_preview,
         )
     if mock_mode == "gemini_nokey":
         return EngineStatusDTO(
@@ -125,7 +112,6 @@ def get_engine_status() -> EngineStatusDTO:
             ollama_models=[],
             ready=False,
             status_label="Gemini · ยังไม่ได้ตั้ง API key",
-            dev_shell_preview_enabled=dev_preview,
         )
 
     configured = get_configured_engine()
@@ -146,8 +132,7 @@ def get_engine_status() -> EngineStatusDTO:
                 ollama_models=[],
                 ready=False,
                 status_label="Gemini · ยังไม่ได้ตั้ง API key",
-                dev_shell_preview_enabled=dev_preview,
-            )
+                )
         if llm_handler._gemini_session_disabled:
             reason = llm_handler._gemini_disabled_reason or "API key ใช้ไม่ได้"
             return EngineStatusDTO(
@@ -159,8 +144,7 @@ def get_engine_status() -> EngineStatusDTO:
                 ollama_models=[],
                 ready=False,
                 status_label=f"Gemini · ตั้งค่าแล้ว ({reason})",
-                dev_shell_preview_enabled=dev_preview,
-            )
+                )
         if now < llm_handler._gemini_cooldown_until:
             rem = max(1, int(llm_handler._gemini_cooldown_until - now))
             return EngineStatusDTO(
@@ -172,8 +156,7 @@ def get_engine_status() -> EngineStatusDTO:
                 ollama_models=[],
                 ready=False,
                 status_label=f"Gemini · ตั้งค่าแล้ว (พักโควตา {rem}s)",
-                dev_shell_preview_enabled=dev_preview,
-            )
+                )
         return EngineStatusDTO(
             configured_engine="gemini",
             active_engine="gemini",
@@ -183,7 +166,6 @@ def get_engine_status() -> EngineStatusDTO:
             ollama_models=[],
             ready=True,
             status_label=f"Gemini · ตั้งค่าแล้ว ({model})",
-            dev_shell_preview_enabled=dev_preview,
         )
 
     if configured == "groq":
@@ -200,8 +182,7 @@ def get_engine_status() -> EngineStatusDTO:
                 ollama_models=[],
                 ready=False,
                 status_label="Groq · ยังไม่ได้ตั้ง API key",
-                dev_shell_preview_enabled=dev_preview,
-            )
+                )
         if llm_handler._groq_session_disabled:
             reason = llm_handler._groq_disabled_reason or "API key ใช้ไม่ได้"
             return EngineStatusDTO(
@@ -213,8 +194,7 @@ def get_engine_status() -> EngineStatusDTO:
                 ollama_models=[],
                 ready=False,
                 status_label=f"Groq · ตั้งค่าแล้ว ({reason})",
-                dev_shell_preview_enabled=dev_preview,
-            )
+                )
         if now < llm_handler._groq_cooldown_until:
             rem = max(1, int(llm_handler._groq_cooldown_until - now))
             return EngineStatusDTO(
@@ -226,8 +206,7 @@ def get_engine_status() -> EngineStatusDTO:
                 ollama_models=[],
                 ready=False,
                 status_label=f"Groq · ตั้งค่าแล้ว (พักโควตา {rem}s)",
-                dev_shell_preview_enabled=dev_preview,
-            )
+                )
         return EngineStatusDTO(
             configured_engine="groq",
             active_engine="groq",
@@ -237,7 +216,6 @@ def get_engine_status() -> EngineStatusDTO:
             ollama_models=[],
             ready=True,
             status_label=f"Groq · ตั้งค่าแล้ว ({model})",
-            dev_shell_preview_enabled=dev_preview,
         )
 
     # Configured engine is local Ollama -> probe Ollama /api/tags
@@ -254,7 +232,6 @@ def get_engine_status() -> EngineStatusDTO:
             ollama_models=[],
             ready=False,
             status_label="ติดต่อ Ollama ไม่ได้ · เปิดโปรแกรม Ollama หรือสลับ Engine",
-            dev_shell_preview_enabled=dev_preview,
         )
 
     if not ollama_models:
@@ -267,7 +244,6 @@ def get_engine_status() -> EngineStatusDTO:
             ollama_models=[],
             ready=False,
             status_label="Ollama เปิดอยู่ · ยังไม่มีโมเดลในเครื่อง",
-            dev_shell_preview_enabled=dev_preview,
         )
 
     return EngineStatusDTO(
@@ -279,7 +255,6 @@ def get_engine_status() -> EngineStatusDTO:
         ollama_models=ollama_models,
         ready=True,
         status_label=f"Ollama พร้อม · {preferred}",
-        dev_shell_preview_enabled=dev_preview,
     )
 
 

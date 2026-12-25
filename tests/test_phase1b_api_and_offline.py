@@ -221,19 +221,6 @@ class TestPhase1BApiAndOffline(unittest.TestCase):
             self.assertEqual(bgr_no["status_label"], "Groq · ยังไม่ได้ตั้ง API key")
             self.assertNotIn("Ollama", bgr_no["status_label"])
 
-    def test_dev_shell_preview_env_flag_gating(self):
-        with patch.dict(os.environ, {"DND_DEV_SHELL_PREVIEW": ""}, clear=False), \
-             patch("api.routers.engine.get_configured_engine", return_value="gemini"), \
-             patch("llm_handler.get_gemini_api_key", return_value=""):
-            r_default = self.client.get("/api/engine/status")
-            self.assertFalse(r_default.json()["dev_shell_preview_enabled"])
-
-        with patch.dict(os.environ, {"DND_DEV_SHELL_PREVIEW": "1"}, clear=False), \
-             patch("api.routers.engine.get_configured_engine", return_value="gemini"), \
-             patch("llm_handler.get_gemini_api_key", return_value=""):
-            r_enabled = self.client.get("/api/engine/status")
-            self.assertTrue(r_enabled.json()["dev_shell_preview_enabled"])
-
     def test_api_narrative_gateway_enforces_no_fallback_prose(self):
         ok_api, issues_api = scan_api_narrative_safety()
         self.assertTrue(ok_api, f"API narrative safety violations: {issues_api}")

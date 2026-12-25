@@ -106,7 +106,6 @@ class EngineStatusDTO(BaseModel):
     ollama_models: List[str] = Field(default_factory=list)
     ready: bool
     status_label: str
-    dev_shell_preview_enabled: bool = False
 
 
 # ── Phase 2: 5-Step Character Creation DTOs ─────────────────────────────────

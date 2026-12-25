@@ -88,7 +88,6 @@ export interface EngineStatusDTO {
   ollama_models: string[];
   ready: boolean;
   status_label: string;
-  dev_shell_preview_enabled: boolean;
 }
 
 // ── Phase 2: Character Creation DTOs ────────────────────────────────────────

@@ -37,7 +37,6 @@ export function StartLoadPage() {
           ollama_models: [],
           ready: false,
           status_label: 'ตรวจสอบสถานะ Engine ไม่สำเร็จ',
-          dev_shell_preview_enabled: false,
         });
       });
 
