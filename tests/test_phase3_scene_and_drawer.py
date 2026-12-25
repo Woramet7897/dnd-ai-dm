@@ -290,7 +290,10 @@ class TestPhase3SceneAndDrawer(unittest.TestCase):
         self.assertEqual(self.client.post("/api/inventory/unequip", json={"item_id": "cursed_amulet"}).status_code, 400)
         self.assertEqual(self.client.post("/api/inventory/drop", json={"item_id": "cursed_amulet"}).status_code, 400)
 
-        # Use healing potion succeeds out of combat
+        # Use healing potion succeeds out of combat & item descriptions are Thai
+        inv_map = {i["item_id"]: i for i in st_res["drawer_inventory"]["items"]}
+        self.assertRegex(inv_map["healing_potion"]["description"], r"[\u0E00-\u0E7F]")
+        self.assertRegex(inv_map["trail_rations"]["description"], r"[\u0E00-\u0E7F]")
         r_use = self.client.post("/api/inventory/use", json={"item_id": "healing_potion"})
         self.assertEqual(r_use.status_code, 200)
 

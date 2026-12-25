@@ -11,16 +11,17 @@ interface InventoryTabProps {
   onNotice: (msg: string) => void;
 }
 
+const CONSUMABLE_TYPES = new Set(['consumable', 'food', 'ration', 'raw_food', 'rotten_food']);
+
 function matchesCategory(item: DrawerItemDTO, category: InventoryCategory): boolean {
   if (category === 'all') return true;
   if (category === 'equipped') return item.equipped;
   if (category === 'gear') return item.type === 'weapon' || item.type === 'wearable';
-  if (category === 'consumable') return item.type === 'consumable' || item.type === 'food';
+  if (category === 'consumable') return CONSUMABLE_TYPES.has(item.type);
   return (
     item.type !== 'weapon' &&
     item.type !== 'wearable' &&
-    item.type !== 'consumable' &&
-    item.type !== 'food'
+    !CONSUMABLE_TYPES.has(item.type)
   );
 }
 
