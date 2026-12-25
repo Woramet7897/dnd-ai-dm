@@ -152,6 +152,58 @@ a:focus-visible {
   flex-direction: column;
 }
 
+/* Viewport-locked authenticated game shell: StatusBar & SideRail stay pinned, only center scrolls */
+.app-shell--framed {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.app-shell--framed .status-bar {
+  flex-shrink: 0;
+  z-index: 30;
+}
+
+.app-shell--framed .app-shell__body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-shell--framed .side-rail {
+  height: 100%;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+.app-shell--framed .app-shell__main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-shell--framed .drawer-panel {
+  height: 100%;
+  min-height: 0;
+}
+
+.app-shell--framed .app-shell__main,
+.app-shell--framed .side-rail,
+.scene-scroll-area,
+.npc-scroll-area {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.prose-bold {
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
 /* Top Status Bar (Set 1 authoritative) */
 .status-bar {
   display: flex;
@@ -588,6 +640,10 @@ a:focus-visible {
 
   .app-shell__body {
     padding-bottom: 68px;
+  }
+
+  .app-shell--framed .app-shell__body {
+    padding-bottom: 60px;
   }
 
   .mobile-nav {
@@ -1595,17 +1651,33 @@ a:focus-visible {
 .scene-page {
   width: 100%;
   flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
   display: flex;
   justify-content: center;
-  padding: 24px 24px 104px;
+  padding: 20px 24px 16px;
 }
 
 .scene-container {
   width: 100%;
   max-width: 710px;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scene-scroll-area {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 16px;
+  padding-right: 6px;
+  padding-bottom: 8px;
 }
 
 .scene-header {
@@ -1901,16 +1973,15 @@ a:focus-visible {
 }
 
 .action-composer {
-  position: sticky;
-  bottom: 12px;
-  z-index: 15;
+  position: static;
+  flex-shrink: 0;
   padding: 8px;
   background-color: var(--bg-header);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xl);
   display: flex;
   gap: 8px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
 }
 
 .action-composer__input {
@@ -2495,7 +2566,8 @@ a:focus-visible {
 /* Mobile bottom sheet drawer (< 768px) */
 @media (max-width: 767px) {
   .scene-page {
-    padding: 16px 12px 120px;
+    height: 100%;
+    padding: 12px 12px 10px;
   }
 
   .narrative-card {
@@ -2512,7 +2584,7 @@ a:focus-visible {
   }
 
   .action-composer {
-    bottom: 72px;
+    position: static;
   }
 
   .drawer-panel {
@@ -3780,6 +3852,45 @@ button.tag-pill:hover:not(:disabled),
 }
 
 /* NPC & Pickpocket */
+.page-wrap--npc {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  padding: 20px 28px 16px;
+}
+
+.page-wrap--npc .npc-layout {
+  height: 100%;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.page-wrap--npc .npc-main {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  gap: 12px;
+}
+
+.npc-scroll-area {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 6px;
+  padding-bottom: 8px;
+}
+
+.page-wrap--npc .npc-sidebar {
+  position: static;
+  align-self: start;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
 .npc-layout {
   width: 100%;
   max-width: 1040px;
@@ -4495,6 +4606,19 @@ button.tag-pill:hover:not(:disabled),
 
   .npc-sidebar {
     position: static;
+  }
+
+  .page-wrap--npc {
+    height: auto;
+    overflow: visible;
+    padding: 16px 16px 32px;
+  }
+
+  .page-wrap--npc .npc-layout,
+  .page-wrap--npc .npc-main,
+  .npc-scroll-area {
+    height: auto;
+    overflow: visible;
   }
 }
 

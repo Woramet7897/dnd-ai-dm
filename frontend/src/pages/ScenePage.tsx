@@ -9,6 +9,7 @@ import {
 } from '../api/client';
 import { RollModal } from '../components/scene/RollModal';
 import { SceneRunStatus, StreamStatusBanner } from '../components/scene/StreamStatusBanner';
+import { ProseText } from '../components/shared/ProseText';
 import { useGame } from '../context/GameContext';
 
 const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
@@ -32,6 +33,14 @@ export function ScenePage() {
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const logLen = sceneState?.narrative_log?.length ?? 0;
+
+  useEffect(() => {
+    const el = scrollAreaRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [logLen, streamingText]);
 
   useEffect(() => {
     if (session?.active) {
@@ -254,7 +263,8 @@ export function ScenePage() {
   return (
     <div className="scene-page">
       <div className="scene-container">
-        <header className="scene-header">
+        <div className="scene-scroll-area" ref={scrollAreaRef}>
+          <header className="scene-header">
           <h1 className={`scene-header__title ${isThaiLoc ? '' : 'en-display'}`}>
             {locName}
           </h1>
@@ -383,7 +393,7 @@ export function ScenePage() {
 
           {logEntries.length === 0 && !streamingText && (
             <p className="narrative-entry__prose th-prose">
-              {sceneState?.room_description || session.room_description}
+              <ProseText text={sceneState?.room_description || session.room_description} />
             </p>
           )}
 
@@ -395,7 +405,9 @@ export function ScenePage() {
               </div>
             ) : (
               <div key={idx} className="narrative-entry">
-                <p className="narrative-entry__prose th-prose">{entry.content}</p>
+                <p className="narrative-entry__prose th-prose">
+                  <ProseText text={entry.content} />
+                </p>
                 <div className="narrative-entry__tools">
                   <button
                     type="button"
@@ -412,10 +424,11 @@ export function ScenePage() {
           {streamingText && (
             <div className="narrative-entry">
               <p className="narrative-entry__prose th-prose">
-                {streamingText}
-                {(runStatus === 'narrating' || runStatus === 'long_wait') && (
-                  <span className="stream-cursor" aria-hidden="true">▍</span>
-                )}
+                <ProseText text={streamingText}>
+                  {(runStatus === 'narrating' || runStatus === 'long_wait') && (
+                    <span className="stream-cursor" aria-hidden="true">▍</span>
+                  )}
+                </ProseText>
               </p>
             </div>
           )}
@@ -484,8 +497,9 @@ export function ScenePage() {
             </div>
           )}
         </section>
+        </div>
 
-        {/* Sticky Bottom Action Composer */}
+        {/* Pinned Bottom Action Composer (never overlaps prose) */}
         <form
           className="action-composer"
           onSubmit={(ev) => {

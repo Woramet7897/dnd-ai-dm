@@ -9,6 +9,7 @@ import {
 } from '../api/client';
 import { SceneRunStatus, StreamStatusBanner } from '../components/scene/StreamStatusBanner';
 import { D20Die } from '../components/shared/D20Die';
+import { ProseText } from '../components/shared/ProseText';
 import { useGame } from '../context/GameContext';
 
 export function NpcPage() {
@@ -37,6 +38,14 @@ export function NpcPage() {
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const dialogueLen = npcState?.dialogue_log?.length ?? 0;
+
+  useEffect(() => {
+    const el = scrollAreaRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [dialogueLen, streamingText, id]);
 
   const stopTimer = () => {
     if (timerRef.current !== null) {
@@ -358,7 +367,7 @@ export function NpcPage() {
   }
 
   return (
-    <div className="page-wrap">
+    <div className="page-wrap page-wrap--npc">
       <div className="npc-layout">
         <div className="npc-main">
           <div className="page-topbar">
@@ -368,6 +377,7 @@ export function NpcPage() {
             <span className="tag-pill">{npcState.location_name}</span>
           </div>
 
+          <div className="npc-scroll-area" ref={scrollAreaRef}>
           {/* NpcHeader (D2 signed attitude + secret threshold from backend) */}
           <section className="npc-header-card">
             <div className="npc-header-card__top">
@@ -434,14 +444,15 @@ export function NpcPage() {
                 </div>
               ) : (
                 <p key={idx} className="narrative-entry__prose th-prose">
-                  {entry.content}
+                  <ProseText text={entry.content} />
                 </p>
               ),
             )}
             {streamingText && (
               <p className="narrative-entry__prose th-prose">
-                {streamingText}
-                <span className="stream-cursor">|</span>
+                <ProseText text={streamingText}>
+                  <span className="stream-cursor">|</span>
+                </ProseText>
               </p>
             )}
           </section>
@@ -476,8 +487,9 @@ export function NpcPage() {
               ))}
             </div>
           )}
+          </div>
 
-          {/* Freeform talk composer */}
+          {/* Freeform talk composer (pinned cleanly at bottom, never overlaps prose) */}
           <form
             className="action-composer"
             onSubmit={(e) => {

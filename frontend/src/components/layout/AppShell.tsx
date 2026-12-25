@@ -100,7 +100,7 @@ export function AppShell() {
           : 'scene';
 
   return (
-    <div className="app-shell">
+    <div className="app-shell app-shell--framed">
       <StatusBar
         player={session.player}
         pendingLevelUpChoices={pendingLvlChoices}
