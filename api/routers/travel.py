@@ -43,6 +43,9 @@ def move_to_direction(req: TravelMoveRequest) -> TravelMoveResponse:
 
     dest_name = str(dest.get("name") or dest.get("id") or "")
     dest_desc = str(dest.get("description") or "").strip()
+    # Clear stale suggestions from the previous room/NPC conversation
+    world["action_suggestions"] = []
+    world["suggestions_status"] = "missing"
     world.setdefault("narrative_log", []).append({
         "role": "assistant",
         "content": f"เดินทางมาถึง {dest_name}" + (f"\n\n{dest_desc}" if dest_desc else ""),

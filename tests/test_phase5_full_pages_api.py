@@ -157,6 +157,12 @@ class TestPhase5FullPagesAPI(unittest.TestCase):
         ra = self.client.post(f"/api/town/board/{med['id']}/accept")
         self.assertEqual(ra.status_code, 200)
         self.assertTrue(any(q["id"] == med["id"] for q in world["quest_log"]["side"]))
+        # Drawer quest card should include both Gold and XP reward from notice_board
+        drawer_q = next(
+            q for q in ra.json()["state"]["drawer_quests"]["quests"] if q["id"] == med["id"]
+        )
+        self.assertIn("45 G", drawer_q["reward_text"])
+        self.assertIn("75 XP", drawer_q["reward_text"])
 
         # Outside town -> inaccessible & buy rejected
         world["current_location"] = "forest_edge"
@@ -167,6 +173,8 @@ class TestPhase5FullPagesAPI(unittest.TestCase):
 
     def test_travel_exits_move_and_combat_lock(self):
         _, world = self._seed("town_riverside")
+        world["action_suggestions"] = ["Old NPC suggestion"]
+        world["suggestions_status"] = "ok"
 
         rt = self.client.get("/api/travel")
         self.assertEqual(rt.status_code, 200)
@@ -179,6 +187,9 @@ class TestPhase5FullPagesAPI(unittest.TestCase):
         self.assertEqual(rm.status_code, 200)
         self.assertEqual(world["current_location"], "forest_edge")
         self.assertEqual(world["game_time"]["steps_since_period_start"], 1)
+        # Moving clears stale suggestions from the previous room/NPC
+        self.assertEqual(world["action_suggestions"], [])
+        self.assertEqual(world["suggestions_status"], "missing")
 
         # Active combat locks travel
         cm.start_combat(["goblin_scout"], session_store.get_session()[1], world)

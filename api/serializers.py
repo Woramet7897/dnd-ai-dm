@@ -1511,6 +1511,13 @@ def serialize_drawer_quests(
     q_log = world.get("quest_log") if isinstance(world.get("quest_log"), dict) else {}
     quests: List[DrawerQuestDTO] = []
 
+    nb_entries = (world.get("notice_board") or {}).get("entries") or []
+    nb_by_id = {
+        str(e.get("id")): e
+        for e in nb_entries
+        if isinstance(e, dict) and e.get("id")
+    }
+
     for cat in ("main", "side"):
         for q in q_log.get(cat) or []:
             if not isinstance(q, dict):
@@ -1523,10 +1530,20 @@ def serialize_drawer_quests(
                 for o in (q.get("objectives") or [])
                 if isinstance(o, dict)
             ]
-            reward_text = None
+            q_id = str(q.get("id") or q.get("title") or "")
+            nb_ref = nb_by_id.get(q_id) or {}
+            reward_parts = []
             r_gold = q.get("reward_gold")
+            if not (isinstance(r_gold, (int, float)) and r_gold > 0):
+                r_gold = nb_ref.get("reward_gold")
             if isinstance(r_gold, (int, float)) and r_gold > 0:
-                reward_text = format_gsc(int(r_gold))
+                reward_parts.append(format_gsc(int(r_gold)))
+            r_xp = q.get("reward_xp")
+            if not (isinstance(r_xp, (int, float)) and r_xp > 0):
+                r_xp = nb_ref.get("reward_xp")
+            if isinstance(r_xp, (int, float)) and r_xp > 0:
+                reward_parts.append(f"{int(r_xp)} XP")
+            reward_text = " · ".join(reward_parts) if reward_parts else None
             loc_id = q.get("location_id")
             loc_name = None
             if loc_id:
