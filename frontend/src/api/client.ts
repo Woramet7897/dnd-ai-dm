@@ -77,6 +77,8 @@ export interface GameSessionDTO {
   room_description: string;
   day: number;
   period_th: string;
+  weather?: string;
+  weather_th?: string;
   context_flags: ShellContextFlagsDTO;
 }
 
@@ -384,6 +386,13 @@ export interface DrawerClassResourceDTO {
   recharge_th: string;
 }
 
+export interface FactionRepDTO {
+  id: string;
+  name_th: string;
+  score: number;
+  standing_th: string;
+}
+
 export interface DrawerCharacterDTO {
   name: string;
   level: number;
@@ -406,6 +415,7 @@ export interface DrawerCharacterDTO {
   proficient_skills: string[];
   active_conditions: string[];
   class_resources?: DrawerClassResourceDTO[];
+  factions?: FactionRepDTO[];
 }
 
 export interface DrawerItemDTO {
@@ -539,6 +549,7 @@ export interface SceneStateDTO {
   undo_available?: boolean;
   undo_depth?: number;
   undo_last_action?: string | null;
+  last_trap_message?: string | null;
 }
 
 export interface AskDmHistoryItem {
@@ -972,6 +983,10 @@ export interface ShopDTO {
   closed_reason: string | null;
   items_for_sale: ShopItemDTO[];
   sellable_items: SellableItemDTO[];
+  can_haggle_today?: boolean;
+  haggle_discount_pct?: number;
+  secret_unlocked?: boolean;
+  guild_discount_active?: boolean;
 }
 
 export interface NoticeBoardCardDTO {
@@ -1094,6 +1109,7 @@ export interface TravelMoveResponse {
   message_th: string;
   destination_name: string;
   combat_started: boolean;
+  last_trap_message?: string | null;
   travel: TravelStateDTO;
   state: SceneStateDTO;
 }
@@ -1614,6 +1630,11 @@ export const apiClient = {
     requestJson<TownActionResponse>(`/api/town/shops/${encodeURIComponent(shopId)}/sell`, {
       method: 'POST',
       body: JSON.stringify({ item_id }),
+    }),
+  haggleShop: (shopId: string, skill: 'Persuasion' | 'Deception' | 'Intimidation') =>
+    requestJson<TownActionResponse>(`/api/town/shops/${encodeURIComponent(shopId)}/haggle`, {
+      method: 'POST',
+      body: JSON.stringify({ skill }),
     }),
   requestMediationQuest: () =>
     requestJson<TownActionResponse>('/api/town/board/mediation', { method: 'POST' }),

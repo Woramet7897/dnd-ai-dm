@@ -136,6 +136,7 @@ def respond_to_camp_dialogue(
         comp_state["last_discussion_topic"] = topic
 
     bond_summary = get_party_bond_bonuses(world_state)
+    consequence = evaluate_companion_approval_consequences(companion_id, world_state)
 
     logger.info(
         f"respond_to_camp_dialogue: companion '{companion_id}' {resp_lower} -> "
@@ -151,7 +152,63 @@ def respond_to_camp_dialogue(
         "last_discussion_topic": comp_state.get("last_discussion_topic"),
         "secret_unlocked": new_approval >= 75,
         "bond_summary": bond_summary,
+        "consequence": consequence,
     }
+
+
+def evaluate_companion_approval_consequences(
+    companion_id: str,
+    world_state: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Evaluate real gameplay consequences for companion approval thresholds:
+      - approval >= 75: unlocks one-time personal side quest in quest_log["side"]
+      - 11 <= approval <= 20: flags departure warning
+      - approval <= 10: companion leaves party (if not currently in combat)
+    """
+    comp_state = get_companion_approval(world_state, companion_id)
+    app_val = int(comp_state.get("approval", 50))
+    companions = world_state.get("party", {}).get("companions", [])
+    comp = next((c for c in companions if isinstance(c, dict) and (c.get("id") == companion_id or c.get("name") == companion_id)), None)
+    comp_name = str(comp.get("name") if isinstance(comp, dict) else companion_id)
+
+    result: Dict[str, Any] = {
+        "companion_id": companion_id,
+        "approval": app_val,
+        "personal_quest_unlocked": False,
+        "personal_quest_id": None,
+        "departure_warning": False,
+        "departed": False,
+        "message_th": None,
+    }
+
+    if app_val >= 75 and not comp_state.get("personal_quest_unlocked"):
+        q_id = f"personal_{companion_id}"
+        side_list = world_state.setdefault("quest_log", {}).setdefault("side", [])
+        if isinstance(side_list, list):
+            if not any(isinstance(q, dict) and q.get("id") == q_id for q in side_list):
+                side_list.append({
+                    "id": q_id,
+                    "title": f"เรื่องส่วนตัวของ {comp_name}",
+                    "status": "active",
+                    "giver": comp_name,
+                    "objectives": [{"text": f"พูดคุยและช่วยเหลือ {comp_name} สะสางอดีตที่ค้างคา", "done": False}],
+                    "reward_gold": 35,
+                })
+        comp_state["personal_quest_unlocked"] = True
+        result["personal_quest_unlocked"] = True
+        result["personal_quest_id"] = q_id
+        result["message_th"] = f"{comp_name} ไว้วางใจคุณมากจนปลดล็อกเควสส่วนตัว: เรื่องส่วนตัวของ {comp_name}"
+    elif app_val <= 10 and comp is not None and world_state.get("combat_state") is None:
+        dismiss_companion(companion_id, world_state)
+        result["departed"] = True
+        result["message_th"] = f"{comp_name} หมดความอดทนและออกจากปาร์ตี้ไปแล้ว!"
+    elif 11 <= app_val <= 20:
+        comp_state["departure_warning"] = True
+        result["departure_warning"] = True
+        result["message_th"] = f"คำเตือน: {comp_name} ไม่พอใจอย่างมากและอาจออกจากปาร์ตี้!"
+
+    return result
 
 
 def get_companion_bond_perk(companion: Dict[str, Any], approval: int) -> Optional[Dict[str, Any]]:

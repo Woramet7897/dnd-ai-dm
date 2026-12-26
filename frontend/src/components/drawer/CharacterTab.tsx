@@ -134,6 +134,26 @@ export function CharacterTab({ character }: CharacterTabProps) {
           </div>
         </div>
       )}
+
+      {(character.factions?.length ?? 0) > 0 && (
+        <div className="drawer-block">
+          <div className="drawer-block__label">ชื่อเสียงแต่ละฝ่าย</div>
+          <div className="drawer-factions-list">
+            {(character.factions ?? []).map((f) => (
+              <div key={f.id} className="drawer-faction-row">
+                <span className="drawer-faction-row__name">{f.name_th}</span>
+                <span
+                  className={`tag-pill tabular-nums ${
+                    f.score >= 20 ? 'tag-pill--safe' : f.score <= -20 ? 'tag-pill--danger' : ''
+                  }`}
+                >
+                  {f.score >= 0 ? `+${f.score}` : f.score} · {f.standing_th}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -310,6 +310,9 @@ export function ScenePage() {
             )}
             <span className="tag-pill">
               วันที่ {sceneState?.session.day ?? session.day} · {sceneState?.session.period_th ?? session.period_th}
+              {(sceneState?.session.weather_th ?? session.weather_th)
+                ? ` · ${sceneState?.session.weather_th ?? session.weather_th}`
+                : ''}
             </span>
           </div>
         </header>
@@ -320,6 +323,12 @@ export function ScenePage() {
             <button type="button" className="btn-ghost btn-sm" onClick={() => setToast(null)}>
               ปิด
             </button>
+          </div>
+        )}
+
+        {sceneState?.last_trap_message && (
+          <div className="stream-banner stream-banner--warn" role="status">
+            <span>{sceneState.last_trap_message}</span>
           </div>
         )}
 

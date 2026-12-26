@@ -145,6 +145,65 @@ def _player_attacks(player_state: Dict[str, Any]) -> List[Dict[str, Any]]:
     ]
 
 
+BOSS_PHASE_CONFIGS: Dict[str, Dict[str, Any]] = {
+    "goblin_boss": {"surface": "fire", "temp_hp": 10, "name_th": "หัวหน้าก็อบลินคลุ้มคลั่ง"},
+    "bandit_captain": {"surface": "grease", "temp_hp": 10, "name_th": "กัปตันโจรระดมกลอุบาย"},
+    "ogre": {"surface": "acid", "temp_hp": 12, "name_th": "ยักษ์ออร์กรคลั่ง"},
+    "high_cultist_malakor": {"surface": "fire", "temp_hp": 12, "name_th": "นักบวชทมิฬมาลาคอร์ปลดผนึกพลัง"},
+}
+
+
+def check_and_trigger_boss_phase(
+    enemy: Dict[str, Any],
+    combat_state: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """
+    Multi-phase boss trigger: when a boss drops to <= 50% HP (still alive),
+    once per combat grants Temp HP, boosts attack bonuses +1, and applies a room surface.
+    """
+    if not isinstance(enemy, dict) or enemy.get("_phase2_triggered"):
+        return None
+    hp = enemy.get("hp") or {}
+    hp_cur = int(hp.get("current", 0) or 0)
+    hp_max = max(1, int(hp.get("max", 1) or 1))
+    if hp_cur <= 0 or hp_cur > hp_max // 2:
+        return None
+
+    eid = str(enemy.get("id") or "").lower()
+    mid = str(enemy.get("monster_id") or "").lower()
+    matched_cfg = None
+    for bkey, cfg in BOSS_PHASE_CONFIGS.items():
+        if bkey == mid or eid.startswith(bkey):
+            matched_cfg = cfg
+            break
+    if matched_cfg is None and enemy.get("is_boss"):
+        matched_cfg = {"surface": "fire", "temp_hp": 10, "name_th": f"{enemy.get('name', 'บอส')}เข้าสู่เฟส 2"}
+    if matched_cfg is None:
+        return None
+
+    enemy["_phase2_triggered"] = True
+    thp = int(matched_cfg["temp_hp"])
+    hp["temp"] = max(int(hp.get("temp", 0) or 0), thp)
+    enemy["temp_hp"] = hp["temp"]
+    for atk in enemy.get("attacks") or []:
+        if isinstance(atk, dict):
+            atk["attack_bonus"] = int(atk.get("attack_bonus", 0) or 0) + 1
+
+    import combat_manager
+    surf = str(matched_cfg["surface"])
+    combat_manager.apply_surface(combat_state, surf, duration=3)
+    msg = f"เฟส 2! {matched_cfg['name_th']} ได้รับเกราะ +{thp} Temp HP, โจมตี +1 และเปลี่ยนพื้นผิวเป็น {surf}!"
+    return {
+        "action_type": "boss_phase",
+        "attacker_id": enemy.get("id", "boss"),
+        "attacker_name": enemy.get("name", "Boss"),
+        "surface_applied": surf,
+        "temp_hp_granted": thp,
+        "narration": msg,
+        "skipped": False,
+    }
+
+
 def start_combat(
     enemy_ids: List[str],
     player_state: Dict[str, Any],
@@ -242,11 +301,18 @@ def start_combat(
     turn_order = [c["id"] for c in all_combatants]
 
     room_hazards = []
+    initial_surface: Dict[str, Any] = {"type": None, "duration": 0}
     if world_state:
         import dungeon_manager
         c_room = dungeon_manager.get_current_room(world_state)
         if c_room:
             room_hazards = list(c_room.get("hazards", []))
+            p_surf = dungeon_manager.get_room_surface(world_state, world_state.get("current_location"), c_room)
+            if p_surf:
+                cur_w = dungeon_manager.get_current_weather(world_state)["id"]
+                is_outdoor = c_room.get("type") in ("town", "wilderness")
+                if not (is_outdoor and p_surf == "fire" and cur_w in ("rain", "storm")):
+                    initial_surface = {"type": p_surf, "duration": 5}
 
     combat_state: Dict[str, Any] = {
         "round":                  1,
@@ -258,7 +324,7 @@ def start_combat(
         "round_log":              [],
         "status":                 "active",
         "outcome":                None,
-        "room_surface":           {"type": None, "duration": 0},
+        "room_surface":           initial_surface,
         "smoke_active":           False,
         "smoke_duration":         0,
         "room_hazards":           room_hazards,
@@ -439,6 +505,12 @@ def resolve_companion_turn(
     if not attacks:
         return {"attacker_id": companion["id"], "attacker_name": companion.get("name", ""),
                 "skipped": True, "reason": "no_attacks"}
+
+    # High-approval bond combat bonus: once per combat, Trusted companion (approval >= 75) gets Advantage!
+    c_app = int(companion.get("approval", 50) or 50)
+    if c_app >= 75 and not companion.get("_bond_advantage_used"):
+        companion["_bond_advantage_used"] = True
+        combat_manager.apply_condition(companion, "vow_of_enmity", duration=1)
 
     return combat_manager.resolve_attack(companion, target, attacks[0], combat_state=combat_state)
 
@@ -669,6 +741,14 @@ def check_combat_end(combat_state: Dict[str, Any], world_state: Optional[Dict[st
                                 if e_name not in r_npcs and npc_slug not in r_npcs:
                                     r_npcs.append(npc_slug)
             enemy_names = [e.get("monster_id", e.get("id", "")) for e in enemies]
+            if any("bandit" in str(en).lower() for en in enemy_names):
+                import dungeon_manager
+                dungeon_manager.adjust_faction_reputation(world_state, "riverside_guard", 10, "Defeated bandits")
+                dungeon_manager.adjust_faction_reputation(world_state, "redcloak_bandits", -15, "Defeated bandits")
+            if any("cultist" in str(en).lower() for en in enemy_names):
+                import dungeon_manager
+                dungeon_manager.adjust_faction_reputation(world_state, "riverside_guard", 10, "Defeated cultists")
+                dungeon_manager.adjust_faction_reputation(world_state, "cult_of_the_abyss", -15, "Defeated cultists")
             nb = world_state.get("notice_board", {})
             for entry in list(nb.get("entries", [])):
                 if entry.get("type") == "bounty" and entry.get("status") == "accepted":
@@ -769,6 +849,11 @@ def resolve_round(
                 step_ai_toward_target(combat_state, str(combatant["id"]), str(result["target_id"]), max_steps=2)
 
         round_results.append(result)
+
+    for e in enemies:
+        bp_event = check_and_trigger_boss_phase(e, combat_state)
+        if bp_event:
+            round_results.append(bp_event)
 
     import state_manager
     if player_c.get("hp", {}).get("current", 0) <= 0:

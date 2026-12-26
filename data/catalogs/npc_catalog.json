@@ -9,14 +9,35 @@
     "passive_perception": 13,
     "gold": 25,
     "inventory": [
-      {"item_id": "healing_potion", "quantity": 1},
-      {"item_id": "longsword", "quantity": 1}
+      {
+        "item_id": "healing_potion",
+        "quantity": 1
+      },
+      {
+        "item_id": "longsword",
+        "quantity": 1
+      }
     ],
-    "hp": {"current": 32, "max": 32},
+    "hp": {
+      "current": 32,
+      "max": 32
+    },
     "ac": 16,
-    "stats": {"STR": 16, "DEX": 12, "CON": 14, "INT": 11, "WIS": 14, "CHA": 13},
+    "stats": {
+      "STR": 16,
+      "DEX": 12,
+      "CON": 14,
+      "INT": 11,
+      "WIS": 14,
+      "CHA": 13
+    },
     "attacks": [
-      {"name": "Captain's Longsword", "attack_bonus": 5, "damage": "1d8+3", "damage_type": "slashing"}
+      {
+        "name": "Captain's Longsword",
+        "attack_bonus": 5,
+        "damage": "1d8+3",
+        "damage_type": "slashing"
+      }
     ],
     "approval": 50
   },
@@ -30,16 +51,41 @@
     "passive_perception": 13,
     "gold": 25,
     "inventory": [
-      {"item_id": "healing_potion", "quantity": 2},
-      {"item_id": "antitoxin", "quantity": 1}
+      {
+        "item_id": "healing_potion",
+        "quantity": 2
+      },
+      {
+        "item_id": "antitoxin",
+        "quantity": 1
+      }
     ],
-    "hp": {"current": 14, "max": 14},
+    "hp": {
+      "current": 14,
+      "max": 14
+    },
     "ac": 11,
-    "stats": {"STR": 8, "DEX": 12, "CON": 12, "INT": 15, "WIS": 16, "CHA": 12},
+    "stats": {
+      "STR": 8,
+      "DEX": 12,
+      "CON": 12,
+      "INT": 15,
+      "WIS": 16,
+      "CHA": 12
+    },
     "attacks": [
-      {"name": "Walking Staff", "attack_bonus": 2, "damage": "1d6", "damage_type": "bludgeoning"}
+      {
+        "name": "Walking Staff",
+        "attack_bonus": 2,
+        "damage": "1d6",
+        "damage_type": "bludgeoning"
+      }
     ],
-    "approval": 55
+    "approval": 55,
+    "active_periods": [
+      "morning",
+      "afternoon"
+    ]
   },
   "travelling_merchant": {
     "id": "travelling_merchant",
@@ -51,15 +97,39 @@
     "passive_perception": 13,
     "gold": 25,
     "inventory": [
-      {"item_id": "healing_potion", "quantity": 1},
-      {"item_id": "torch", "quantity": 2},
-      {"item_id": "rope", "quantity": 1}
+      {
+        "item_id": "healing_potion",
+        "quantity": 1
+      },
+      {
+        "item_id": "torch",
+        "quantity": 2
+      },
+      {
+        "item_id": "rope",
+        "quantity": 1
+      }
     ],
-    "hp": {"current": 18, "max": 18},
+    "hp": {
+      "current": 18,
+      "max": 18
+    },
     "ac": 12,
-    "stats": {"STR": 10, "DEX": 14, "CON": 12, "INT": 13, "WIS": 12, "CHA": 16},
+    "stats": {
+      "STR": 10,
+      "DEX": 14,
+      "CON": 12,
+      "INT": 13,
+      "WIS": 12,
+      "CHA": 16
+    },
     "attacks": [
-      {"name": "Concealed Dagger", "attack_bonus": 4, "damage": "1d4+2", "damage_type": "piercing"}
+      {
+        "name": "Concealed Dagger",
+        "attack_bonus": 4,
+        "damage": "1d4+2",
+        "damage_type": "piercing"
+      }
     ],
     "approval": 50
   },
@@ -73,14 +143,35 @@
     "passive_perception": 13,
     "gold": 25,
     "inventory": [
-      {"item_id": "mace", "quantity": 1},
-      {"item_id": "torch", "quantity": 1}
+      {
+        "item_id": "mace",
+        "quantity": 1
+      },
+      {
+        "item_id": "torch",
+        "quantity": 1
+      }
     ],
-    "hp": {"current": 28, "max": 28},
+    "hp": {
+      "current": 28,
+      "max": 28
+    },
     "ac": 15,
-    "stats": {"STR": 15, "DEX": 10, "CON": 14, "INT": 10, "WIS": 13, "CHA": 9},
+    "stats": {
+      "STR": 15,
+      "DEX": 10,
+      "CON": 14,
+      "INT": 10,
+      "WIS": 13,
+      "CHA": 9
+    },
     "attacks": [
-      {"name": "Warden's Mace", "attack_bonus": 4, "damage": "1d6+2", "damage_type": "bludgeoning"}
+      {
+        "name": "Warden's Mace",
+        "attack_bonus": 4,
+        "damage": "1d6+2",
+        "damage_type": "bludgeoning"
+      }
     ],
     "approval": 40
   },
@@ -94,14 +185,35 @@
     "passive_perception": 13,
     "gold": 25,
     "inventory": [
-      {"item_id": "healing_potion", "quantity": 1},
-      {"item_id": "trail_rations", "quantity": 2}
+      {
+        "item_id": "healing_potion",
+        "quantity": 1
+      },
+      {
+        "item_id": "trail_rations",
+        "quantity": 2
+      }
     ],
-    "hp": {"current": 20, "max": 20},
+    "hp": {
+      "current": 20,
+      "max": 20
+    },
     "ac": 12,
-    "stats": {"STR": 12, "DEX": 14, "CON": 14, "INT": 12, "WIS": 14, "CHA": 16},
+    "stats": {
+      "STR": 12,
+      "DEX": 14,
+      "CON": 14,
+      "INT": 12,
+      "WIS": 14,
+      "CHA": 16
+    },
     "attacks": [
-      {"name": "Heavy Tankard", "attack_bonus": 3, "damage": "1d4+1", "damage_type": "bludgeoning"}
+      {
+        "name": "Heavy Tankard",
+        "attack_bonus": 3,
+        "damage": "1d4+1",
+        "damage_type": "bludgeoning"
+      }
     ],
     "approval": 60
   },
@@ -115,16 +227,42 @@
     "passive_perception": 13,
     "gold": 25,
     "inventory": [
-      {"item_id": "rapier", "quantity": 1},
-      {"item_id": "healing_potion", "quantity": 1}
+      {
+        "item_id": "rapier",
+        "quantity": 1
+      },
+      {
+        "item_id": "healing_potion",
+        "quantity": 1
+      }
     ],
-    "hp": {"current": 22, "max": 22},
+    "hp": {
+      "current": 22,
+      "max": 22
+    },
     "ac": 14,
-    "stats": {"STR": 10, "DEX": 16, "CON": 12, "INT": 13, "WIS": 12, "CHA": 17},
+    "stats": {
+      "STR": 10,
+      "DEX": 16,
+      "CON": 12,
+      "INT": 13,
+      "WIS": 12,
+      "CHA": 17
+    },
     "attacks": [
-      {"name": "Dueling Rapier", "attack_bonus": 5, "damage": "1d8+3", "damage_type": "piercing"}
+      {
+        "name": "Dueling Rapier",
+        "attack_bonus": 5,
+        "damage": "1d8+3",
+        "damage_type": "piercing"
+      }
     ],
-    "approval": 60
+    "approval": 60,
+    "active_periods": [
+      "afternoon",
+      "evening",
+      "night"
+    ]
   },
   "hooded_stranger": {
     "id": "hooded_stranger",
@@ -136,16 +274,41 @@
     "passive_perception": 13,
     "gold": 25,
     "inventory": [
-      {"item_id": "dagger", "quantity": 2},
-      {"item_id": "thieves_tools", "quantity": 1}
+      {
+        "item_id": "dagger",
+        "quantity": 2
+      },
+      {
+        "item_id": "thieves_tools",
+        "quantity": 1
+      }
     ],
-    "hp": {"current": 24, "max": 24},
+    "hp": {
+      "current": 24,
+      "max": 24
+    },
     "ac": 15,
-    "stats": {"STR": 11, "DEX": 16, "CON": 12, "INT": 14, "WIS": 14, "CHA": 13},
+    "stats": {
+      "STR": 11,
+      "DEX": 16,
+      "CON": 12,
+      "INT": 14,
+      "WIS": 14,
+      "CHA": 13
+    },
     "attacks": [
-      {"name": "Shadow Dagger", "attack_bonus": 5, "damage": "1d4+3", "damage_type": "piercing"}
+      {
+        "name": "Shadow Dagger",
+        "attack_bonus": 5,
+        "damage": "1d4+3",
+        "damage_type": "piercing"
+      }
     ],
-    "approval": 45
+    "approval": 45,
+    "active_periods": [
+      "evening",
+      "night"
+    ]
   },
   "druid_elowen": {
     "id": "druid_elowen",
@@ -157,14 +320,35 @@
     "passive_perception": 13,
     "gold": 25,
     "inventory": [
-      {"item_id": "healing_potion", "quantity": 2},
-      {"item_id": "wild_vegetables", "quantity": 2}
+      {
+        "item_id": "healing_potion",
+        "quantity": 2
+      },
+      {
+        "item_id": "wild_vegetables",
+        "quantity": 2
+      }
     ],
-    "hp": {"current": 26, "max": 26},
+    "hp": {
+      "current": 26,
+      "max": 26
+    },
     "ac": 14,
-    "stats": {"STR": 10, "DEX": 14, "CON": 14, "INT": 12, "WIS": 17, "CHA": 13},
+    "stats": {
+      "STR": 10,
+      "DEX": 14,
+      "CON": 14,
+      "INT": 12,
+      "WIS": 17,
+      "CHA": 13
+    },
     "attacks": [
-      {"name": "Thorn Quarterstaff", "attack_bonus": 5, "damage": "1d8+3", "damage_type": "bludgeoning"}
+      {
+        "name": "Thorn Quarterstaff",
+        "attack_bonus": 5,
+        "damage": "1d8+3",
+        "damage_type": "bludgeoning"
+      }
     ],
     "approval": 55
   },
@@ -178,13 +362,31 @@
     "passive_perception": 13,
     "gold": 25,
     "inventory": [
-      {"item_id": "healing_potion", "quantity": 1}
+      {
+        "item_id": "healing_potion",
+        "quantity": 1
+      }
     ],
-    "hp": {"current": 12, "max": 16},
+    "hp": {
+      "current": 12,
+      "max": 16
+    },
     "ac": 10,
-    "stats": {"STR": 9, "DEX": 11, "CON": 11, "INT": 13, "WIS": 12, "CHA": 14},
+    "stats": {
+      "STR": 9,
+      "DEX": 11,
+      "CON": 11,
+      "INT": 13,
+      "WIS": 12,
+      "CHA": 14
+    },
     "attacks": [
-      {"name": "Improvised Strike", "attack_bonus": 1, "damage": "1d4", "damage_type": "bludgeoning"}
+      {
+        "name": "Improvised Strike",
+        "attack_bonus": 1,
+        "damage": "1d4",
+        "damage_type": "bludgeoning"
+      }
     ],
     "approval": 65
   },
@@ -198,16 +400,42 @@
     "passive_perception": 13,
     "gold": 25,
     "inventory": [
-      {"item_id": "warhammer", "quantity": 1},
-      {"item_id": "shield", "quantity": 1}
+      {
+        "item_id": "warhammer",
+        "quantity": 1
+      },
+      {
+        "item_id": "shield",
+        "quantity": 1
+      }
     ],
-    "hp": {"current": 35, "max": 35},
+    "hp": {
+      "current": 35,
+      "max": 35
+    },
     "ac": 16,
-    "stats": {"STR": 17, "DEX": 10, "CON": 16, "INT": 12, "WIS": 13, "CHA": 12},
+    "stats": {
+      "STR": 17,
+      "DEX": 10,
+      "CON": 16,
+      "INT": 12,
+      "WIS": 13,
+      "CHA": 12
+    },
     "attacks": [
-      {"name": "Forgemaster's Hammer", "attack_bonus": 5, "damage": "1d8+3", "damage_type": "bludgeoning"}
+      {
+        "name": "Forgemaster's Hammer",
+        "attack_bonus": 5,
+        "damage": "1d8+3",
+        "damage_type": "bludgeoning"
+      }
     ],
-    "approval": 50
+    "approval": 50,
+    "active_periods": [
+      "morning",
+      "afternoon",
+      "evening"
+    ]
   },
   "scholar_vael": {
     "id": "scholar_vael",
@@ -219,14 +447,35 @@
     "passive_perception": 13,
     "gold": 25,
     "inventory": [
-      {"item_id": "quarterstaff", "quantity": 1},
-      {"item_id": "healing_potion", "quantity": 1}
+      {
+        "item_id": "quarterstaff",
+        "quantity": 1
+      },
+      {
+        "item_id": "healing_potion",
+        "quantity": 1
+      }
     ],
-    "hp": {"current": 18, "max": 18},
+    "hp": {
+      "current": 18,
+      "max": 18
+    },
     "ac": 12,
-    "stats": {"STR": 8, "DEX": 13, "CON": 12, "INT": 17, "WIS": 14, "CHA": 12},
+    "stats": {
+      "STR": 8,
+      "DEX": 13,
+      "CON": 12,
+      "INT": 17,
+      "WIS": 14,
+      "CHA": 12
+    },
     "attacks": [
-      {"name": "Arcane Bolt", "attack_bonus": 5, "damage": "1d8+2", "damage_type": "force"}
+      {
+        "name": "Arcane Bolt",
+        "attack_bonus": 5,
+        "damage": "1d8+2",
+        "damage_type": "force"
+      }
     ],
     "approval": 55
   },
@@ -240,14 +489,35 @@
     "passive_perception": 13,
     "gold": 25,
     "inventory": [
-      {"item_id": "dagger", "quantity": 1},
-      {"item_id": "ring_of_protection", "quantity": 1}
+      {
+        "item_id": "dagger",
+        "quantity": 1
+      },
+      {
+        "item_id": "ring_of_protection",
+        "quantity": 1
+      }
     ],
-    "hp": {"current": 40, "max": 40},
+    "hp": {
+      "current": 40,
+      "max": 40
+    },
     "ac": 15,
-    "stats": {"STR": 11, "DEX": 14, "CON": 14, "INT": 15, "WIS": 16, "CHA": 16},
+    "stats": {
+      "STR": 11,
+      "DEX": 14,
+      "CON": 14,
+      "INT": 15,
+      "WIS": 16,
+      "CHA": 16
+    },
     "attacks": [
-      {"name": "Void Ritual Blade", "attack_bonus": 5, "damage": "1d6+3", "damage_type": "necrotic"}
+      {
+        "name": "Void Ritual Blade",
+        "attack_bonus": 5,
+        "damage": "1d6+3",
+        "damage_type": "necrotic"
+      }
     ],
     "approval": 20
   }

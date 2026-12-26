@@ -10,8 +10,15 @@
       "south": "drunken_dragon_tavern",
       "west": "town_jail"
     },
-    "shops": ["general_store", "blacksmith", "alchemist"],
-    "npcs": ["innkeeper_mira", "captain_valdis"],
+    "shops": [
+      "general_store",
+      "blacksmith",
+      "alchemist"
+    ],
+    "npcs": [
+      "innkeeper_mira",
+      "captain_valdis"
+    ],
     "is_safe": true,
     "loot": []
   },
@@ -30,7 +37,10 @@
     "npcs": [],
     "is_safe": false,
     "loot": [],
-    "encounter_table": ["goblin_scout", "wolf"]
+    "encounter_table": [
+      "goblin_scout",
+      "wolf"
+    ]
   },
   "forest_clearing": {
     "id": "forest_clearing",
@@ -46,8 +56,17 @@
     "shops": [],
     "npcs": [],
     "is_safe": false,
-    "loot": [{"item_id": "torch", "quantity": 2}],
-    "encounter_table": ["goblin_scout", "goblin_warrior", "wolf"]
+    "loot": [
+      {
+        "item_id": "torch",
+        "quantity": 2
+      }
+    ],
+    "encounter_table": [
+      "goblin_scout",
+      "goblin_warrior",
+      "wolf"
+    ]
   },
   "old_bridge": {
     "id": "old_bridge",
@@ -64,7 +83,10 @@
     "npcs": [],
     "is_safe": false,
     "loot": [],
-    "encounter_table": ["bandit", "cultist"],
+    "encounter_table": [
+      "bandit",
+      "cultist"
+    ],
     "interactive_objects": [
       {
         "id": "loose_boulder",
@@ -87,11 +109,27 @@
       "south": "bandit_outpost",
       "east": "silverpeak_outpost"
     },
-    "shops": ["market_stall"],
-    "npcs": ["travelling_merchant"],
+    "shops": [
+      "market_stall"
+    ],
+    "npcs": [
+      "travelling_merchant"
+    ],
     "is_safe": false,
-    "loot": [{"item_id": "rope", "quantity": 1}, {"item_id": "dagger", "quantity": 1}],
-    "encounter_table": ["bandit", "bandit_captain"]
+    "loot": [
+      {
+        "item_id": "rope",
+        "quantity": 1
+      },
+      {
+        "item_id": "dagger",
+        "quantity": 1
+      }
+    ],
+    "encounter_table": [
+      "bandit",
+      "bandit_captain"
+    ]
   },
   "ruined_mill": {
     "id": "ruined_mill",
@@ -107,8 +145,18 @@
     "shops": [],
     "npcs": [],
     "is_safe": false,
-    "loot": [{"item_id": "healing_potion", "quantity": 1}],
-    "encounter_table": ["giant_spider", "skeleton", "zombie", "ghoul"],
+    "loot": [
+      {
+        "item_id": "healing_potion",
+        "quantity": 1
+      }
+    ],
+    "encounter_table": [
+      "giant_spider",
+      "skeleton",
+      "zombie",
+      "ghoul"
+    ],
     "interactive_objects": [
       {
         "id": "chandelier",
@@ -127,7 +175,14 @@
         "damage_type": "bludgeoning",
         "used": false
       }
-    ]
+    ],
+    "trap": {
+      "name": "พื้นไม้ผุพังถล่ม (Collapsing Floorboards)",
+      "spot_dc": 12,
+      "save_dc": 11,
+      "damage": "1d4",
+      "condition": "prone"
+    }
   },
   "goblin_camp": {
     "id": "goblin_camp",
@@ -143,8 +198,23 @@
     "shops": [],
     "npcs": [],
     "is_safe": false,
-    "loot": [{"item_id": "gold", "amount_min": 10, "amount_max": 30}, {"item_id": "dagger", "quantity": 1}],
-    "encounter_table": ["goblin_scout", "goblin_warrior", "goblin_shaman", "orc"],
+    "loot": [
+      {
+        "item_id": "gold",
+        "amount_min": 10,
+        "amount_max": 30
+      },
+      {
+        "item_id": "dagger",
+        "quantity": 1
+      }
+    ],
+    "encounter_table": [
+      "goblin_scout",
+      "goblin_warrior",
+      "goblin_shaman",
+      "orc"
+    ],
     "interactive_objects": [
       {
         "id": "boiling_cauldron",
@@ -171,8 +241,22 @@
     "shops": [],
     "npcs": [],
     "is_safe": false,
-    "loot": [{"item_id": "gold", "amount_min": 30, "amount_max": 80}, {"item_id": "greater_healing_potion", "quantity": 1}],
-    "encounter_table": ["goblin_boss", "goblin_shaman", "ogre"]
+    "loot": [
+      {
+        "item_id": "gold",
+        "amount_min": 30,
+        "amount_max": 80
+      },
+      {
+        "item_id": "greater_healing_potion",
+        "quantity": 1
+      }
+    ],
+    "encounter_table": [
+      "goblin_boss",
+      "goblin_shaman",
+      "ogre"
+    ]
   },
   "ancient_crypt": {
     "id": "ancient_crypt",
@@ -188,8 +272,28 @@
     "shops": [],
     "npcs": [],
     "is_safe": false,
-    "loot": [{"item_id": "healing_potion", "quantity": 1}, {"item_id": "torch", "quantity": 1}],
-    "encounter_table": ["ghoul", "skeleton", "zombie"]
+    "loot": [
+      {
+        "item_id": "healing_potion",
+        "quantity": 1
+      },
+      {
+        "item_id": "torch",
+        "quantity": 1
+      }
+    ],
+    "encounter_table": [
+      "ghoul",
+      "skeleton",
+      "zombie"
+    ],
+    "trap": {
+      "name": "กับดักลูกดอกอาบยาพิษ (Poison Dart Trap)",
+      "spot_dc": 13,
+      "save_dc": 12,
+      "damage": "1d6",
+      "condition": "poisoned"
+    }
   },
   "town_jail": {
     "id": "town_jail",
@@ -203,7 +307,9 @@
       "west": null
     },
     "shops": [],
-    "npcs": ["jailer_karr"],
+    "npcs": [
+      "jailer_karr"
+    ],
     "is_safe": false,
     "loot": []
   },
@@ -218,8 +324,14 @@
       "east": null,
       "west": null
     },
-    "shops": ["general_store"],
-    "npcs": ["innkeeper_mira", "bard_lorien", "hooded_stranger"],
+    "shops": [
+      "general_store"
+    ],
+    "npcs": [
+      "innkeeper_mira",
+      "bard_lorien",
+      "hooded_stranger"
+    ],
     "notice_board": true,
     "is_safe": true,
     "loot": []
@@ -236,10 +348,24 @@
       "west": null
     },
     "shops": [],
-    "npcs": ["druid_elowen"],
+    "npcs": [
+      "druid_elowen"
+    ],
     "is_safe": true,
-    "loot": [{"item_id": "healing_potion", "quantity": 1}, {"item_id": "wild_vegetables", "quantity": 2}],
-    "encounter_table": ["wolf", "dire_wolf"]
+    "loot": [
+      {
+        "item_id": "healing_potion",
+        "quantity": 1
+      },
+      {
+        "item_id": "wild_vegetables",
+        "quantity": 2
+      }
+    ],
+    "encounter_table": [
+      "wolf",
+      "dire_wolf"
+    ]
   },
   "bandit_outpost": {
     "id": "bandit_outpost",
@@ -253,10 +379,33 @@
       "west": null
     },
     "shops": [],
-    "npcs": ["captured_merchant"],
+    "npcs": [
+      "captured_merchant"
+    ],
     "is_safe": false,
-    "loot": [{"item_id": "gold", "amount_min": 25, "amount_max": 60, "quantity": 40}, {"item_id": "shortsword", "quantity": 1}],
-    "encounter_table": ["bandit", "bandit_captain"]
+    "loot": [
+      {
+        "item_id": "gold",
+        "amount_min": 25,
+        "amount_max": 60,
+        "quantity": 40
+      },
+      {
+        "item_id": "shortsword",
+        "quantity": 1
+      }
+    ],
+    "encounter_table": [
+      "bandit",
+      "bandit_captain"
+    ],
+    "trap": {
+      "name": "ลวดกับดักขา (Snare Wire Trap)",
+      "spot_dc": 13,
+      "save_dc": 12,
+      "damage": "1d4",
+      "condition": "restrained"
+    }
   },
   "silverpeak_outpost": {
     "id": "silverpeak_outpost",
@@ -269,8 +418,15 @@
       "south": null,
       "east": null
     },
-    "shops": ["blacksmith", "general_store", "alchemist"],
-    "npcs": ["forgemaster_thrain", "scholar_vael"],
+    "shops": [
+      "blacksmith",
+      "general_store",
+      "alchemist"
+    ],
+    "npcs": [
+      "forgemaster_thrain",
+      "scholar_vael"
+    ],
     "is_safe": true,
     "loot": []
   },
@@ -286,11 +442,30 @@
       "west": null
     },
     "shops": [],
-    "npcs": ["high_cultist_malakor"],
+    "npcs": [
+      "high_cultist_malakor"
+    ],
     "is_safe": false,
-    "hazards": ["near_chasm"],
-    "loot": [{"item_id": "gold", "amount_min": 50, "amount_max": 100, "quantity": 75}, {"item_id": "ring_of_protection", "quantity": 1}],
-    "encounter_table": ["cultist", "ghoul", "ogre"]
+    "hazards": [
+      "near_chasm"
+    ],
+    "loot": [
+      {
+        "item_id": "gold",
+        "amount_min": 50,
+        "amount_max": 100,
+        "quantity": 75
+      },
+      {
+        "item_id": "ring_of_protection",
+        "quantity": 1
+      }
+    ],
+    "encounter_table": [
+      "cultist",
+      "ghoul",
+      "ogre"
+    ],
+    "default_surface": "water"
   }
 }
-

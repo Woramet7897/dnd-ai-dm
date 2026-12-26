@@ -110,6 +110,10 @@ def advance_time(
         spoiled_items = state_manager.tick_food_spoilage(character_state, days=days_passed)
 
     nb_refreshed = False
+    if period_changed and isinstance(world_state, dict):
+        import dungeon_manager
+        dungeon_manager.roll_weather_transition(world_state)
+
     if isinstance(world_state, dict):
         current_day = gt.get("day", 1)
         nb = world_state.setdefault("notice_board", {})
@@ -124,6 +128,7 @@ def advance_time(
     res["days_passed"] = days_passed
     res["spoiled_items"] = spoiled_items
     res["notice_board_refreshed"] = nb_refreshed
+    res["weather"] = world_state.get("weather", "clear") if isinstance(world_state, dict) else "clear"
     return res
 
 
@@ -190,6 +195,8 @@ def move_player(
 
     import dungeon_manager
     dungeon_manager.check_and_trigger_world_event(world_state)
+    if character_state is not None:
+        dungeon_manager.check_room_trap(destination, world_state, character_state)
 
     logger.debug(f"move_player: moved to '{destination_id}' ({destination.get('name')})")
     return True, f"You move {direction} into {destination.get('name', destination_id)}.", destination

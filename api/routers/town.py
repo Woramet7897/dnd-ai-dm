@@ -10,7 +10,7 @@ import dungeon_manager
 import state_manager
 from api import llm_service
 from api.routers.scene import _require_session
-from api.schemas import TownActionResponse, TownShopTradeRequest, TownStateDTO
+from api.schemas import TownActionResponse, TownHaggleRequest, TownShopTradeRequest, TownStateDTO
 from api.serializers import (
     _item_display_name,
     compute_room_service_flags,
@@ -81,6 +81,26 @@ def sell_to_shop(shop_id: str, req: TownShopTradeRequest) -> TownActionResponse:
     return TownActionResponse(
         ok=True,
         message_th=f"ขาย {i_name} เรียบร้อยแล้ว",
+        town=serialize_town_state(char_name, player, world),
+        state=serialize_scene_state(char_name, player, world),
+    )
+
+
+@router.post("/shops/{shop_id}/haggle", response_model=TownActionResponse)
+def haggle_with_shop(shop_id: str, req: TownHaggleRequest) -> TownActionResponse:
+    """BG3 / 5e shop haggling via Persuasion, Deception, or Intimidation."""
+    char_name, player, world = _require_session()
+    room = _require_town_open(world)
+    if shop_id not in (room.get("shops") or []):
+        raise HTTPException(status_code=404, detail=f"ไม่พบร้านค้า '{shop_id}' ในพื้นที่นี้")
+    res = state_manager.attempt_shop_haggle(shop_id, player, world, skill=req.skill)
+    if res.get("already_haggled"):
+        raise HTTPException(status_code=400, detail=str(res.get("message") or "เจรจาต่อรองไปแล้วในวันนี้"))
+    _persist(char_name, player, world)
+    msg_plain = str(res.get("message") or "ดำเนินการต่อรองราคาแล้ว").replace("**", "")
+    return TownActionResponse(
+        ok=True,
+        message_th=msg_plain,
         town=serialize_town_state(char_name, player, world),
         state=serialize_scene_state(char_name, player, world),
     )

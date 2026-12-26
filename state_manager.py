@@ -189,6 +189,7 @@ from state.crime import (
 from state.companions import (
     MAX_PARTY_COMPANIONS,
     dismiss_companion,
+    evaluate_companion_approval_consequences,
     get_companion_approval,
     get_companion_bond_perk,
     get_party_bond_bonuses,

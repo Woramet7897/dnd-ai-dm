@@ -85,6 +85,8 @@ class GameSessionDTO(BaseModel):
     room_description: str = ""
     day: int = 1
     period_th: str = ""
+    weather: str = "clear"
+    weather_th: str = "แจ่มใส"
     context_flags: ShellContextFlagsDTO = Field(default_factory=ShellContextFlagsDTO)
 
 
@@ -404,6 +406,13 @@ class DrawerClassResourceDTO(BaseModel):
     recharge_th: str = ""
 
 
+class FactionRepDTO(BaseModel):
+    id: str
+    name_th: str
+    score: int = 0
+    standing_th: str = "เป็นกลาง"
+
+
 class DrawerCharacterDTO(BaseModel):
     name: str
     level: int = 1
@@ -426,6 +435,7 @@ class DrawerCharacterDTO(BaseModel):
     proficient_skills: List[str] = Field(default_factory=list)
     active_conditions: List[str] = Field(default_factory=list)
     class_resources: List[DrawerClassResourceDTO] = Field(default_factory=list)
+    factions: List[FactionRepDTO] = Field(default_factory=list)
 
 
 class DrawerItemDTO(BaseModel):
@@ -563,6 +573,7 @@ class SceneStateDTO(BaseModel):
     undo_available: bool = False
     undo_depth: int = 0
     undo_last_action: Optional[str] = None
+    last_trap_message: Optional[str] = None
 
 
 class AskDmHistoryItem(BaseModel):
@@ -1036,6 +1047,10 @@ class ShopDTO(BaseModel):
     closed_reason: Optional[str] = None
     items_for_sale: List[ShopItemDTO] = Field(default_factory=list)
     sellable_items: List[SellableItemDTO] = Field(default_factory=list)
+    can_haggle_today: bool = True
+    haggle_discount_pct: int = 0
+    secret_unlocked: bool = False
+    guild_discount_active: bool = False
 
 
 class NoticeBoardCardDTO(BaseModel):
@@ -1071,6 +1086,10 @@ class TownStateDTO(BaseModel):
 
 class TownShopTradeRequest(BaseModel):
     item_id: str
+
+
+class TownHaggleRequest(BaseModel):
+    skill: str = "Persuasion"
 
 
 class TownActionResponse(BaseModel):
@@ -1166,6 +1185,7 @@ class TravelMoveResponse(BaseModel):
     message_th: str = ""
     destination_name: str = ""
     combat_started: bool = False
+    last_trap_message: Optional[str] = None
     travel: TravelStateDTO
     state: SceneStateDTO
 

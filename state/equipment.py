@@ -702,7 +702,9 @@ def buy_item(
     if not item_info:
         return False, f"Item '{item_id}' not found in catalog."
 
-    sell_mult = shop.get("sell_multiplier", 1.0) * float(haggle_info.get("discount_multiplier", 1.0))
+    guild_rep = int(((world_state or {}).get("faction_reputation") or {}).get("merchants_guild", 0) or 0)
+    guild_mult = 0.90 if guild_rep >= 20 else 1.0
+    sell_mult = shop.get("sell_multiplier", 1.0) * float(haggle_info.get("discount_multiplier", 1.0)) * guild_mult
     cost_info = get_item_price_breakdown(item_info, sell_mult)
 
     _ensure_currency(character_state)

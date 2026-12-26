@@ -146,6 +146,9 @@ def build_system_prompt_tiers(
     gt = world_state.get("game_time", {})
     day = gt.get("day", 1)
     period = gt.get("period", "morning")
+    weather_id = str(world_state.get("weather") or "clear")
+    weather_labels = {"clear": "แจ่มใส", "cloudy": "มีเมฆมาก", "rain": "ฝนตก", "storm": "พายุฝนฟ้าคะนอง", "fog": "หมอกลง"}
+    weather_str = f"{weather_id} ({weather_labels.get(weather_id, weather_id)})"
 
     extra_rules = []
     try:
@@ -177,7 +180,7 @@ def build_system_prompt_tiers(
     tier_1 = (
         f"Campaign Tone: {tone}\n"
         f"Player Character: {char_name} (Level {char_level} {char_race} {char_class}{sub_str}, Background: {bg_name}).\n"
-        f"Time: Day {day}, {period}.\n"
+        f"Time: Day {day}, {period} | Weather: {weather_str}.\n"
         f"Background / Motivation: {bg_hook}\n"
         f"DM Role, Dialogue & Roleplay Guidelines (MANDATORY):\n"
         f"1. You are a master Tabletop D&D 5e Dungeon Master (DM) narrating an interactive, character-driven fantasy adventure in Thai (ภาษาไทย).\n"
@@ -189,6 +192,14 @@ def build_system_prompt_tiers(
     )
 
     tier_2_parts = []
+    if isinstance(world_state, dict) and isinstance(world_state.get("faction_reputation"), dict):
+        rep_items = [
+            f"{fid}={int(val):+d}"
+            for fid, val in world_state["faction_reputation"].items()
+            if int(val or 0) != 0
+        ]
+        if rep_items:
+            tier_2_parts.append(f"- Faction Reputation: {', '.join(rep_items)}.")
     if isinstance(world_state, dict) and int(world_state.get("pacified_count", 0)) > 0:
         p_cnt = int(world_state.get("pacified_count", 0))
         pm_title = world_state.get("peacemaker_title", "Silver-Tongued Diplomat")

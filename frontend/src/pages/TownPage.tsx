@@ -82,6 +82,19 @@ export function TownPage() {
     }
   };
 
+  const handleHaggle = async (shopId: string, skill: 'Persuasion' | 'Deception' | 'Intimidation') => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiClient.haggleShop(shopId, skill);
+      applyTownResponse(res);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ต่อรองราคาไม่สำเร็จ');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRequestMediation = async () => {
     setBusy(true);
     setErrorMsg(null);
@@ -282,7 +295,53 @@ export function TownPage() {
                     <div className="stream-banner stream-banner--warn">
                       <span>{activeShop.closed_reason || 'ร้านปิดให้บริการในขณะนี้'}</span>
                     </div>
-                  ) : tradeMode === 'buy' ? (
+                  ) : (
+                    <>
+                      <div className="shop-haggle-bar">
+                        <div className="shop-haggle-bar__status">
+                          <span className="shop-haggle-bar__label">ต่อรองราคา (วันละ 1 ครั้ง)</span>
+                          {activeShop.guild_discount_active && (
+                            <span className="tag-pill tag-pill--safe">ส่วนลดสมาคมพ่อค้า -10%</span>
+                          )}
+                          {(activeShop.haggle_discount_pct ?? 0) > 0 && (
+                            <span className="tag-pill tag-pill--gold">ลดราคา {activeShop.haggle_discount_pct}%</span>
+                          )}
+                          {(activeShop.haggle_discount_pct ?? 0) < 0 && (
+                            <span className="tag-pill tag-pill--danger">ขึ้นราคา +{Math.abs(activeShop.haggle_discount_pct ?? 0)}%</span>
+                          )}
+                          {activeShop.secret_unlocked && (
+                            <span className="tag-pill tag-pill--gold">ปลดล็อกสินค้าลับ</span>
+                          )}
+                        </div>
+                        <div className="shop-haggle-bar__actions">
+                          <button
+                            type="button"
+                            className="btn-ghost btn-sm"
+                            disabled={busy || activeShop.can_haggle_today === false}
+                            onClick={() => void handleHaggle(activeShop.id, 'Persuasion')}
+                          >
+                            โน้มน้าว
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-ghost btn-sm"
+                            disabled={busy || activeShop.can_haggle_today === false}
+                            onClick={() => void handleHaggle(activeShop.id, 'Deception')}
+                          >
+                            หลอกล่อ
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-ghost btn-sm"
+                            disabled={busy || activeShop.can_haggle_today === false}
+                            title="เสี่ยงค่าหัว +15 G หากพลาด"
+                            onClick={() => void handleHaggle(activeShop.id, 'Intimidation')}
+                          >
+                            ข่มขู่
+                          </button>
+                        </div>
+                      </div>
+                      {tradeMode === 'buy' ? (
                     <div className="shop-items-list">
                       {activeShop.items_for_sale.map((it) => (
                         <div
@@ -342,6 +401,8 @@ export function TownPage() {
                         </div>
                       ))}
                     </div>
+                  )}
+                    </>
                   )}
                 </section>
               )}

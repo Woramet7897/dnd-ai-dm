@@ -460,6 +460,11 @@ def complete_notice_board_quest(
             for obj in q.get("objectives", []):
                 obj["done"] = True
 
+    import dungeon_manager
+    dungeon_manager.adjust_faction_reputation(world_state, "riverside_guard", 10, f"Completed {target.get('title', quest_id)}")
+    if target.get("type") == "delivery":
+        dungeon_manager.adjust_faction_reputation(world_state, "merchants_guild", 10, f"Completed delivery {target.get('title', quest_id)}")
+
     pac_note = f" (รวมโบนัสเจรจาสันติ +{pacifist_bonus} GP & +{xp_bonus} XP!)" if pacifist_bonus > 0 else ""
     logger.info(f"complete_notice_board_quest: completed '{quest_id}', rewarded {reward} GP{pac_note}.")
     return {
@@ -578,6 +583,11 @@ def resolve_mediation_quest(
             q["status"] = "completed"
             for obj in q.get("objectives", []):
                 obj["done"] = True
+
+    import dungeon_manager
+    dungeon_manager.adjust_faction_reputation(world_state, "riverside_guard", 10, f"Completed {target.get('title', quest_id)}")
+    if target.get("type") == "delivery":
+        dungeon_manager.adjust_faction_reputation(world_state, "merchants_guild", 10, f"Completed delivery {target.get('title', quest_id)}")
 
     tgt_npc = target.get("target_npc")
     if tgt_npc:

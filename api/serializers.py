@@ -61,6 +61,7 @@ from api.schemas import (
     DrawerQuestsDTO,
     DrawerSpellDTO,
     DrawerSpellsDTO,
+    FactionRepDTO,
     FeatOptionDTO,
     FightingStyleOptionDTO,
     GameSessionDTO,
@@ -377,6 +378,7 @@ def serialize_game_session(
         pending_narration_status=state_manager.PENDING_NARRATION_STATUS_TEXT if has_pending else None,
     )
 
+    w_info = dungeon_manager.get_current_weather(world)
     return GameSessionDTO(
         active=True,
         character_name=character_name,
@@ -385,6 +387,8 @@ def serialize_game_session(
         room_description=room_desc,
         day=day,
         period_th=period_th,
+        weather=w_info["id"],
+        weather_th=w_info["label_th"],
         context_flags=flags_dto,
     )
 
@@ -1404,7 +1408,7 @@ def _is_any_shop_open(room: Dict[str, Any], world: Dict[str, Any]) -> bool:
     return False
 
 
-def serialize_drawer_character(player: Dict[str, Any]) -> DrawerCharacterDTO:
+def serialize_drawer_character(player: Dict[str, Any], world: Optional[Dict[str, Any]] = None) -> DrawerCharacterDTO:
     level = int(player.get("level", 1) or 1)
     stats = player.get("stats") or {}
     abilities: List[DrawerAbilityDTO] = []
@@ -1486,6 +1490,16 @@ def serialize_drawer_character(player: Dict[str, Any]) -> DrawerCharacterDTO:
         )
         seen_res.add(str(r_id))
 
+    rep_map = dungeon_manager.get_faction_reputation(world)
+    factions_dto = [
+        FactionRepDTO(
+            id=fid,
+            name_th=fname,
+            score=rep_map.get(fid, 0),
+            standing_th=dungeon_manager.get_faction_standing_th(rep_map.get(fid, 0)),
+        )
+        for fid, fname in dungeon_manager.FACTIONS_META_TH.items()
+    ]
     return DrawerCharacterDTO(
         name=str(player.get("name") or ""),
         level=level,
@@ -1508,6 +1522,7 @@ def serialize_drawer_character(player: Dict[str, Any]) -> DrawerCharacterDTO:
         proficient_skills=[str(s) for s in (player.get("proficient_skills") or [])],
         active_conditions=cond_labels,
         class_resources=class_res_dtos,
+        factions=factions_dto,
     )
 
 
@@ -1904,6 +1919,7 @@ def _serialize_scene_npcs_split(
     others: List[SceneNpcSummaryDTO] = []
     others_seen: set = set()
 
+    cur_period = str((world.get("game_time") or {}).get("period") or "morning")
     if isinstance(raw_scene_npcs, list):
         for nid in raw_scene_npcs:
             dto = _resolve_summary(nid)
@@ -1912,6 +1928,9 @@ def _serialize_scene_npcs_split(
             present_seen.add(dto.id)
             present.append(dto)
         for nid in room_npc_ids:
+            n_obj = npc_cat.get(str(nid)) or gen_npcs.get(str(nid))
+            if isinstance(n_obj, dict) and not dungeon_manager.is_npc_active_at_period(n_obj, cur_period):
+                continue
             dto = _resolve_summary(nid)
             if dto is None or dto.id in present_seen or dto.id in others_seen:
                 continue
@@ -1919,6 +1938,9 @@ def _serialize_scene_npcs_split(
             others.append(dto)
     else:
         for nid in room_npc_ids:
+            n_obj = npc_cat.get(str(nid)) or gen_npcs.get(str(nid))
+            if isinstance(n_obj, dict) and not dungeon_manager.is_npc_active_at_period(n_obj, cur_period):
+                continue
             dto = _resolve_summary(nid)
             if dto is None or dto.id in present_seen:
                 continue
@@ -1997,6 +2019,8 @@ def serialize_scene_state(
     from api.session_store import session_store
     undo_depth = session_store.undo_depth(character_name)
     undo_last_action = session_store.peek_undo_label(character_name)
+    trap_evt = world.get("last_trap_event")
+    last_trap_msg = str(trap_evt.get("message_th")) if isinstance(trap_evt, dict) and trap_evt.get("message_th") else None
     return SceneStateDTO(
         session=session_dto,
         is_safe_location=is_safe,
@@ -2012,7 +2036,7 @@ def serialize_scene_state(
         pending_narration=pending_narration,
         pending_state_extraction=pending_state_ext,
         pending_check=serialize_pending_check(world.get("pending_check"), player),
-        drawer_character=serialize_drawer_character(player),
+        drawer_character=serialize_drawer_character(player, world),
         drawer_party=serialize_drawer_party(player, world),
         drawer_inventory=serialize_drawer_inventory(player, world, room, combat_active),
         drawer_quests=serialize_drawer_quests(world, room, combat_active),
@@ -2020,6 +2044,7 @@ def serialize_scene_state(
         undo_available=(undo_depth > 0),
         undo_depth=undo_depth,
         undo_last_action=undo_last_action,
+        last_trap_message=last_trap_msg,
     )
 
 
@@ -3335,8 +3360,11 @@ def serialize_town_state(
         )
 
         haggle_info = (world.get("shop_haggle_state") or {}).get(sid) or {}
-        disc_mult = float(haggle_info.get("discount_multiplier", 1.0)) if haggle_info.get("haggled_day") == cur_day else 1.0
-        eff_sell_mult = float(s_data.get("sell_multiplier", 1.0)) * disc_mult
+        haggled_today = (haggle_info.get("haggled_day") == cur_day)
+        disc_mult = float(haggle_info.get("discount_multiplier", 1.0)) if haggled_today else 1.0
+        guild_rep = dungeon_manager.get_faction_reputation(world).get("merchants_guild", 0)
+        guild_discount = (guild_rep >= 20)
+        eff_sell_mult = float(s_data.get("sell_multiplier", 1.0)) * disc_mult * (0.90 if guild_discount else 1.0)
         sell_ids = list(s_data.get("sell_items") or [])
         if haggle_info.get("secret_unlocked") and haggle_info.get("secret_item_id"):
             if haggle_info["secret_item_id"] not in sell_ids:
@@ -3402,6 +3430,10 @@ def serialize_town_state(
                 closed_reason=closed_reason,
                 items_for_sale=items_for_sale,
                 sellable_items=sellable_items,
+                can_haggle_today=(not haggled_today),
+                haggle_discount_pct=int(haggle_info.get("discount_percent", 0) or 0) if haggled_today else 0,
+                secret_unlocked=bool(haggle_info.get("secret_unlocked", False)),
+                guild_discount_active=guild_discount,
             )
         )
 

@@ -112,6 +112,7 @@ from combat.actions import (
 )
 
 from combat.engine import (
+    BOSS_PHASE_CONFIGS,
     _HIT_TEMPLATES,
     _MISS_TEMPLATES,
     _build_combatant_from_catalog,
@@ -119,6 +120,7 @@ from combat.engine import (
     _player_attacks,
     build_round_narration_block,
     build_routine_summary,
+    check_and_trigger_boss_phase,
     check_combat_end,
     classify_round_significance,
     end_combat,

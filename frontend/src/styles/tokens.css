@@ -6131,6 +6131,58 @@ button.tag-pill:hover:not(:disabled),
   }
 }
 
+/* ── Living World: Shop Haggling & Drawer Factions ──────────────────────── */
+
+.shop-haggle-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-gold-muted);
+  background: rgba(201, 169, 106, 0.06);
+}
+
+.shop-haggle-bar__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.shop-haggle-bar__label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent-gold, #c9a96a);
+}
+
+.shop-haggle-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.drawer-factions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.drawer-faction-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.drawer-faction-row__name {
+  color: var(--text-secondary, #c9c3b8);
+}
+
 .scene-tool-btn:hover:not(:disabled) {
   border-color: var(--border-gold-muted);
   color: var(--text-heading);

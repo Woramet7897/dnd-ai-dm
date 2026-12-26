@@ -81,3 +81,18 @@ from dungeon.notice_board import (
 from dungeon.map_layout import (
     build_world_map_graph,
 )
+
+from dungeon.world_living import (
+    FACTIONS_META_TH,
+    WEATHER_LABELS_TH,
+    WEATHER_TYPES,
+    adjust_faction_reputation,
+    check_room_trap,
+    get_current_weather,
+    get_faction_reputation,
+    get_faction_standing_th,
+    get_room_surface,
+    is_npc_active_at_period,
+    roll_weather_transition,
+    set_room_surface,
+)

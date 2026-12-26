@@ -479,6 +479,12 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
     else:
         raise HTTPException(status_code=400, detail=f"ไม่รู้จักประเภทคำสั่งต่อสู้ '{a_type}'")
 
+    # Check multi-phase boss triggers after player action
+    for e in (cs.get("enemies") or []):
+        bp = combat_manager.check_and_trigger_boss_phase(e, cs)
+        if bp:
+            results_to_queue.append(bp)
+
     cs.setdefault("pending_player_actions", []).extend(results_to_queue)
     msg_th = " · ".join(format_combat_event_th(r)[0] for r in results_to_queue)
     last_roll_dto = _extract_last_roll(results_to_queue)
