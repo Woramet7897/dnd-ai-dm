@@ -1647,9 +1647,11 @@ def _is_cloud_provider_ready(engine: str) -> bool:
     return False
 
 
-def get_cloud_failover_chain(primary_engine: str) -> List[str]:
+def get_cloud_failover_chain(primary_engine: Optional[str] = None) -> List[str]:
     """Return ordered list of cloud engines to try starting with primary_engine."""
     import llm_handler
+    if not primary_engine:
+        primary_engine = llm_handler.get_active_engine()
     prefs = llm_handler.load_llm_preferences()
     chain = [primary_engine]
     if not prefs.get("auto_failover", True):

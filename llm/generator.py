@@ -1122,32 +1122,36 @@ def generate_notice_board_with_llm(
         "]}"
     )
 
-    chain = llm_handler.get_cloud_failover_chain()
+    active_eng = llm_handler.get_active_engine()
+    chain = llm_handler.get_cloud_failover_chain(active_eng)
     if not chain:
-        chain = [llm_handler.get_active_engine()]
+        chain = [active_eng]
     last_err = "ไม่มี AI engine ที่พร้อมใช้งาน"
 
     for eng in chain:
         try:
             raw_text = None
+            metrics: Any = None
             if eng == "openai_compat" and llm_handler.get_openai_compat_api_key():
                 cfg = llm_handler.load_openai_compat_config()
-                raw_text, _ = llm_handler.call_openai_compat_api(
+                used_model = (model if eng == active_eng and model else None) or cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL
+                raw_text, metrics = llm_handler.call_openai_compat_api(
                     messages=[{"role": "user", "content": prompt}],
-                    model=model or cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL,
+                    model=used_model,
                     temperature=0.7,
-                    max_tokens=900,
+                    response_json=True,
                 )
             elif eng == "groq" and llm_handler.get_groq_api_key():
                 cfg = llm_handler.load_groq_config()
-                raw_text, _ = llm_handler.call_groq_api(
+                used_model = (model if eng == active_eng and model else None) or cfg.get("model") or llm_handler.DEFAULT_GROQ_MODEL
+                raw_text, metrics = llm_handler.call_groq_api(
                     messages=[{"role": "user", "content": prompt}],
-                    model=cfg.get("model") or llm_handler.DEFAULT_GROQ_MODEL,
+                    model=used_model,
                     temperature=0.7,
-                    json_mode=True,
+                    response_json=True,
                 )
             elif eng == "gemini" and llm_handler.get_gemini_api_key():
-                raw_text, _ = llm_handler.call_gemini_api(
+                raw_text, metrics = llm_handler.call_gemini_api(
                     contents=[{"role": "user", "parts": [{"text": prompt}]}],
                     temperature=0.7,
                     response_mime_type="application/json",
@@ -1161,6 +1165,8 @@ def generate_notice_board_with_llm(
                 )
                 raw_text = resp.get("message", {}).get("content", "")
             if not raw_text:
+                if isinstance(metrics, dict) and metrics.get("error"):
+                    last_err = llm_handler._redact(str(metrics["error"]))
                 continue
 
             cleaned = re.sub(r"<think>[\s\S]*?</think>", "", str(raw_text), flags=re.IGNORECASE).strip()
@@ -1217,14 +1223,30 @@ def ask_dm_out_of_character(
     ]
 
     active_quests: List[str] = []
+    seen_q: set = set()
+
+    def _add_q(title: Any) -> None:
+        t = str(title or "").strip()
+        if t and t not in seen_q:
+            seen_q.add(t)
+            active_quests.append(t)
+
     nb = world_state.get("notice_board") or {}
     if isinstance(nb, dict):
         for entry in nb.get("entries") or []:
             if isinstance(entry, dict) and entry.get("status") == "accepted":
-                active_quests.append(str(entry.get("title") or "ภารกิจ"))
+                _add_q(entry.get("title") or "ภารกิจ")
+    q_log = world_state.get("quest_log")
+    if isinstance(q_log, dict):
+        for bucket in ("main", "side"):
+            entries = q_log.get(bucket) or []
+            if isinstance(entries, list):
+                for q in entries:
+                    if isinstance(q, dict) and str(q.get("status") or "").lower() in ("active", "accepted", "in_progress"):
+                        _add_q(q.get("title") or q.get("name") or "ภารกิจ")
     for q in world_state.get("quests") or []:
         if isinstance(q, dict) and str(q.get("status") or "").lower() in ("active", "accepted", "in_progress"):
-            active_quests.append(str(q.get("title") or q.get("name") or "ภารกิจ"))
+            _add_q(q.get("title") or q.get("name") or "ภารกิจ")
 
     recent_log = [
         f"- {m.get('role', 'assistant')}: {str(m.get('content') or '')[:350]}"
@@ -1285,28 +1307,29 @@ def ask_dm_out_of_character(
             messages.append({"role": r, "content": c[:500]})
     messages.append({"role": "user", "content": q_clean})
 
-    chain = llm_handler.get_cloud_failover_chain()
+    active_eng = llm_handler.get_active_engine()
+    chain = llm_handler.get_cloud_failover_chain(active_eng)
     if not chain:
-        chain = [llm_handler.get_active_engine()]
+        chain = [active_eng]
     last_err = "ไม่มี AI engine ที่พร้อมใช้งาน"
 
     for eng in chain:
         try:
             raw_text = None
+            metrics: Any = None
             used_model = ""
             if eng == "openai_compat" and llm_handler.get_openai_compat_api_key():
                 cfg = llm_handler.load_openai_compat_config()
-                used_model = model or cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL
-                raw_text, _ = llm_handler.call_openai_compat_api(
+                used_model = (model if eng == active_eng and model else None) or cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL
+                raw_text, metrics = llm_handler.call_openai_compat_api(
                     messages=messages,
                     model=used_model,
                     temperature=0.5,
-                    max_tokens=700,
                 )
             elif eng == "groq" and llm_handler.get_groq_api_key():
                 cfg = llm_handler.load_groq_config()
-                used_model = cfg.get("model") or llm_handler.DEFAULT_GROQ_MODEL
-                raw_text, _ = llm_handler.call_groq_api(
+                used_model = (model if eng == active_eng and model else None) or cfg.get("model") or llm_handler.DEFAULT_GROQ_MODEL
+                raw_text, metrics = llm_handler.call_groq_api(
                     messages=messages,
                     model=used_model,
                     temperature=0.5,
@@ -1319,7 +1342,7 @@ def ask_dm_out_of_character(
                     for m in messages
                     if m["role"] != "system"
                 ]
-                raw_text, _ = llm_handler.call_gemini_api(
+                raw_text, metrics = llm_handler.call_gemini_api(
                     contents=gemini_contents,
                     system_instruction=system_prompt,
                     temperature=0.5,
@@ -1330,6 +1353,8 @@ def ask_dm_out_of_character(
                 resp = ollama.chat(model=used_model, messages=messages)
                 raw_text = resp.get("message", {}).get("content", "")
             if not raw_text:
+                if isinstance(metrics, dict) and metrics.get("error"):
+                    last_err = llm_handler._redact(str(metrics["error"]))
                 continue
 
             cleaned = re.sub(r"<think>[\s\S]*?</think>", "", str(raw_text), flags=re.IGNORECASE).strip()
