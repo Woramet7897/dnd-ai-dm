@@ -344,6 +344,8 @@ export interface CheckBonusOptionDTO {
 
 export interface PendingCheckResultDTO {
   action: string;
+  roller_id?: string | null;
+  roller_name?: string | null;
   skill: string | null;
   stat: string;
   dc: number;
@@ -584,11 +586,24 @@ export interface SceneUndoResponse {
   state: SceneStateDTO;
 }
 
+export interface CheckRollerOptionDTO {
+  id: string;
+  name: string;
+  class_name: string;
+  modifier: number;
+  proficiency: number;
+  total_modifier: number;
+  chance_pct: number;
+  is_player: boolean;
+  note_th?: string | null;
+}
+
 export interface PrepareCheckResponse {
   requires_check: boolean;
   action_text: string;
   check: ChoiceCheckPreviewDTO | null;
   bonus_options: CheckBonusOptionDTO[];
+  roller_options?: CheckRollerOptionDTO[];
   inspiration_current: number;
   inspiration_max: number;
 }
@@ -603,6 +618,7 @@ export interface BeginCheckRequest {
   bonus_ids?: string[];
   dc_adjustment?: number;
   dc_adjustment_reason?: string | null;
+  roller_id?: string;
 }
 
 export interface DrawerActionResponse {

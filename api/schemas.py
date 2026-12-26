@@ -364,6 +364,8 @@ class CheckBonusOptionDTO(BaseModel):
 
 class PendingCheckResultDTO(BaseModel):
     action: str = ""
+    roller_id: Optional[str] = None
+    roller_name: Optional[str] = None
     skill: Optional[str] = None
     stat: str = "STR"
     dc: int = 10
@@ -623,11 +625,24 @@ class PrepareCheckRequest(BaseModel):
     is_freeform: bool = False
 
 
+class CheckRollerOptionDTO(BaseModel):
+    id: str
+    name: str
+    class_name: str = ""
+    modifier: int = 0
+    proficiency: int = 0
+    total_modifier: int = 0
+    chance_pct: int = 0
+    is_player: bool = False
+    note_th: Optional[str] = None
+
+
 class PrepareCheckResponse(BaseModel):
     requires_check: bool = False
     action_text: str
     check: Optional[ChoiceCheckPreviewDTO] = None
     bonus_options: List[CheckBonusOptionDTO] = Field(default_factory=list)
+    roller_options: List[CheckRollerOptionDTO] = Field(default_factory=list)
     inspiration_current: int = 0
     inspiration_max: int = 4
 
@@ -642,6 +657,7 @@ class BeginCheckRequest(BaseModel):
     bonus_ids: List[str] = Field(default_factory=list)
     dc_adjustment: int = 0
     dc_adjustment_reason: Optional[str] = None
+    roller_id: str = "player"
 
 
 class InventoryItemRequest(BaseModel):

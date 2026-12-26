@@ -9,6 +9,68 @@ logger = logging.getLogger("state_manager")
 
 MAX_PARTY_COMPANIONS = 3
 
+# D&D 5e (SRD) class skill proficiency lists, used so party members can roll skill checks.
+CLASS_SKILL_PROFICIENCIES: Dict[str, tuple] = {
+    "fighter": ("acrobatics", "animal_handling", "athletics", "history", "insight", "intimidation", "perception", "survival"),
+    "barbarian": ("animal_handling", "athletics", "intimidation", "nature", "perception", "survival"),
+    "paladin": ("athletics", "insight", "intimidation", "medicine", "persuasion", "religion"),
+    "ranger": ("animal_handling", "athletics", "insight", "investigation", "nature", "perception", "stealth", "survival"),
+    "rogue": ("acrobatics", "athletics", "deception", "insight", "intimidation", "investigation", "perception", "performance", "persuasion", "sleight_of_hand", "stealth"),
+    "bard": ("acrobatics", "animal_handling", "arcana", "athletics", "deception", "history", "insight", "intimidation", "investigation", "medicine", "nature", "perception", "performance", "persuasion", "religion", "sleight_of_hand", "stealth", "survival"),
+    "cleric": ("history", "insight", "medicine", "persuasion", "religion"),
+    "druid": ("arcana", "animal_handling", "insight", "medicine", "nature", "perception", "religion", "survival"),
+    "monk": ("acrobatics", "athletics", "history", "insight", "religion", "stealth"),
+    "sorcerer": ("arcana", "deception", "insight", "intimidation", "persuasion", "religion"),
+    "warlock": ("arcana", "deception", "history", "intimidation", "investigation", "nature", "religion"),
+    "wizard": ("arcana", "history", "insight", "investigation", "medicine", "religion"),
+}
+
+
+def get_companion_record(world_state: Dict[str, Any], companion_id: str) -> Optional[Dict[str, Any]]:
+    """Return a merged view of an ACTIVE party companion (party entry over generated_npcs record)."""
+    for comp in (world_state.get("party") or {}).get("companions") or []:
+        if isinstance(comp, dict) and str(comp.get("id") or "") == str(companion_id):
+            gen = (world_state.get("generated_npcs") or {}).get(companion_id)
+            merged = dict(gen) if isinstance(gen, dict) else {}
+            merged.update(comp)
+            return merged
+    return None
+
+
+def companion_class_key(comp: Dict[str, Any]) -> str:
+    raw = str(comp.get("class_name") or comp.get("class") or "").strip().lower()
+    if raw not in CLASS_SKILL_PROFICIENCIES:
+        from validators.entities import infer_npc_class
+        raw = infer_npc_class(comp.get("role"), comp.get("name")).lower()
+    return raw if raw in CLASS_SKILL_PROFICIENCIES else "fighter"
+
+
+def build_companion_check_state(comp: Dict[str, Any], default_level: int = 1) -> Dict[str, Any]:
+    """Pseudo character-state so state.checks.resolve_check can roll for a companion."""
+    try:
+        lvl = max(1, int(comp.get("level") or default_level))
+    except (TypeError, ValueError):
+        lvl = 1
+    stats = comp.get("stats") if isinstance(comp.get("stats"), dict) else {}
+    return {
+        "name": comp.get("name"),
+        "stats": {k: int(v) for k, v in stats.items() if isinstance(v, (int, float))},
+        "proficiency_bonus": 2 + (lvl - 1) // 4,
+        "proficient_skills": list(CLASS_SKILL_PROFICIENCIES[companion_class_key(comp)]),
+        "active_conditions": [],
+        "race": "",
+    }
+
+
+def companion_check_modifiers(comp: Dict[str, Any], skill_id: str, stat: str, default_level: int = 1) -> Dict[str, int]:
+    """Return {'modifier','proficiency','total_modifier'} for a companion rolling skill_id/stat."""
+    from rules import get_modifier
+    st = build_companion_check_state(comp, default_level)
+    mod = get_modifier(int(st["stats"].get(stat, 10)))
+    key = str(skill_id or "").strip().lower().replace(" ", "_")
+    prof = st["proficiency_bonus"] if key in st["proficient_skills"] else 0
+    return {"modifier": mod, "proficiency": prof, "total_modifier": mod + prof}
+
 
 def get_companion_approval(world_state: Dict[str, Any], companion_id: str) -> Dict[str, Any]:
     """

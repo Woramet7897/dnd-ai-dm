@@ -31,6 +31,7 @@ from api.schemas import (
     CharacterPreviewRequest,
     CharacterPreviewResponse,
     CheckBonusOptionDTO,
+    CheckRollerOptionDTO,
     ChoiceCheckPreviewDTO,
     ClassOptionDTO,
     CombatAllyDTO,
@@ -1320,6 +1321,56 @@ def get_available_check_bonuses(
     return options
 
 
+def get_check_roller_options(
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+    check_spec: Optional[Dict[str, Any]],
+    player_chance_pct: int,
+    player_total_modifier: int,
+) -> List[CheckRollerOptionDTO]:
+    """Who can roll this check: the player plus each active party companion (with their own odds)."""
+    if not isinstance(check_spec, dict) or not isinstance(world, dict):
+        return []
+    companions = (world.get("party") or {}).get("companions") or []
+    if not companions:
+        return []
+    options = [
+        CheckRollerOptionDTO(
+            id="player",
+            name=str(player.get("name") or "ผู้เล่น"),
+            class_name=str(player.get("class_name") or player.get("class") or ""),
+            modifier=int(check_spec.get("modifier", 0) or 0),
+            proficiency=int(check_spec.get("proficiency", 0) or 0),
+            total_modifier=player_total_modifier,
+            chance_pct=player_chance_pct,
+            is_player=True,
+        )
+    ]
+    skill_id = str(check_spec.get("skill") or check_spec.get("skill_name") or "")
+    stat = str(check_spec.get("stat") or "STR")
+    dc = int(check_spec.get("dc", 13) or 13)
+    for comp in companions:
+        if not isinstance(comp, dict) or not comp.get("id"):
+            continue
+        rec = state_manager.get_companion_record(world, str(comp["id"]))
+        if not rec or not isinstance(rec.get("stats"), dict):
+            continue
+        m = state_manager.companion_check_modifiers(rec, skill_id, stat, int(player.get("level", 1) or 1))
+        options.append(
+            CheckRollerOptionDTO(
+                id=str(comp["id"]),
+                name=str(rec.get("name") or comp["id"]),
+                class_name=state_manager.companion_class_key(rec).title(),
+                modifier=m["modifier"],
+                proficiency=m["proficiency"],
+                total_modifier=m["total_modifier"],
+                chance_pct=int(state_manager.calculate_check_success_chance(m["total_modifier"], dc)),
+                note_th="ไม่ใช้ Bardic Inspiration / Guidance กับการทอยของสหาย",
+            )
+        )
+    return options if len(options) > 1 else []
+
+
 def serialize_scene_choices(
     raw_suggestions: List[str],
     player: Dict[str, Any],
@@ -1366,6 +1417,8 @@ def serialize_pending_check(
     fumble = bool(res.get("fumble", False))
     return PendingCheckResultDTO(
         action=str(pending.get("action") or ""),
+        roller_id=res.get("roller_id"),
+        roller_name=res.get("roller_name"),
         skill=res.get("skill"),
         stat=str(res.get("stat") or "STR"),
         dc=int(res.get("dc", 10) or 10),

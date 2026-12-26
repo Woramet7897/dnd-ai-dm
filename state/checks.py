@@ -699,6 +699,8 @@ def calculate_check_success_chance(
 def format_roll_result_tag(check_res: Dict[str, Any]) -> str:
     """Format a check result dictionary into the deterministic system tag passed to the DM LLM."""
     label = check_res.get("skill") or check_res.get("stat", "Ability")
+    if check_res.get("roller_name"):
+        label = f"{check_res['roller_name']} (party member rolling for the player) — {label}"
     outcome = "CRITICAL SUCCESS" if check_res.get("critical") else (
         "CRITICAL FAILURE" if check_res.get("fumble") else (
             "SUCCESS" if check_res.get("success") else "FAILURE"
@@ -725,26 +727,34 @@ def begin_pending_check(
     use_guidance: bool = False,
     dc_adjustment: int = 0,
     dc_adjustment_reason: Optional[str] = None,
+    roller_state: Optional[Dict[str, Any]] = None,
+    roller_id: Optional[str] = None,
+    roller_name: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Step 1 of Turn Check Flow (Rule #2):
     Roll d20 -> show result -> open Heroic Inspiration reroll window BEFORE committing pending_narration.
+    When roller_state is given, a party companion rolls instead of the player
+    (no Bardic Inspiration / Guidance / bonus dice are applied to companion rolls).
     """
     res = resolve_check(
         stat=stat,
         difficulty=difficulty,
-        state=player_state,
+        state=roller_state if isinstance(roller_state, dict) else player_state,
         advantage=advantage,
         disadvantage=disadvantage,
         proficient=proficient,
-        bonus_dice=bonus_dice,
+        bonus_dice=None if roller_state else bonus_dice,
         skill=skill,
         use_inspiration=False,
-        use_bardic_inspiration=use_bardic_inspiration,
-        use_guidance=use_guidance,
+        use_bardic_inspiration=False if roller_state else use_bardic_inspiration,
+        use_guidance=False if roller_state else use_guidance,
         dc_adjustment=dc_adjustment,
         dc_adjustment_reason=dc_adjustment_reason,
     )
+    if roller_state:
+        res["roller_id"] = roller_id
+        res["roller_name"] = roller_name
     can_reroll = (get_inspiration(player_state) > 0) and (not res.get("success", False))
     pending_obj = {
         "action": action_text,

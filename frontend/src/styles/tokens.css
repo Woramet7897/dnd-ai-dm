@@ -5413,6 +5413,40 @@ button.tag-pill:hover:not(:disabled),
   color: var(--text-secondary, #c9c3b8);
 }
 
+.roll-roller-grid {
+  display: grid;
+  gap: 6px;
+}
+
+.roll-roller-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.roll-roller-btn--active {
+  border-color: var(--accent-gold, #d4af6a);
+  background: rgba(212, 175, 106, 0.1);
+}
+
+.roll-roller-btn__name {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.roll-roller-btn__meta {
+  font-size: 12px;
+  color: var(--text-secondary, #c9c3b8);
+}
+
 .party-card__persona {
   margin: 0;
   font-size: 12.5px;

@@ -187,11 +187,16 @@ from state.crime import (
 )
 
 from state.companions import (
+    CLASS_SKILL_PROFICIENCIES,
     MAX_PARTY_COMPANIONS,
+    build_companion_check_state,
+    companion_check_modifiers,
+    companion_class_key,
     dismiss_companion,
     evaluate_companion_approval_consequences,
     get_companion_approval,
     get_companion_bond_perk,
+    get_companion_record,
     get_party_bond_bonuses,
     recruit_companion,
     respond_to_camp_dialogue,

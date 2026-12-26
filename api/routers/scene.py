@@ -38,6 +38,7 @@ from api.serializers import (
     SUGGESTIONS_EMPTY_NOTICE_TH,
     _build_check_preview_dto,
     get_available_check_bonuses,
+    get_check_roller_options,
     serialize_pending_check,
     serialize_scene_choices,
     serialize_scene_state,
@@ -349,7 +350,7 @@ def get_scene_state() -> SceneStateDTO:
 
 @router.post("/scene/check/prepare", response_model=PrepareCheckResponse)
 def prepare_check(req: PrepareCheckRequest) -> PrepareCheckResponse:
-    _, player, _ = _require_session()
+    _, player, world = _require_session()
     action_text = (req.action_text or "").strip()
     spec = check_manager.detect_action_skill_check(
         action_text, player_state=player, is_freeform=req.is_freeform
@@ -365,11 +366,15 @@ def prepare_check(req: PrepareCheckRequest) -> PrepareCheckResponse:
             inspiration_current=insp_cur,
             inspiration_max=insp_max,
         )
+    preview = _build_check_preview_dto(spec, player)
     return PrepareCheckResponse(
         requires_check=True,
         action_text=action_text,
-        check=_build_check_preview_dto(spec, player),
+        check=preview,
         bonus_options=get_available_check_bonuses(player, spec),
+        roller_options=get_check_roller_options(
+            player, world, spec, preview.chance_pct, preview.total_modifier
+        ),
         inspiration_current=insp_cur,
         inspiration_max=insp_max,
     )
@@ -378,7 +383,17 @@ def prepare_check(req: PrepareCheckRequest) -> PrepareCheckResponse:
 @router.post("/scene/check/begin", response_model=PendingCheckResultDTO)
 def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
     _, player, world = _require_session()
-    bonus_ids = list(req.bonus_ids or [])
+    roller_state = None
+    roller_id = None
+    roller_name = None
+    if req.roller_id and req.roller_id != "player":
+        comp_rec = state_manager.get_companion_record(world, req.roller_id)
+        if comp_rec is None or not isinstance(comp_rec.get("stats"), dict):
+            raise HTTPException(status_code=400, detail="สหายคนนั้นไม่อยู่ในปาร์ตี้หรือไม่มีข้อมูลสเตตัสสำหรับทอยเต๋า")
+        roller_state = state_manager.build_companion_check_state(comp_rec, int(player.get("level", 1) or 1))
+        roller_id = req.roller_id
+        roller_name = str(comp_rec.get("name") or req.roller_id)
+    bonus_ids = [] if roller_state else list(req.bonus_ids or [])
     use_bardic = "bardic_inspiration" in bonus_ids
     use_guidance = "guidance" in bonus_ids
     if use_bardic:
@@ -406,6 +421,9 @@ def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
         use_guidance=use_guidance,
         dc_adjustment=req.dc_adjustment,
         dc_adjustment_reason=req.dc_adjustment_reason,
+        roller_state=roller_state,
+        roller_id=roller_id,
+        roller_name=roller_name,
     )
     if isinstance(world.get("pending_check"), dict):
         world["pending_check"]["previous_roll"] = None

@@ -22,9 +22,11 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
   const [rollKey, setRollKey] = useState(0);
   const [animating, setAnimating] = useState(false);
   const [revealed, setRevealed] = useState(false);
+  const [rollerId, setRollerId] = useState<string>('player');
 
   useEffect(() => {
     if (open) {
+      setRollerId('player');
       setSelectedBonusIds([]);
       setResult(null);
       setErrorMsg(null);
@@ -53,6 +55,11 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
   }
 
   const chk = prepared.check;
+  const rollers = prepared.roller_options ?? [];
+  const activeRoller = rollers.find((r) => r.id === rollerId) ?? null;
+  const companionRolling = !!activeRoller && !activeRoller.is_player;
+  const shownMod = activeRoller ? activeRoller.total_modifier : chk.total_modifier;
+  const shownChance = activeRoller ? activeRoller.chance_pct : chk.chance_pct;
 
   const toggleBonus = (id: string) => {
     setSelectedBonusIds((prev) =>
@@ -64,11 +71,12 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
     setBusy(true);
     setErrorMsg(null);
     try {
-      const hasAdv =
-        chk.has_advantage ||
-        prepared.bonus_options.some(
-          (b) => b.kind === 'advantage' && selectedBonusIds.includes(b.id),
-        );
+      const hasAdv = companionRolling
+        ? false
+        : chk.has_advantage ||
+          prepared.bonus_options.some(
+            (b) => b.kind === 'advantage' && selectedBonusIds.includes(b.id),
+          );
       const rolled = await apiClient.beginCheck({
         action_text: prepared.action_text,
         stat: chk.stat,
@@ -76,7 +84,8 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
         skill: chk.skill_name,
         advantage: hasAdv,
         bonus_dice: null,
-        bonus_ids: selectedBonusIds,
+        bonus_ids: companionRolling ? [] : selectedBonusIds,
+        roller_id: rollerId,
         dc_adjustment: chk.dc_adjustment ?? 0,
         dc_adjustment_reason: chk.dc_adjustment_reason ?? null,
       });
@@ -167,14 +176,17 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
             {result ? 'ผลทอยเต๋า' : 'เตรียมทอย'}
           </h2>
           <span className="tag-pill tag-pill--gold tabular-nums">
-            DC {chk.dc} · {chk.chance_pct}%
+            DC {chk.dc} · {shownChance}%
           </span>
         </div>
 
         <div className="roll-modal__action">{prepared.action_text}</div>
         <div className="roll-modal__skill">
-          {chk.skill_label_th} ({chk.skill_name}) · {chk.stat} {chk.total_modifier >= 0 ? `+${chk.total_modifier}` : chk.total_modifier}
+          {chk.skill_label_th} ({chk.skill_name}) · {chk.stat} {shownMod >= 0 ? `+${shownMod}` : shownMod}
         </div>
+        {result?.roller_name && (
+          <div className="roll-dc-bonus-pill">{result.roller_name} เป็นคนทอยแทนคุณ</div>
+        )}
         {(chk.dc_adjustment ?? 0) < 0 && chk.dc_adjustment_reason && (
           <div className="roll-dc-bonus-pill">{chk.dc_adjustment_reason}</div>
         )}
@@ -197,7 +209,34 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
               />
             </div>
 
-            {prepared.bonus_options.length > 0 && (
+            {rollers.length > 1 && (
+              <div className="roll-modal__bonuses">
+                <div className="roll-modal__bonus-title">ใครเป็นคนทอย</div>
+                <div className="roll-roller-grid">
+                  {rollers.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      className={`roll-roller-btn ${rollerId === r.id ? 'roll-roller-btn--active' : ''}`}
+                      disabled={busy}
+                      aria-pressed={rollerId === r.id}
+                      onClick={() => setRollerId(r.id)}
+                    >
+                      <span className="roll-roller-btn__name">{r.is_player ? `${r.name} (คุณ)` : r.name}</span>
+                      <span className="roll-roller-btn__meta tabular-nums">
+                        {r.class_name} · {r.total_modifier >= 0 ? `+${r.total_modifier}` : r.total_modifier}
+                        {r.proficiency > 0 ? ' · ชำนาญ' : ''} · {r.chance_pct}%
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {companionRolling && activeRoller?.note_th && (
+                  <div className="roll-bonus-row__desc">{activeRoller.note_th}</div>
+                )}
+              </div>
+            )}
+
+            {!companionRolling && prepared.bonus_options.length > 0 && (
               <div className="roll-modal__bonuses">
                 <div className="roll-modal__bonus-title">ตัวเลือกเสริม</div>
                 {prepared.bonus_options.map((opt) => (
