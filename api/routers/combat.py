@@ -591,6 +591,12 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
         target = _find_enemy(cs, req.target_id, require_alive=True)
         if not target:
             raise HTTPException(status_code=400, detail="ไม่พบศัตรูที่ยังมีชีวิต")
+        comp_attacks = comp.get("attacks") if isinstance(comp.get("attacks"), list) else []
+        primary_attack = (
+            comp_attacks[0]
+            if (comp_attacks and isinstance(comp_attacks[0], dict))
+            else {"name": "Strike", "attack_bonus": 3, "damage": "1d6+1", "damage_type": "bludgeoning"}
+        )
         num_atks = max(1, int(comp.get("extra_attacks", 1) or 1))
         results: List[Dict[str, Any]] = []
         msgs: List[str] = []
@@ -600,12 +606,12 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
                 if not alt:
                     break
                 target = alt
-            atk_res = combat_manager.resolve_attack(comp, target, combat_state=cs)
+            atk_res = combat_manager.resolve_attack(comp, target, attack=primary_attack, combat_state=cs)
             results.append(atk_res)
             msgs.append(format_combat_event_th(atk_res)[0])
             bp = combat_manager.check_and_trigger_boss_phase(target, cs)
-            if bp and bp.get("message_th"):
-                msgs.append(str(bp["message_th"]))
+            if bp and (bp.get("narration") or bp.get("message_th")):
+                msgs.append(str(bp.get("narration") or bp.get("message_th")))
         actions_used[cid] = 1
         last_roll_dto = _extract_last_roll(results)
         msg_th = " · ".join(m for m in msgs if m) or f"{comp_name} โจมตีแล้ว"
@@ -720,8 +726,8 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
                 bonus_note = f" (ดาเมจเสริม +{b_dmg}{f' {b_type}' if b_type else ''})"
             msgs = [format_combat_event_th(atk_res)[0] + bonus_note]
             bp = combat_manager.check_and_trigger_boss_phase(target, cs)
-            if bp and bp.get("message_th"):
-                msgs.append(str(bp["message_th"]))
+            if bp and (bp.get("narration") or bp.get("message_th")):
+                msgs.append(str(bp.get("narration") or bp.get("message_th")))
             skills_used[cid] = int(skills_used.get(cid, 0) or 0) + 1
             actions_used[cid] = 1
             last_roll_dto = _extract_last_roll([atk_res])
@@ -749,8 +755,8 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
             atk_res = combat_manager.resolve_attack(comp, target, attack=atk, combat_state=cs)
             msgs = [format_combat_event_th(atk_res)[0]]
             bp = combat_manager.check_and_trigger_boss_phase(target, cs)
-            if bp and bp.get("message_th"):
-                msgs.append(str(bp["message_th"]))
+            if bp and (bp.get("narration") or bp.get("message_th")):
+                msgs.append(str(bp.get("narration") or bp.get("message_th")))
             skills_used[cid] = int(skills_used.get(cid, 0) or 0) + 1
             actions_used[cid] = 1
             last_roll_dto = _extract_last_roll([atk_res])
@@ -783,8 +789,8 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
                 results.append(atk_res)
                 msgs.append(format_combat_event_th(atk_res)[0])
                 bp = combat_manager.check_and_trigger_boss_phase(target, cs)
-                if bp and bp.get("message_th"):
-                    msgs.append(str(bp["message_th"]))
+                if bp and (bp.get("narration") or bp.get("message_th")):
+                    msgs.append(str(bp.get("narration") or bp.get("message_th")))
             skills_used[cid] = int(skills_used.get(cid, 0) or 0) + 1
             actions_used[cid] = 1
             last_roll_dto = _extract_last_roll(results)
