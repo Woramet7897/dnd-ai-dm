@@ -1,75 +1,70 @@
-# D&D AI Dungeon Master Engine 🐉🎲
+# D&D 5e AI Dungeon Master Engine
 
-An offline & cloud-ready, rule-enforced, narrative-rich D&D 5e AI Dungeon Master powered by **Groq Cloud (LPU)**, **Google Gemini Flash**, or **Local Ollama**, built with Streamlit.
+A cloud-first (optional local Ollama), rule-enforced, Thai-friendly **D&D 5e AI Dungeon Master** built with **FastAPI + React** (offline-first UI shell — zero CDNs, external fonts, or third-party assets).
 
-## Architecture Highlights
-- **100% Rule Integrity**: Python controls all math, dice rolls (`d20`, damage dice), character stats, DC checks, combat rounds, conditions, and leveling.
-- **Multi-Engine AI Narrative & Roleplay**: Cloud LLMs (**Groq LPU** / **Google Gemini Flash**) or Local LLM (**Ollama**) generate rich Thai narrative without hallucinating numerical results. Works out-of-the-box via Cloud API keys even without Ollama installed locally.
-- **Modular Domain Architecture**: Cleanly separated into focused packages (`ui/`, `state/`, `combat/`, `llm/`, `dungeon/`, `validators/`) with backward-compatible facade modules.
-- **Persistent State**: Full save/load system with atomic writes and rolling backups.
-- **Offline RAG Memory**: Vector memory (ChromaDB) stores major milestones and minor events for long-term consistency.
+## Key Features
+- **100% Rule Integrity**: Python owns all math, dice rolls (`d20`, damage dice), stats, DC checks, action economy, conditions, surfaces, leveling, and currency (`G / S / C`).
+- **Cloud-First AI Engine & Failover**:
+  - Supports **OpenRouter / Custom OpenAI-compatible**, **Groq Cloud**, **Google Gemini**, and optional local **Ollama**.
+  - Built-in **Auto-Failover**, **Single-Pass Mode** (~50% fewer API calls), **Standard / 18+ Mature Mode**, Thai anti-drift enforcement, and an in-game **AI Console** on `/settings`.
+- **BG3-Style Skill Checks & Roll Breakdown**:
+  - Interactive `RollModal` with simultaneous **Bardic Inspiration (`+1d6`)** + **Guidance (`+1d4`)**, explicit ordered math (`d20 → Bardic → Guidance → Other → Stat`), charge counters, and freeform **DC -2** reasoning bonus.
+- **Ask DM (OOC Hint) & 5-Turn Undo**:
+  - Read-only **ถาม DM นอกบท (OOC)** whisper panel (`POST /api/scene/ask-dm`) for hints, clue recaps, and D&D 5e rule Q&A without advancing the story or touching saves.
+  - **ย้อนเทิร์น (Undo)** snapshot stack (`POST /api/scene/undo`, up to 5 turns) restoring full `player` + `world` state (including Bardic charges & `pending_check`).
+- **World Node Map & 2D Procedural Tilemap Battlemap**:
+  - **`/travel` World Node Map**: Offline SVG compass-grid (`N/S/E/W`) covering all static + AI `dynamic_rooms` with Fog of War (`visited`, `adjacent`, `rumored`), gold current-room ring, quest `!` badges, and click-to-travel.
+  - **`/combat` 4-Layer `10×8` Battlemap (`5 ft/tile`)**: 8 biomes, terrain (`wall`, `pillar`, `chasm`, `high_ground`, `water`), non-destructive surface overlays, props from `interactive_objects`, click-to-move with movement deduction & High Ground sync, click-enemy-to-target, shove-to-chasm push, and AI step-toward-target.
+- **Full World & Party Loop**:
+  - Party companions in scene pills & `/party`, scene-present vs area NPC split, Thai Tavern Notice Board with **AI Refresh**, town shops, crime/bounty/prison, rest & camp, and ChromaDB episodic RAG memory.
+
+## Quick Start (Windows)
+1. **Install Python & frontend dependencies** (first time only):
+   ```powershell
+   py -3.14 -X utf8 -m pip install -r requirements.txt
+   cd frontend
+   npm install
+   npm run build
+   cd ..
+   ```
+2. **Launch the game**:
+   - Double-click **`Play_DnD.bat`** (opens `http://127.0.0.1:8000` automatically once ready).
+   - To stop cleanly, close the server window or double-click **`Stop_DnD.bat`**.
+   - Or run manually:
+     ```powershell
+     py -3.14 -X utf8 -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+     ```
+3. **Configure AI Engine**:
+   - Open **`/settings`** inside the app.
+   - Choose **OpenRouter / Custom AI**, **Groq Cloud**, **Google Gemini**, or **Ollama (Local)**, paste your API key (saved locally and gitignored), and test via **ทดสอบการเชื่อมต่อ** or the built-in **AI Console**.
+
+## Running Tests & Verification
+```powershell
+py -3.14 -X utf8 run_tests.py
+py -3.14 -X utf8 scripts/scan_offline_ui.py
+```
 
 ## Project Structure
 ```text
-├── app.py                     # Streamlit entrypoint & routing facade
-├── ui/                        # 🎨 Streamlit UI views & components
-│   ├── styles.py              # Dark Fantasy RPG custom CSS
-│   ├── session.py             # Session state, save/load & HUD helpers
-│   ├── landing_view.py        # Character creation (27-pt buy) & save loader
-│   ├── sidebar.py             # Character vitals & AI Engine settings (Groq/Gemini/Ollama)
-│   ├── dialogs.py             # Modal dialogs (Character, Inventory, Quests, Spells, Camp)
-│   ├── combat_view.py         # Turn-based combat HUD & actions
-│   ├── exploration_view.py    # Compass navigation, BG3 skill checks, & DM chat
-│   └── town_view.py           # Town shops & Tavern Notice Board UI
-├── state_manager.py           # Facade for character/world state management
-├── state/                     # 🛡️ Modular state & D&D 5e mechanics
-│   ├── currency.py            # Tri-denomination currency (GP/SP/CP) & pricing
-│   ├── persistence.py         # Atomic JSON save/load & rolling backup rotation
-│   ├── equipment.py           # AC calculation, equip/unequip, curses, consumables, shops
-│   ├── checks.py              # Inspiration, ability checks, death saves, concentration
-│   ├── progression.py         # XP, leveling up, short/long rest, downed outcomes
-│   ├── magic.py               # Spell learning, spell attack/save, spellcasting
-│   ├── cooking.py             # Food spoilage & camp cooking
-│   ├── crime.py               # Pickpocketing, guard persuasion, jail, prison break
-│   └── companions.py          # Party recruitment, dismissal, approval, camp dialogue
-├── combat_manager.py          # Facade for turn-based D&D 5e combat engine
-├── combat/                    # ⚔️ Modular combat engine
-│   ├── conditions.py          # Combat conditions, surfaces & elemental combos
-│   ├── actions.py             # Attack resolution, Shove, & Weapon Actions
-│   └── engine.py              # Initiative, AI turns, & round orchestration
-├── llm_handler.py             # Facade for LLM routing & prompt orchestration
-├── llm/                       # 🧠 Modular LLM providers & prompts
-│   ├── providers.py           # Groq Cloud, Google Gemini, & Local Ollama clients
-│   ├── prompts.py             # Tiered System Prompt (Tiers 0-4) & token budget
-│   └── generator.py           # Narrative generation, extraction & camp dialogue
-├── dungeon_manager.py         # Facade for dungeon graph & world exploration
-├── dungeon/                   # 🗺️ Modular world & room management
-│   ├── navigation.py          # Room movement, time progression, loot & safe room BFS
-│   ├── events.py              # Lightweight World Events & interactive objects
-│   └── notice_board.py        # Tavern Notice Board quest generator
-├── validation.py              # Facade for whitelist sanitization of LLM output
-├── validators/                # ✅ Modular LLM output validators
-│   ├── entities.py            # Sanitization & generated Monster/NPC/Item/Spell bounds
-│   └── extraction.py          # Field-level whitelist validation for turn extraction
-├── character_creator.py       # Character creation, classes, races, & stats
-├── check_manager.py           # BG3-style interactive skill check detector
-├── memory_manager.py          # ChromaDB episodic RAG memory manager
-├── rules.py                   # Pure D&D rules, catalogs, & math base layer
-├── paths.py                   # Central directory & file path definitions
-├── data/catalogs/             # Static D&D catalogs (items, monsters, spells, shops)
-└── tests/                     # 27 automated test suites (608 individual checks)
+├── Play_DnD.bat / Stop_DnD.bat # Windows CRLF launcher & stop scripts
+├── api/                        # FastAPI routers, schemas, serializers, session store & LLM gateway
+├── frontend/                   # React + Vite + TypeScript offline-first SPA
+│   └── src/
+│       ├── pages/              # Start, Create, Scene, Combat, Travel, Town, NPC, Rest, Prison, Settings
+│       ├── components/         # WorldNodeMap, BattlemapGrid, DmWhisperPanel, RollModal, Drawer tabs
+│       └── styles/tokens.css   # Dark fantasy design tokens & offline styles
+├── state/                      # Modular D&D 5e state (currency, persistence, equipment, checks, magic, crime, party)
+├── combat/                     # Combat engine (conditions, actions, turn engine, 10×8 procedural grid)
+├── dungeon/                    # Navigation, events, notice board, and compass-grid world map layout
+├── llm/                        # Cloud-first providers, tiered prompts, narrative/OOC/board generators
+├── validators/                 # Whitelist sanitization for LLM entities & extraction updates
+├── data/catalogs/              # Static D&D 5e JSON catalogs (items, monsters, spells, shops, dungeon_data)
+├── scripts/                    # Offline UI scanner, dev seed helper, and legacy Ollama setup script
+├── docs/                       # PROGRESS.md, FEATURE_IDEAS.md, ui_redesign/, and archive/
+├── tests/                      # 40 automated test suites (698 tests)
+├── state_manager.py, combat_manager.py, dungeon_manager.py,
+│   llm_handler.py, validation.py, app.py   # Backward-compatible root facades & legacy Streamlit UI
+└── rules.py, paths.py, character_creator.py, check_manager.py, memory_manager.py, run_tests.py
 ```
 
-## Quick Start
-1. Install requirements:
-   ```bash
-   pip install -r requirements.txt
-   ```
-2. Run the game:
-   ```bash
-   streamlit run app.py
-   ```
-3. **Configure AI Engine (No Local Ollama Required)**:
-   - Open the left sidebar **🤖 Dungeon Master AI (Engine & Models)**.
-   - Choose **🚀 Groq Cloud** (get a free key at [console.groq.com/keys](https://console.groq.com/keys)) or **⚡ Google Gemini** (get a free key at [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)).
-   - Paste your API key and click **💾 บันทึก Key**.
+> **Note**: Top-level facade `.py` modules and legacy Streamlit files (`app.py`, `ui/`, `.streamlit/`) remain at the repo root for backward compatibility with existing automated test suites. Secret config files (`data/*_config.json`, `data/llm_preferences.json`), saves (`saves/`, `world_saves/`), and `db/` are gitignored.
