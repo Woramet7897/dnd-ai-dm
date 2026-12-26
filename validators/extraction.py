@@ -82,7 +82,7 @@ _THAI_ACTION_VERBS_PATTERN = (
 _THAI_TITLED_NPC_RE = re.compile(
     rf"{_THAI_TITLES_PATTERN}([ก-๙]{{2,18}}?)(?=(?:ที่เริ่ม|ยังคง|กำลัง|ซึ่ง|ที่|เอง|ก็|ค่อยๆ|ค่อย|รีบ|หันมา|\s){{0,2}}(?:{_THAI_ACTION_VERBS_PATTERN}))"
 )
-_THAI_NAME_TAIL_SPLIT_RE = re.compile(r"(?:ยังคง|กำลัง|ซึ่ง|ที่|เอง|ก็|เริ่ม|ค่อย|รีบ).*$")
+_THAI_NAME_TAIL_SPLIT_RE = re.compile(r"(?:ยังคง|กำลัง|ซึ่ง|ที่|เอง|ก็|เริ่ม|ค่อย|รีบ|และ|กับ|หรือ|แต่|จึง|แล้ว).*$")
 _THAI_TITLED_NPC_LOOSE_RE = re.compile(
     rf"{_THAI_TITLES_PATTERN}([ก-๙]{{2,18}}?)(?=[\s\"“”'’,.!?]|(?:{_THAI_ACTION_VERBS_PATTERN}))"
 )

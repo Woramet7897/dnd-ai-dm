@@ -6384,6 +6384,15 @@ button.tag-pill:hover:not(:disabled),
   transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
+.scene-status-dock {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  margin-bottom: 6px;
+}
+
 .scene-quick-bar {
   flex-shrink: 0;
   display: flex;

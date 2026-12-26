@@ -20,6 +20,27 @@ interface StreamStatusBannerProps {
   onRetryNarration: () => void;
   onRetryStateUpdate: () => void;
   onSwitchEngine: () => void;
+  onDismissError?: () => void;
+}
+
+function summarizeErrorTh(errorInfo?: SseErrorInfo | null): string {
+  if (!errorInfo) {
+    return 'การกระทำของคุณถูกบันทึกแล้ว ไม่มีการทอยซ้ำ แต่ DM ยังเล่าต่อไม่ได้';
+  }
+  switch (errorInfo.type) {
+    case 'quota':
+      return `โควต้า/Rate limit ของ ${errorInfo.engine} เต็มชั่วคราว · รอสักครู่แล้วกด "ลองใหม่" หรือ "สลับ engine"`;
+    case 'timeout':
+      return `${errorInfo.engine} ตอบสนองช้าเกินกำหนด · กด "ลองใหม่" หรือ "สลับ engine"`;
+    case 'auth':
+      return `API Key ของ ${errorInfo.engine} ไม่ถูกต้อง · ตรวจสอบได้ในหน้าตั้งค่า`;
+    case 'not_found':
+      return `ไม่พบโมเดลที่ตั้งไว้ใน ${errorInfo.engine} · เปลี่ยนโมเดลได้ในหน้าตั้งค่า`;
+    case 'network':
+      return `เชื่อมต่อ ${errorInfo.engine} ไม่สำเร็จ · กด "ลองใหม่" หรือตรวจสอบการเชื่อมต่อ`;
+    default:
+      return 'การกระทำของคุณถูกบันทึกแล้ว ไม่มีการทอยซ้ำ แต่ DM ยังเล่าต่อไม่ได้';
+  }
 }
 
 export function StreamStatusBanner({
@@ -31,6 +52,7 @@ export function StreamStatusBanner({
   onRetryNarration,
   onRetryStateUpdate,
   onSwitchEngine,
+  onDismissError,
 }: StreamStatusBannerProps) {
   const [showDetails, setShowDetails] = useState(false);
 
@@ -113,9 +135,7 @@ export function StreamStatusBanner({
       <div className="stream-banner stream-banner--err" role="alert">
         <div className="stream-banner__text">
           <strong>DM เล่าไม่ได้</strong>
-          <div className="stream-banner__sub">
-            การกระทำของคุณถูกบันทึกแล้ว ไม่มีการทอยซ้ำ แต่ DM ยังเล่าต่อไม่ได้
-          </div>
+          <div className="stream-banner__sub">{summarizeErrorTh(errorInfo)}</div>
           {showDetails && errorInfo && (
             <div className="stream-banner__details">
               [{errorInfo.engine} · {errorInfo.type}] {errorInfo.message}
@@ -129,6 +149,11 @@ export function StreamStatusBanner({
           <button type="button" className="btn-ghost btn-sm" onClick={onSwitchEngine}>
             สลับ engine
           </button>
+          {onDismissError && (
+            <button type="button" className="btn-ghost btn-sm" onClick={onDismissError}>
+              พิมพ์ใหม่
+            </button>
+          )}
           {errorInfo && (
             <button
               type="button"

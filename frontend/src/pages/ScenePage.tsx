@@ -141,10 +141,28 @@ export function ScenePage() {
       }, 500);
 
       try {
+        let terminalEventSeen = false;
+        const onEvent = (ev: SceneSseEvent) => {
+          if (ev.type === 'done' || ev.type === 'error' || ev.type === 'stopped') {
+            terminalEventSeen = true;
+          }
+          handleSseEvent(ev);
+        };
         if (mode === 'retry') {
-          await apiClient.streamSceneRetry(handleSseEvent, ctrl.signal);
+          await apiClient.streamSceneRetry(onEvent, ctrl.signal);
         } else {
-          await apiClient.streamSceneAction(actionText, usePending, handleSseEvent, ctrl.signal);
+          await apiClient.streamSceneAction(actionText, usePending, onEvent, ctrl.signal);
+        }
+        if (!terminalEventSeen && !ctrl.signal.aborted) {
+          stopElapsedTimer();
+          setErrorInfo({
+            type: 'network',
+            message: 'การเชื่อมต่อสตรีมสิ้นสุดก่อนได้รับผลลัพธ์',
+            engine: 'server',
+            retryable: true,
+            stage: 'narration',
+          });
+          setRunStatus('error_narration');
         }
       } catch (err) {
         stopElapsedTimer();
@@ -292,6 +310,9 @@ export function ScenePage() {
   const logEntries = sceneState?.narrative_log ?? [];
   const choices = sceneState?.choices ?? [];
 
+  const showPendingBar = Boolean(sceneState?.pending_narration && runStatus === 'idle');
+  const showStatusDock = Boolean(toast || showPendingBar || runStatus !== 'idle');
+
   return (
     <div className="scene-page">
       <div className="scene-container">
@@ -316,15 +337,6 @@ export function ScenePage() {
             </span>
           </div>
         </header>
-
-        {toast && (
-          <div className="info-banner" role="status">
-            <span>{toast}</span>
-            <button type="button" className="btn-ghost btn-sm" onClick={() => setToast(null)}>
-              ปิด
-            </button>
-          </div>
-        )}
 
         {sceneState?.last_trap_message && (
           <div className="stream-banner stream-banner--warn" role="status">
@@ -397,34 +409,6 @@ export function ScenePage() {
               </button>
             </div>
           )}
-
-        {/* Pending narration resume bar */}
-        {sceneState?.pending_narration && runStatus === 'idle' && (
-          <div className="stream-banner stream-banner--warn" role="status">
-            <div className="stream-banner__text">
-              <strong>การกระทำล่าสุดยังไม่ได้เล่า</strong>
-              <div className="stream-banner__sub">{sceneState.pending_narration.user_input}</div>
-            </div>
-            <button
-              type="button"
-              className="btn-gold btn-sm"
-              onClick={() => void startStream('retry')}
-            >
-              เล่าต่อ
-            </button>
-          </div>
-        )}
-
-        <StreamStatusBanner
-          status={runStatus}
-          elapsedSeconds={elapsedSeconds}
-          modelName={activeModel}
-          errorInfo={errorInfo}
-          onStop={() => void handleStopStream()}
-          onRetryNarration={() => void startStream('retry')}
-          onRetryStateUpdate={() => void handleRetryStateUpdate()}
-          onSwitchEngine={() => navigate('/settings')}
-        />
 
         {/* Narrative Card */}
         <article className="narrative-card">
@@ -556,6 +540,51 @@ export function ScenePage() {
           )}
         </section>
         </div>
+
+        {/* Pinned status, error, toast, and pending-turn banners */}
+        {showStatusDock && (
+          <div className="scene-status-dock">
+            {toast && (
+              <div className="info-banner" role="status">
+                <span>{toast}</span>
+                <button type="button" className="btn-ghost btn-sm" onClick={() => setToast(null)}>
+                  ปิด
+                </button>
+              </div>
+            )}
+
+            {showPendingBar && sceneState?.pending_narration && (
+              <div className="stream-banner stream-banner--warn" role="status">
+                <div className="stream-banner__text">
+                  <strong>การกระทำล่าสุดยังไม่ได้เล่า</strong>
+                  <div className="stream-banner__sub">{sceneState.pending_narration.user_input}</div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-gold btn-sm"
+                  onClick={() => void startStream('retry')}
+                >
+                  เล่าต่อ
+                </button>
+              </div>
+            )}
+
+            <StreamStatusBanner
+              status={runStatus}
+              elapsedSeconds={elapsedSeconds}
+              modelName={activeModel}
+              errorInfo={errorInfo}
+              onStop={() => void handleStopStream()}
+              onRetryNarration={() => void startStream('retry')}
+              onRetryStateUpdate={() => void handleRetryStateUpdate()}
+              onSwitchEngine={() => navigate('/settings')}
+              onDismissError={() => {
+                setErrorInfo(null);
+                setRunStatus('idle');
+              }}
+            />
+          </div>
+        )}
 
         {/* Pinned Bottom OOC Whisper Panel (when open) */}
         {whisperOpen && (
