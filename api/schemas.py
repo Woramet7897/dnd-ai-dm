@@ -345,6 +345,8 @@ class PendingNarrationDTO(BaseModel):
     user_input: str = ""
     roll_result: Optional[str] = None
     round_result: Optional[str] = None
+    auto_narrate: bool = False
+    label_th: Optional[str] = None
 
 
 class PendingStateExtractionDTO(BaseModel):
@@ -977,7 +979,7 @@ class CombatMoveRequest(BaseModel):
 
 class CompanionCombatActionRequest(BaseModel):
     companion_id: str
-    action_type: str  # "attack" | "heal" | "defend" | "class_skill"
+    action_type: str  # "attack" | "heal" | "defend" | "class_skill" | "revive_player"
     target_id: Optional[str] = None
 
 

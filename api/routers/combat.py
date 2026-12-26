@@ -178,6 +178,149 @@ def _extract_last_roll(results: List[Dict[str, Any]]) -> Optional[CombatLastRoll
     return None
 
 
+def _build_post_combat_recap(
+    cs: Dict[str, Any],
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+    outcome_kind: str,
+    summary_th: str,
+    last_message_th: str = "",
+) -> str:
+    """Build a rich factual Thai combat recap for narrative_log and post-combat DM narration."""
+    rounds = max(1, int(cs.get("round", 1) or 1))
+    enemy_counts: Dict[str, int] = {}
+    for e in (cs.get("enemies") or []):
+        if isinstance(e, dict):
+            ename = str(e.get("name") or e.get("monster_id") or e.get("id") or "ศัตรู").strip()
+            enemy_counts[ename] = enemy_counts.get(ename, 0) + 1
+    enemy_label = ", ".join(
+        f"{n} ×{cnt}" if cnt > 1 else n for n, cnt in enemy_counts.items()
+    ) or "ศัตรู"
+
+    comp_names = [
+        str(c.get("name") or "").strip()
+        for c in (cs.get("companions") or [])
+        if isinstance(c, dict) and str(c.get("name") or "").strip()
+    ]
+    party_label = f"คุณและ {', '.join(comp_names)}" if comp_names else "คุณ"
+
+    p_ds = (cs.get("player_combatant") or {}).get("death_saves") or {}
+    was_downed = bool(
+        cs.get("_player_was_downed")
+        or cs.get("player_stabilized")
+        or int(p_ds.get("fail", 0) or 0) > 0
+        or int(p_ds.get("success", 0) or 0) > 0
+    )
+
+    parts = [
+        f"สรุปการต่อสู้ ({rounds} รอบ): {party_label} {'เอาชนะ' if outcome_kind == 'victory' else 'พ่ายแพ้ต่อ'} {enemy_label}"
+    ]
+    clean_last = (last_message_th or "").strip()
+    if clean_last and clean_last != (summary_th or "").strip():
+        parts.append(f"ปิดฉาก: {clean_last}")
+    if outcome_kind == "victory" and was_downed:
+        parts.append("ระหว่างสู้คุณเคยล้มลงหมดสติและฟื้นคืนสติกลับมาได้")
+    if summary_th:
+        parts.append(summary_th.strip())
+    return " · ".join(parts)
+
+
+def _set_post_combat_pending_narration(world: Dict[str, Any], rich_recap: str) -> None:
+    """Queue an automatic post-combat DM epilogue narration on /scene."""
+    world["action_suggestions"] = []
+    world["suggestions_status"] = "missing"
+    world["last_combat_summary"] = rich_recap
+    world["pending_narration"] = {
+        "user_input": "",
+        "roll_result": None,
+        "round_result": (
+            f"[System: Post-Combat Outcome]\n{rich_recap}\n"
+            "บรรยายฉากควันหลงหลังจบการต่อสู้ทันทีเป็นภาษาไทย (ปฏิกิริยาของสหายและ NPC ที่อยู่ในฉาก "
+            "สภาพของศัตรู/เบาะแสที่หลงเหลือ และสถานการณ์ถัดไป) พร้อมสร้างตัวเลือก 3 ข้อใหม่ให้ตรงกับสถานการณ์หลังสู้ "
+            "ห้ามเปิดการต่อสู้ใหม่โดยที่ผู้เล่นยังไม่ได้ยั่วยุ"
+        ),
+        "auto_narrate": True,
+        "label_th": "เล่าฉากหลังจบการต่อสู้",
+    }
+
+
+def _advance_death_save_round(
+    cs: Dict[str, Any],
+    world: Dict[str, Any],
+    player_c: Dict[str, Any],
+) -> tuple[List[Dict[str, Any]], Optional[str]]:
+    """
+    Advance living companions (auto if not manually commanded) and living enemies
+    (targeting living companions only so downed players aren't instant-killed) during a Death Save round.
+    Returns (round_events, combat_outcome_or_none).
+    """
+    cur_round = max(1, int(cs.get("round", 1) or 1))
+    round_events: List[Dict[str, Any]] = []
+    actions_used = cs.get("companion_actions_used") or {}
+    enemies = [e for e in (cs.get("enemies") or []) if isinstance(e, dict)]
+
+    # 1) Living companions that were NOT commanded manually this round act automatically
+    for comp in (cs.get("companions") or []):
+        if not isinstance(comp, dict) or int((comp.get("hp") or {}).get("current", 0) or 0) <= 0:
+            continue
+        cid = str(comp.get("id") or "")
+        if int(actions_used.get(cid, 0) or 0) > 0:
+            continue
+        res_c = combat_manager.resolve_companion_turn(comp, enemies, combat_state=cs)
+        if not res_c.get("skipped") and res_c.get("target_id") and res_c.get("target_id") != "player":
+            combat_manager.step_ai_toward_target(cs, cid, str(res_c["target_id"]), max_steps=2)
+        round_events.append(res_c)
+
+    # If a companion auto-heal revived the player, clear downed/stabilized state
+    if int((player_c.get("hp") or {}).get("current", 0) or 0) > 0:
+        cs["player_stabilized"] = False
+        player_c["death_saves"] = {"success": 0, "fail": 0}
+        player_c["status"] = "normal"
+
+    # Check if companions already defeated all enemies
+    outcome = combat_manager.check_combat_end(cs, world)
+    if outcome == "player_victory":
+        if round_events:
+            rs = serialize_round_summary({"round_num": cur_round, "significant": round_events, "routine": []})
+            cs["last_round_summary"] = rs.model_dump()
+        return round_events, outcome
+
+    # 2) Living enemies attack living companions (NOT downed player) so they don't stand idle
+    living_companions = [
+        c for c in (cs.get("companions") or [])
+        if isinstance(c, dict) and int((c.get("hp") or {}).get("current", 0) or 0) > 0
+    ]
+    if living_companions:
+        for enemy in enemies:
+            if int((enemy.get("hp") or {}).get("current", 0) or 0) <= 0:
+                continue
+            still_living = [
+                c for c in living_companions if int((c.get("hp") or {}).get("current", 0) or 0) > 0
+            ]
+            if not still_living:
+                break
+            res_e = combat_manager.resolve_enemy_turn(enemy, still_living, combat_state=cs)
+            if not res_e.get("skipped") and res_e.get("target_id"):
+                combat_manager.step_ai_toward_target(cs, str(enemy["id"]), str(res_e["target_id"]), max_steps=2)
+            round_events.append(res_e)
+
+    for enemy in enemies:
+        bp_event = combat_manager.check_and_trigger_boss_phase(enemy, cs)
+        if bp_event:
+            round_events.append(bp_event)
+
+    combat_manager.tick_conditions(cs)
+    combat_manager.tick_surface(cs)
+    cs["round"] = cur_round + 1
+    cs["companion_actions_used"] = {}
+    cs["companion_movement_used_ft"] = {}
+    combat_manager.sync_battlemap_state(cs)
+    if round_events:
+        rs = serialize_round_summary({"round_num": cur_round, "significant": round_events, "routine": []})
+        cs["last_round_summary"] = rs.model_dump()
+    return round_events, combat_manager.check_combat_end(cs, world)
+
+
 def _finalize_victory(
     char_name: str,
     player: Dict[str, Any],
@@ -188,10 +331,14 @@ def _finalize_victory(
 ) -> CombatActionResponse:
     victory_dto = serialize_victory_outcome(cs, player)
     state_manager.sync_companions_level(world, int(player.get("level", 1) or 1))
+    rich_recap = _build_post_combat_recap(
+        cs, player, world, "victory", victory_dto.summary_th, last_message_th=last_message_th
+    )
     world.setdefault("narrative_log", []).append({
         "role": "assistant",
-        "content": victory_dto.summary_th,
+        "content": rich_recap,
     })
+    _set_post_combat_pending_narration(world, rich_recap)
     combat_manager.end_combat(world)
     _persist_combat_session(char_name, player, world)
     return CombatActionResponse(
@@ -221,10 +368,19 @@ def _finalize_defeat(
         cs["downed_outcome"] = downed_res
     _sync_combat_to_player(player, cs)
     defeat_dto = serialize_defeat_outcome(downed_res, player, world)
+    rich_recap = _build_post_combat_recap(
+        cs, player, world, "defeat", f"{defeat_dto.title_th} — {defeat_dto.summary_th}", last_message_th=last_message_th
+    )
     world.setdefault("narrative_log", []).append({
         "role": "assistant",
-        "content": f"{defeat_dto.title_th} — {defeat_dto.summary_th}",
+        "content": rich_recap,
     })
+    if defeat_dto.outcome != "captured":
+        _set_post_combat_pending_narration(world, rich_recap)
+    else:
+        world["action_suggestions"] = []
+        world["suggestions_status"] = "missing"
+        world["last_combat_summary"] = rich_recap
     combat_manager.end_combat(world)
     _persist_combat_session(char_name, player, world)
     return CombatActionResponse(
@@ -802,8 +958,37 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
         else:
             raise HTTPException(status_code=400, detail="รูปแบบสกิลสหายไม่ถูกต้อง")
 
+    elif action_type == "revive_player":
+        p_hp = player_c.setdefault("hp", {"current": 0, "max": 10})
+        if int(p_hp.get("current", 0) or 0) > 0:
+            raise HTTPException(status_code=400, detail="ผู้เล่นยังมีสติอยู่ ไม่จำเป็นต้องพยุงฟื้นสติ")
+        p_max = max(1, int(p_hp.get("max", 10) or 10))
+        player_name = str(player_c.get("name") or char_name)
+        inv = player.setdefault("inventory", [])
+        pot_entry = next(
+            (e for e in inv if isinstance(e, dict) and str(e.get("item_id") or "") == "healing_potion" and int(e.get("quantity", 1) or 0) > 0),
+            None,
+        )
+        if pot_entry is not None:
+            new_qty = int(pot_entry.get("quantity", 1) or 1) - 1
+            if new_qty <= 0:
+                inv.remove(pot_entry)
+            else:
+                pot_entry["quantity"] = new_qty
+            healed = max(2, state_manager._roll_dice("2d4+2"))
+            p_hp["current"] = min(p_max, healed)
+            msg_th = f"{comp_name} ป้อน Healing Potion ปลุก {player_name} ฟื้นคืนสติ (+{p_hp['current']} HP)!"
+        else:
+            p_hp["current"] = 1
+            msg_th = f"{comp_name} รีบเข้ามาพยุง {player_name} ฟื้นคืนสติ (1 HP)!"
+        player_c["death_saves"] = {"success": 0, "fail": 0}
+        player_c["status"] = "normal"
+        cs["player_stabilized"] = False
+        _sync_combat_to_player(player, cs)
+        actions_used[cid] = 1
+
     else:
-        raise HTTPException(status_code=400, detail="รูปแบบคำสั่งสหายไม่ถูกต้อง (attack / heal / defend / class_skill)")
+        raise HTTPException(status_code=400, detail="รูปแบบคำสั่งสหายไม่ถูกต้อง (attack / heal / defend / class_skill / revive_player)")
 
     _persist_combat_session(char_name, player, world)
     return CombatActionResponse(
@@ -832,6 +1017,9 @@ def end_combat_turn() -> CombatActionResponse:
     if outcome == "player_defeat":
         return _finalize_defeat(char_name, player, world, cs, player_c, last_message_th=round_summary.paragraph)
 
+    if int((player_c.get("hp") or {}).get("current", 0) or 0) <= 0:
+        cs["_player_was_downed"] = True
+
     cs["last_round_summary"] = round_summary.model_dump()
     _persist_combat_session(char_name, player, world)
     return CombatActionResponse(
@@ -854,7 +1042,9 @@ def roll_death_save() -> CombatActionResponse:
     if int((player_c.get("hp") or {}).get("current", 0) or 0) > 0:
         raise HTTPException(status_code=400, detail="ตัวละครยังมี HP มากกว่า 0 ไม่ต้องทอย Death Save")
 
-    # If already stabilized earlier, advance companion turns or end combat to avoid soft-lock
+    cs["_player_was_downed"] = True
+
+    # If already stabilized earlier, advance companion + enemy turns or end combat to avoid soft-lock
     if cs.get("player_stabilized"):
         living_companions = [
             c for c in (cs.get("companions") or [])
@@ -869,19 +1059,15 @@ def roll_death_save() -> CombatActionResponse:
                 player_c,
                 last_message_th="อาการเสถียรแล้ว แต่ไม่มีพันธมิตรเหลือช่วยต่อสู้",
             )
-        round_events = []
-        for comp in living_companions:
-            round_events.append(combat_manager.resolve_companion_turn(comp, cs.get("enemies") or [], combat_state=cs))
-        combat_manager.tick_conditions(cs)
-        combat_manager.tick_surface(cs)
-        cs["round"] = int(cs.get("round", 1) or 1) + 1
-        outcome = combat_manager.check_combat_end(cs, world)
+        _, outcome = _advance_death_save_round(cs, world, player_c)
+        round_para = str((cs.get("last_round_summary") or {}).get("paragraph") or "")
+        msg_th = f"ผ่านรอบขณะอาการเสถียรแล้ว · {round_para}" if round_para else "ผ่านรอบขณะอาการเสถียรแล้ว"
         if outcome == "player_victory":
-            return _finalize_victory(char_name, player, world, cs)
+            return _finalize_victory(char_name, player, world, cs, last_message_th=msg_th)
         _persist_combat_session(char_name, player, world)
         return CombatActionResponse(
             ok=True,
-            message_th="ผ่านรอบขณะอาการเสถียรแล้ว",
+            message_th=msg_th,
             combat_ended=False,
             combat=serialize_combat_state(char_name, player, world),
             state=serialize_scene_state(char_name, player, world),
@@ -909,6 +1095,8 @@ def roll_death_save() -> CombatActionResponse:
         cs["actions_used"] = 0
         cs["bonus_actions_used"] = 0
         cs["extra_actions_granted"] = 0
+        cs["companion_actions_used"] = {}
+        cs["companion_movement_used_ft"] = {}
         cs["round"] = int(cs.get("round", 1) or 1) + 1
         _persist_combat_session(char_name, player, world)
         return CombatActionResponse(
@@ -924,15 +1112,8 @@ def roll_death_save() -> CombatActionResponse:
     if ds_res.get("stabilized"):
         cs["player_stabilized"] = True
 
-    # Let living companions continue fighting, tick conditions, and check victory
-    for comp in (cs.get("companions") or []):
-        if isinstance(comp, dict) and int((comp.get("hp") or {}).get("current", 0) or 0) > 0:
-            combat_manager.resolve_companion_turn(comp, cs.get("enemies") or [], combat_state=cs)
-    combat_manager.tick_conditions(cs)
-    combat_manager.tick_surface(cs)
-    cs["round"] = int(cs.get("round", 1) or 1) + 1
-
-    outcome = combat_manager.check_combat_end(cs, world)
+    # Advance living companions (skipping manually commanded ones) + enemies against living companions
+    _, outcome = _advance_death_save_round(cs, world, player_c)
     if outcome == "player_victory":
         return _finalize_victory(char_name, player, world, cs, last_message_th=ds_dto.message_th)
 

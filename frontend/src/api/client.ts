@@ -325,6 +325,8 @@ export interface PendingNarrationDTO {
   user_input: string;
   roll_result: string | null;
   round_result: string | null;
+  auto_narrate?: boolean;
+  label_th?: string | null;
 }
 
 export interface PendingStateExtractionDTO {
@@ -1737,7 +1739,7 @@ export const apiClient = {
     }),
   performCompanionCombatAction: (
     companion_id: string,
-    action_type: 'attack' | 'heal' | 'defend' | 'class_skill',
+    action_type: 'attack' | 'heal' | 'defend' | 'class_skill' | 'revive_player',
     target_id?: string | null,
   ) =>
     requestJson<CombatActionResponse>('/api/combat/companion-action', {

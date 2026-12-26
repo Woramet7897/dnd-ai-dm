@@ -41,6 +41,7 @@ export function ScenePage() {
   const timerRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const autoNarratedKeyRef = useRef<string | null>(null);
   const logLen = sceneState?.narrative_log?.length ?? 0;
 
   useEffect(() => {
@@ -182,6 +183,17 @@ export function ScenePage() {
     },
     [handleSseEvent],
   );
+
+  useEffect(() => {
+    const pn = sceneState?.pending_narration;
+    if (runStatus === 'idle' && pn?.auto_narrate && pn.round_result) {
+      const key = pn.round_result;
+      if (autoNarratedKeyRef.current !== key) {
+        autoNarratedKeyRef.current = key;
+        void startStream('retry');
+      }
+    }
+  }, [sceneState?.pending_narration, runStatus, startStream]);
 
   const submitActionText = useCallback(
     async (text: string, isFreeform = false) => {
@@ -557,7 +569,11 @@ export function ScenePage() {
               <div className="stream-banner stream-banner--warn" role="status">
                 <div className="stream-banner__text">
                   <strong>การกระทำล่าสุดยังไม่ได้เล่า</strong>
-                  <div className="stream-banner__sub">{sceneState.pending_narration.user_input}</div>
+                  <div className="stream-banner__sub">
+                    {sceneState.pending_narration.label_th ||
+                      sceneState.pending_narration.user_input ||
+                      'เล่าเรื่องต่อ'}
+                  </div>
                 </div>
                 <button
                   type="button"

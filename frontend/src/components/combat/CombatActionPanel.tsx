@@ -12,8 +12,9 @@ interface CombatActionPanelProps {
   selectedActorId?: string;
   onSelectActor?: (actorId: string) => void;
   busy: boolean;
+  playerDowned?: boolean;
   onAction: (req: CombatActionRequest) => void;
-  onCompanionAction?: (actionType: 'attack' | 'heal' | 'defend' | 'class_skill') => void;
+  onCompanionAction?: (actionType: 'attack' | 'heal' | 'defend' | 'class_skill' | 'revive_player') => void;
   onEndTurnClick: () => void;
 }
 
@@ -23,6 +24,7 @@ export function CombatActionPanel({
   selectedActorId = 'player',
   onSelectActor,
   busy,
+  playerDowned = false,
   onAction,
   onCompanionAction,
   onEndTurnClick,
@@ -50,7 +52,12 @@ export function CombatActionPanel({
   const ctrlAlly =
     selectedActorId !== 'player'
       ? combat.allies.find((a) => a.id === selectedActorId && !a.downed) ?? null
-      : null;
+      : playerDowned
+        ? combat.allies.find((a) => !a.downed) ?? null
+        : null;
+  const hasHealingPotion = combat.consumables.some(
+    (it) => it.item_id === 'healing_potion' && it.quantity > 0,
+  );
 
   const readyAllies = combat.allies.filter((a) => !a.downed && (a.actions_remaining ?? 0) > 0);
   const allAlliesSpent = combat.allies.every((a) => a.downed || (a.actions_remaining ?? 0) <= 0);
@@ -120,19 +127,30 @@ export function CombatActionPanel({
               type="button"
               role="tab"
               aria-selected={!ctrlAlly}
+              disabled={playerDowned}
               className={`combat-actor-tab ${!ctrlAlly ? 'combat-actor-tab--active' : ''} ${
-                econ.actions_remaining <= 0 ? 'combat-actor-tab--spent' : ''
+                playerDowned
+                  ? 'combat-actor-tab--downed'
+                  : econ.actions_remaining <= 0
+                    ? 'combat-actor-tab--spent'
+                    : ''
               }`}
-              onClick={() => onSelectActor?.('player')}
+              onClick={() => {
+                if (!playerDowned) onSelectActor?.('player');
+              }}
             >
               <span className="combat-actor-tab__top">
                 <span>{combat.player_name} (คุณ)</span>
                 <span
                   className={`combat-actor-tab__badge ${
-                    econ.actions_remaining <= 0 ? 'combat-actor-tab__badge--spent' : ''
+                    playerDowned
+                      ? 'combat-actor-tab__badge--downed'
+                      : econ.actions_remaining <= 0
+                        ? 'combat-actor-tab__badge--spent'
+                        : ''
                   }`}
                 >
-                  {econ.actions_remaining > 0 ? 'Action พร้อม' : 'ใช้ Action แล้ว'}
+                  {playerDowned ? 'ล้มลง (0 HP)' : econ.actions_remaining > 0 ? 'Action พร้อม' : 'ใช้ Action แล้ว'}
                 </span>
               </span>
               <span className="combat-actor-tab__meta tabular-nums">
@@ -226,9 +244,31 @@ export function CombatActionPanel({
 
           return (
             <div className="combat-ally-actions-grid" aria-label={`คำสั่งบังคับ ${ctrlAlly.name}`}>
+              {playerDowned && (
+                <button
+                  type="button"
+                  className="btn-gold combat-ally-card-btn"
+                  disabled={busy || actRem <= 0}
+                  aria-disabled={busy || actRem <= 0}
+                  onClick={() => onCompanionAction?.('revive_player')}
+                >
+                  <span className="combat-ally-card-btn__head">
+                    <span>
+                      {hasHealingPotion ? 'ป้อนยาฟื้นสติ (Healing Potion)' : 'พยุงฟื้นสติ (Help)'}
+                    </span>
+                    <span className="combat-btn-hint">{actRem <= 0 ? 'Action ใช้แล้ว' : 'Action'}</span>
+                  </span>
+                  <span className="combat-btn-desc">
+                    {hasHealingPotion
+                      ? 'ใช้ Healing Potion ปลุกผู้เล่นฟื้นคืนสติ (+2d4+2 HP)'
+                      : 'ช่วยพยุงผู้เล่นฟื้นคืนสติทันที (1 HP) เพื่อกลับมาสู้ต่อ'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
-                className="btn-gold combat-ally-card-btn"
+                className={`${playerDowned ? 'btn-ghost' : 'btn-gold'} combat-ally-card-btn`}
                 disabled={atkDisabled}
                 aria-disabled={atkDisabled}
                 onClick={() => onCompanionAction?.('attack')}
@@ -652,21 +692,25 @@ export function CombatActionPanel({
       {/* Bottom bar: Shared End Turn + team readiness hint */}
       <div className="combat-footer-row">
         <div className="combat-footer-hint">
-          {allTeamSpent
-            ? 'ทุกคนใช้ Action ครบแล้ว กด "จบเทิร์น" ได้เลย'
-            : readyAllies.length > 0
-              ? 'สหายที่ยังไม่ได้สั่งจะโจมตีอัตโนมัติเมื่อจบเทิร์น'
-              : ''}
+          {playerDowned
+            ? 'สั่งสหายเสร็จแล้ว กด "ทอย Death Save" ด้านบนเพื่อดำเนินรอบต่อ (ศัตรูจะโจมตีสหายที่ยังยืนอยู่)'
+            : allTeamSpent
+              ? 'ทุกคนใช้ Action ครบแล้ว กด "จบเทิร์น" ได้เลย'
+              : readyAllies.length > 0
+                ? 'สหายที่ยังไม่ได้สั่งจะโจมตีอัตโนมัติเมื่อจบเทิร์น'
+                : ''}
         </div>
 
-        <button
-          type="button"
-          className={econ.actions_remaining === 0 ? 'btn-gold combat-end-turn-btn' : 'btn-ghost combat-end-turn-btn'}
-          disabled={busy}
-          onClick={onEndTurnClick}
-        >
-          {busy ? 'กำลังประมวลผล...' : 'จบเทิร์น'}
-        </button>
+        {!playerDowned && (
+          <button
+            type="button"
+            className={econ.actions_remaining === 0 ? 'btn-gold combat-end-turn-btn' : 'btn-ghost combat-end-turn-btn'}
+            disabled={busy}
+            onClick={onEndTurnClick}
+          >
+            {busy ? 'กำลังประมวลผล...' : 'จบเทิร์น'}
+          </button>
+        )}
       </div>
     </section>
   );

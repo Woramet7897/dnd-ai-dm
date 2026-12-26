@@ -2226,6 +2226,8 @@ def serialize_scene_state(
             user_input=str(pn_raw.get("user_input") or ""),
             roll_result=pn_raw.get("roll_result"),
             round_result=pn_raw.get("round_result"),
+            auto_narrate=bool(pn_raw.get("auto_narrate", False)),
+            label_th=str(pn_raw.get("label_th")) if pn_raw.get("label_th") else None,
         )
         if isinstance(pn_raw, dict)
         and (pn_raw.get("user_input") or pn_raw.get("roll_result") or pn_raw.get("round_result"))

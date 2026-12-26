@@ -7,6 +7,7 @@ interface DeathSaveCardProps {
   lastRoll: DeathSaveRollDTO | null;
   rollKey: number;
   busy: boolean;
+  hasLivingAllies?: boolean;
   onRollDeathSave: () => void;
 }
 
@@ -16,6 +17,7 @@ export function DeathSaveCard({
   lastRoll,
   rollKey,
   busy,
+  hasLivingAllies = false,
   onRollDeathSave,
 }: DeathSaveCardProps) {
   const effectiveRoll = lastRoll ?? deathSave.last_roll;
@@ -27,6 +29,11 @@ export function DeathSaveCard({
       <div className="death-save-card__head">
         <h2 className="death-save-card__title">{playerName} ล้มลงแล้ว</h2>
         <p className="death-save-card__sub">ทอย Death Save ต้องทอยให้ถึง DC 10</p>
+        {hasLivingAllies && (
+          <p className="death-save-card__sub">
+            คุณยังสามารถสั่งสหายด้านล่างเพื่อโจมตี ใช้สกิล หรือกด &ldquo;พยุง/ป้อนยาฟื้นสติ&rdquo; เพื่อปลุกคุณก่อนทอย Death Save ได้
+          </p>
+        )}
       </div>
 
       {deathSave.stabilized && (

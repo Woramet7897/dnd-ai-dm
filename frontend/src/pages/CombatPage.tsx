@@ -143,7 +143,9 @@ export function CombatPage() {
     }
   };
 
-  const handleCompanionAction = async (actionType: 'attack' | 'heal' | 'defend' | 'class_skill') => {
+  const handleCompanionAction = async (
+    actionType: 'attack' | 'heal' | 'defend' | 'class_skill' | 'revive_player',
+  ) => {
     if (selectedActorId === 'player' || !combat) return;
     const ally = combat.allies.find((a) => a.id === selectedActorId);
     const needsEnemy =
@@ -168,7 +170,16 @@ export function CombatPage() {
   };
 
   useEffect(() => {
-    if (selectedActorId === 'player' || !combat) return;
+    if (!combat) return;
+    const downedNow = combat.player_hp_current <= 0;
+    if (downedNow && selectedActorId === 'player') {
+      const firstLiving = combat.allies.find((a) => !a.downed);
+      if (firstLiving) {
+        setSelectedActorId(firstLiving.id);
+      }
+      return;
+    }
+    if (selectedActorId === 'player') return;
     const alive = combat.allies.some((a) => a.id === selectedActorId && !a.downed);
     if (!alive) {
       setSelectedActorId('player');
@@ -279,6 +290,7 @@ export function CombatPage() {
   }
 
   const isDowned = combat.player_hp_current <= 0;
+  const hasLivingAllies = combat.allies.some((a) => !a.downed);
 
   return (
     <div className="combat-page">
@@ -440,14 +452,30 @@ export function CombatPage() {
         />
 
         {isDowned ? (
-          <DeathSaveCard
-            playerName={combat.player_name}
-            deathSave={combat.death_save}
-            lastRoll={lastDeathSaveRoll}
-            rollKey={deathSaveRollKey}
-            busy={busy}
-            onRollDeathSave={() => void handleRollDeathSave()}
-          />
+          <>
+            <DeathSaveCard
+              playerName={combat.player_name}
+              deathSave={combat.death_save}
+              lastRoll={lastDeathSaveRoll}
+              rollKey={deathSaveRollKey}
+              busy={busy}
+              hasLivingAllies={hasLivingAllies}
+              onRollDeathSave={() => void handleRollDeathSave()}
+            />
+            {hasLivingAllies && (
+              <CombatActionPanel
+                combat={combat}
+                selectedTargetId={selectedTargetId}
+                selectedActorId={selectedActorId}
+                onSelectActor={setSelectedActorId}
+                busy={busy}
+                playerDowned={true}
+                onAction={(req) => void handleAction(req)}
+                onCompanionAction={(actionType) => void handleCompanionAction(actionType)}
+                onEndTurnClick={handleEndTurnClick}
+              />
+            )}
+          </>
         ) : (
           <CombatActionPanel
             combat={combat}
