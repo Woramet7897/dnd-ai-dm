@@ -214,6 +214,161 @@
     "gold_drop": {"min": 0, "max": 0},
     "challenge_rating": 1.0,
     "active_conditions": []
+  },
+  "owlbear": {
+    "name": "Owlbear",
+    "hp": {"current": 59, "max": 59},
+    "ac": 13,
+    "stats": {"STR": 20, "DEX": 12, "CON": 17, "INT": 3, "WIS": 12, "CHA": 7},
+    "attacks": [
+      {"name": "Claws", "attack_bonus": 7, "damage": "2d8+5", "damage_type": "slashing", "applies_condition": null},
+      {"name": "Beak", "attack_bonus": 7, "damage": "1d10+5", "damage_type": "piercing", "applies_condition": null}
+    ],
+    "xp_value": 700,
+    "gold_drop": {"min": 0, "max": 0},
+    "challenge_rating": 3.0,
+    "active_conditions": []
+  },
+  "veteran_knight": {
+    "name": "Veteran Knight",
+    "hp": {"current": 58, "max": 58},
+    "ac": 17,
+    "stats": {"STR": 16, "DEX": 13, "CON": 14, "INT": 10, "WIS": 11, "CHA": 12},
+    "attacks": [
+      {"name": "Longsword", "attack_bonus": 5, "damage": "1d10+3", "damage_type": "slashing", "applies_condition": null},
+      {"name": "Heavy Crossbow", "attack_bonus": 3, "damage": "1d10+1", "damage_type": "piercing", "applies_condition": null, "ranged": true}
+    ],
+    "xp_value": 700,
+    "gold_drop": {"min": 15, "max": 45},
+    "challenge_rating": 3.0,
+    "active_conditions": []
+  },
+  "shadow_assassin": {
+    "name": "Shadow Assassin",
+    "hp": {"current": 65, "max": 65},
+    "ac": 15,
+    "stats": {"STR": 11, "DEX": 18, "CON": 12, "INT": 13, "WIS": 12, "CHA": 10},
+    "attacks": [
+      {"name": "Poisoned Blade", "attack_bonus": 6, "damage": "2d6+4", "damage_type": "piercing", "applies_condition": "poisoned"},
+      {"name": "Throwing Dagger", "attack_bonus": 6, "damage": "1d4+4", "damage_type": "piercing", "applies_condition": null, "ranged": true}
+    ],
+    "xp_value": 1100,
+    "gold_drop": {"min": 20, "max": 60},
+    "challenge_rating": 4.0,
+    "active_conditions": [],
+    "resistances": ["necrotic"]
+  },
+  "ettin": {
+    "name": "Ettin",
+    "hp": {"current": 85, "max": 85},
+    "ac": 12,
+    "stats": {"STR": 21, "DEX": 8, "CON": 17, "INT": 6, "WIS": 10, "CHA": 8},
+    "attacks": [
+      {"name": "Battleaxe", "attack_bonus": 7, "damage": "2d8+5", "damage_type": "slashing", "applies_condition": null},
+      {"name": "Morningstar", "attack_bonus": 7, "damage": "2d8+5", "damage_type": "piercing", "applies_condition": null}
+    ],
+    "xp_value": 1100,
+    "gold_drop": {"min": 15, "max": 55},
+    "challenge_rating": 4.0,
+    "active_conditions": []
+  },
+  "troll": {
+    "name": "Troll",
+    "hp": {"current": 84, "max": 84},
+    "ac": 15,
+    "stats": {"STR": 18, "DEX": 13, "CON": 20, "INT": 7, "WIS": 9, "CHA": 7},
+    "attacks": [
+      {"name": "Claws", "attack_bonus": 7, "damage": "2d6+4", "damage_type": "slashing", "applies_condition": null},
+      {"name": "Bite", "attack_bonus": 7, "damage": "1d6+4", "damage_type": "piercing", "applies_condition": null}
+    ],
+    "xp_value": 1800,
+    "gold_drop": {"min": 20, "max": 70},
+    "challenge_rating": 5.0,
+    "active_conditions": [],
+    "is_boss": true,
+    "boss_surface": "acid"
+  },
+  "vampire_spawn": {
+    "name": "Vampire Spawn",
+    "hp": {"current": 82, "max": 82},
+    "ac": 15,
+    "stats": {"STR": 16, "DEX": 16, "CON": 16, "INT": 11, "WIS": 10, "CHA": 12},
+    "attacks": [
+      {"name": "Claws", "attack_bonus": 6, "damage": "2d4+3", "damage_type": "slashing", "applies_condition": null},
+      {"name": "Necrotic Bite", "attack_bonus": 6, "damage": "2d6+3", "damage_type": "necrotic", "applies_condition": null}
+    ],
+    "xp_value": 1800,
+    "gold_drop": {"min": 25, "max": 80},
+    "challenge_rating": 5.0,
+    "active_conditions": [],
+    "resistances": ["necrotic"]
+  },
+  "wyvern": {
+    "name": "Wyvern",
+    "hp": {"current": 110, "max": 110},
+    "ac": 13,
+    "stats": {"STR": 19, "DEX": 10, "CON": 16, "INT": 5, "WIS": 12, "CHA": 6},
+    "attacks": [
+      {"name": "Venom Stinger", "attack_bonus": 7, "damage": "2d6+4", "damage_type": "piercing", "applies_condition": "poisoned"},
+      {"name": "Bite", "attack_bonus": 7, "damage": "2d6+4", "damage_type": "piercing", "applies_condition": null}
+    ],
+    "xp_value": 2300,
+    "gold_drop": {"min": 30, "max": 100},
+    "challenge_rating": 6.0,
+    "active_conditions": [],
+    "is_boss": true,
+    "boss_surface": "acid"
+  },
+  "stone_golem_guardian": {
+    "name": "Stone Golem Guardian",
+    "hp": {"current": 145, "max": 145},
+    "ac": 17,
+    "stats": {"STR": 22, "DEX": 9, "CON": 20, "INT": 3, "WIS": 11, "CHA": 1},
+    "attacks": [
+      {"name": "Stone Slam", "attack_bonus": 9, "damage": "3d8+6", "damage_type": "bludgeoning", "applies_condition": "prone"}
+    ],
+    "xp_value": 2900,
+    "gold_drop": {"min": 40, "max": 120},
+    "challenge_rating": 7.0,
+    "active_conditions": [],
+    "immunities": ["poison", "charmed", "frightened"],
+    "resistances": ["slashing", "piercing"],
+    "is_boss": true,
+    "boss_surface": "grease"
+  },
+  "frost_giant_warlord": {
+    "name": "Frost Giant Warlord",
+    "hp": {"current": 138, "max": 138},
+    "ac": 15,
+    "stats": {"STR": 23, "DEX": 9, "CON": 21, "INT": 9, "WIS": 10, "CHA": 12},
+    "attacks": [
+      {"name": "Frost Greataxe", "attack_bonus": 9, "damage": "3d12+6", "damage_type": "slashing", "applies_condition": null},
+      {"name": "Boulder Throw", "attack_bonus": 9, "damage": "3d10+6", "damage_type": "bludgeoning", "applies_condition": null, "ranged": true}
+    ],
+    "xp_value": 3900,
+    "gold_drop": {"min": 50, "max": 180},
+    "challenge_rating": 8.0,
+    "active_conditions": [],
+    "immunities": ["cold"],
+    "is_boss": true,
+    "boss_surface": "ice"
+  },
+  "young_red_dragon": {
+    "name": "Young Red Dragon",
+    "hp": {"current": 178, "max": 178},
+    "ac": 18,
+    "stats": {"STR": 23, "DEX": 10, "CON": 21, "INT": 14, "WIS": 11, "CHA": 19},
+    "attacks": [
+      {"name": "Fire Breath", "attack_bonus": 10, "damage": "6d8", "damage_type": "fire", "applies_condition": null, "ranged": true},
+      {"name": "Dragon Bite", "attack_bonus": 10, "damage": "2d10+6", "damage_type": "piercing", "applies_condition": null}
+    ],
+    "xp_value": 5900,
+    "gold_drop": {"min": 100, "max": 350},
+    "challenge_rating": 10.0,
+    "active_conditions": [],
+    "immunities": ["fire"],
+    "is_boss": true,
+    "boss_surface": "fire"
   }
 }
 

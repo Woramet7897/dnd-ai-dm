@@ -20,11 +20,18 @@ PROMPT_INJECTION_PATTERNS: List[re.Pattern] = [
 DICE_FORMULA_REGEX: re.Pattern = re.compile(r"^(\d+)d(\d+)(?:([+-])(\d+))?$")
 
 MONSTER_BOUNDS_BY_LEVEL: Dict[int, Dict[str, Any]] = {
-    1: {"max_hp": 30,  "max_ac": 15, "max_attack_bonus": 5, "max_avg_damage": 10.0, "max_cr": 1.0, "max_xp": 200},
-    2: {"max_hp": 45,  "max_ac": 16, "max_attack_bonus": 6, "max_avg_damage": 15.0, "max_cr": 2.0, "max_xp": 450},
-    3: {"max_hp": 65,  "max_ac": 16, "max_attack_bonus": 7, "max_avg_damage": 22.0, "max_cr": 3.0, "max_xp": 700},
-    4: {"max_hp": 85,  "max_ac": 17, "max_attack_bonus": 7, "max_avg_damage": 28.0, "max_cr": 4.0, "max_xp": 1100},
-    5: {"max_hp": 110, "max_ac": 18, "max_attack_bonus": 8, "max_avg_damage": 35.0, "max_cr": 5.0, "max_xp": 1800},
+    1:  {"max_hp": 30,  "max_ac": 15, "max_attack_bonus": 5,  "max_avg_damage": 10.0, "max_cr": 1.0,  "max_xp": 200,  "max_gold": 50},
+    2:  {"max_hp": 45,  "max_ac": 16, "max_attack_bonus": 6,  "max_avg_damage": 15.0, "max_cr": 2.0,  "max_xp": 450,  "max_gold": 50},
+    3:  {"max_hp": 65,  "max_ac": 16, "max_attack_bonus": 7,  "max_avg_damage": 22.0, "max_cr": 3.0,  "max_xp": 700,  "max_gold": 75},
+    4:  {"max_hp": 85,  "max_ac": 17, "max_attack_bonus": 7,  "max_avg_damage": 28.0, "max_cr": 4.0,  "max_xp": 1100, "max_gold": 100},
+    5:  {"max_hp": 110, "max_ac": 18, "max_attack_bonus": 8,  "max_avg_damage": 35.0, "max_cr": 5.0,  "max_xp": 1800, "max_gold": 150},
+    6:  {"max_hp": 140, "max_ac": 18, "max_attack_bonus": 9,  "max_avg_damage": 42.0, "max_cr": 6.0,  "max_xp": 2300, "max_gold": 200},
+    7:  {"max_hp": 170, "max_ac": 19, "max_attack_bonus": 9,  "max_avg_damage": 48.0, "max_cr": 7.0,  "max_xp": 2900, "max_gold": 250},
+    8:  {"max_hp": 200, "max_ac": 19, "max_attack_bonus": 10, "max_avg_damage": 55.0, "max_cr": 8.0,  "max_xp": 3900, "max_gold": 300},
+    9:  {"max_hp": 230, "max_ac": 20, "max_attack_bonus": 10, "max_avg_damage": 62.0, "max_cr": 9.0,  "max_xp": 5000, "max_gold": 350},
+    10: {"max_hp": 260, "max_ac": 20, "max_attack_bonus": 11, "max_avg_damage": 70.0, "max_cr": 10.0, "max_xp": 5900, "max_gold": 400},
+    11: {"max_hp": 290, "max_ac": 21, "max_attack_bonus": 11, "max_avg_damage": 78.0, "max_cr": 11.0, "max_xp": 7200, "max_gold": 450},
+    12: {"max_hp": 320, "max_ac": 22, "max_attack_bonus": 12, "max_avg_damage": 85.0, "max_cr": 12.0, "max_xp": 8400, "max_gold": 500},
 }
 
 VALID_DAMAGE_TYPES: set = {
@@ -37,12 +44,21 @@ VALID_MONSTER_CONDITIONS: set = {
     "burning", "dazed", "slowed", "restrained", "sleeping", "held",
 }
 
+VALID_BOSS_SURFACES: set = {"fire", "grease", "acid", "water", "ice"}
+
 NPC_BOUNDS_BY_LEVEL: Dict[int, Dict[str, Any]] = {
-    1: {"max_hp": 30,  "max_ac": 16, "max_attack_bonus": 5, "max_avg_damage": 10.0},
-    2: {"max_hp": 40,  "max_ac": 16, "max_attack_bonus": 6, "max_avg_damage": 14.0},
-    3: {"max_hp": 55,  "max_ac": 17, "max_attack_bonus": 7, "max_avg_damage": 18.0},
-    4: {"max_hp": 70,  "max_ac": 17, "max_attack_bonus": 7, "max_avg_damage": 22.0},
-    5: {"max_hp": 85,  "max_ac": 18, "max_attack_bonus": 8, "max_avg_damage": 26.0},
+    1:  {"max_hp": 30,  "max_ac": 16, "max_attack_bonus": 5,  "max_avg_damage": 10.0},
+    2:  {"max_hp": 40,  "max_ac": 16, "max_attack_bonus": 6,  "max_avg_damage": 14.0},
+    3:  {"max_hp": 55,  "max_ac": 17, "max_attack_bonus": 7,  "max_avg_damage": 18.0},
+    4:  {"max_hp": 70,  "max_ac": 17, "max_attack_bonus": 7,  "max_avg_damage": 22.0},
+    5:  {"max_hp": 85,  "max_ac": 18, "max_attack_bonus": 8,  "max_avg_damage": 26.0},
+    6:  {"max_hp": 100, "max_ac": 18, "max_attack_bonus": 8,  "max_avg_damage": 30.0},
+    7:  {"max_hp": 115, "max_ac": 19, "max_attack_bonus": 9,  "max_avg_damage": 34.0},
+    8:  {"max_hp": 130, "max_ac": 19, "max_attack_bonus": 9,  "max_avg_damage": 38.0},
+    9:  {"max_hp": 145, "max_ac": 20, "max_attack_bonus": 10, "max_avg_damage": 42.0},
+    10: {"max_hp": 160, "max_ac": 20, "max_attack_bonus": 10, "max_avg_damage": 46.0},
+    11: {"max_hp": 175, "max_ac": 21, "max_attack_bonus": 11, "max_avg_damage": 50.0},
+    12: {"max_hp": 190, "max_ac": 21, "max_attack_bonus": 11, "max_avg_damage": 54.0},
 }
 
 VALID_ITEM_TYPES: set = {
@@ -158,7 +174,7 @@ def validate_generated_monster(m_data: Any, player_level: int = 1) -> Optional[D
         logger.debug("validate_generated_monster: missing or empty monster name — dropped.")
         return None
 
-    lvl = max(1, min(5, _safe_int(player_level, 1)))
+    lvl = max(1, min(12, _safe_int(player_level, 1)))
     bounds = MONSTER_BOUNDS_BY_LEVEL[lvl]
 
     raw_hp = m_data.get("hp")
@@ -183,12 +199,13 @@ def validate_generated_monster(m_data: Any, player_level: int = 1) -> Optional[D
     if raw_stats is not None and not isinstance(raw_stats, dict):
         logger.debug("validate_generated_monster: stats is not a dict — dropped.")
         return None
+    max_stat = 24 if lvl <= 5 else 28
     clean_stats: Dict[str, int] = {}
     raw_stats_dict = raw_stats if isinstance(raw_stats, dict) else {}
     for st in ("STR", "DEX", "CON", "INT", "WIS", "CHA"):
         v = raw_stats_dict.get(st, 10)
-        if not isinstance(v, int) or v < 1 or v > 24:
-            logger.debug(f"validate_generated_monster: stat {st}={v} invalid (1..24) — dropped.")
+        if isinstance(v, bool) or not isinstance(v, int) or v < 1 or v > max_stat:
+            logger.debug(f"validate_generated_monster: stat {st}={v} invalid (1..{max_stat}) — dropped.")
             return None
         clean_stats[st] = v
 
@@ -247,10 +264,11 @@ def validate_generated_monster(m_data: Any, player_level: int = 1) -> Optional[D
     if xp_val < 0 or xp_val > bounds["max_xp"]:
         xp_val = min(bounds["max_xp"], max(0, xp_val))
 
+    max_gold = int(bounds.get("max_gold", 50))
     raw_gold = m_data.get("gold_drop", {})
     if isinstance(raw_gold, dict):
-        g_min = max(0, min(50, _safe_int(raw_gold.get("min", 0), 0)))
-        g_max = max(g_min, min(50, _safe_int(raw_gold.get("max", g_min), g_min)))
+        g_min = max(0, min(max_gold, _safe_int(raw_gold.get("min", 0), 0)))
+        g_max = max(g_min, min(max_gold, _safe_int(raw_gold.get("max", g_min), g_min)))
     else:
         g_min, g_max = 0, 5
     clean_gold = {"min": g_min, "max": g_max}
@@ -274,6 +292,14 @@ def validate_generated_monster(m_data: Any, player_level: int = 1) -> Optional[D
         "challenge_rating": cr_val,
         "active_conditions": [],
     }
+
+    if bool(m_data.get("is_boss")):
+        monster_dict["is_boss"] = True
+        raw_boss_surf = m_data.get("boss_surface")
+        if isinstance(raw_boss_surf, str):
+            surf = raw_boss_surf.strip().lower()
+            if surf in VALID_BOSS_SURFACES:
+                monster_dict["boss_surface"] = surf
 
     if isinstance(m_data.get("immunities"), list):
         monster_dict["immunities"] = [
@@ -327,7 +353,7 @@ def validate_generated_npc(npc_data: Any, player_level: int = 1) -> Optional[Dic
     raw_persona = npc_data.get("persona_seed") or npc_data.get("personality") or ""
     persona_seed = sanitize_text(raw_persona, max_len=150) if raw_persona else f"A companion named {name}."
 
-    lvl = max(1, min(5, _safe_int(player_level, 1)))
+    lvl = max(1, min(12, _safe_int(player_level, 1)))
     bounds = NPC_BOUNDS_BY_LEVEL[lvl]
 
     raw_hp = npc_data.get("hp")

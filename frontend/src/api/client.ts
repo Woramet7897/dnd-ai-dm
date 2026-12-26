@@ -707,6 +707,10 @@ export interface CombatEnemyDTO {
   downed: boolean;
   has_high_ground: boolean;
   conditions: CombatConditionDTO[];
+  challenge_rating?: number | null;
+  is_boss?: boolean;
+  phase2_active?: boolean;
+  temp_hp?: number;
 }
 
 export interface CombatAllyDTO {

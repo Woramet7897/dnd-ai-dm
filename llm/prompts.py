@@ -61,6 +61,7 @@ SINGLE_PASS_DIRECTIVE = (
     '  "generated_npcs": null,\n'
     '  "scene_npcs": null,\n'
     '  "generated_events": null,\n'
+    '  "generated_monsters": null,\n'
     '  "combat_start": null,\n'
     '  "world_updates": null,\n'
     '  "npc_relationship_change": null,\n'
@@ -76,7 +77,7 @@ SINGLE_PASS_DIRECTIVE = (
     "- quest_updates: {\"new_quest\": {\"title\": \"...\", \"quest_type\": \"side\"|\"main\", \"description\": \"...\", \"reward_gold\": 25, \"objectives\": [\"...\"]}, \"objective_update\": {\"quest_id\": \"...\", \"objective_index\": 0, \"done\": true}, \"complete_quest\": {\"quest_id\": \"<id or title>\", \"status\": \"completed\"|\"failed\", \"reward_gold\": 25, \"reward_xp\": 50}} (all keys optional; set quest_updates null if no quest changed).\n"
     "- generated_events: if a major rumor/bounty/world event is discovered that should appear on the village notice board, define {\"<alias>\": {\"title\": \"...\", \"location_id\": \"<room_id>\", \"context_line\": \"...\", \"rumor_text\": \"...\", \"post_to_notice_board\": true, \"reward_gold\": 0}} otherwise null.\n"
     "- If action requires an ability check, set requires_roll to {\"stat\": \"STR\"|\"DEX\"|\"CON\"|\"INT\"|\"WIS\"|\"CHA\", \"difficulty\": \"easy\"|\"medium\"|\"hard\"} otherwise null.\n"
-    "- If combat started, set combat_start to {\"enemies\": [\"enemy_id\"]} otherwise null.\n"
+    "- If combat started, set combat_start to {\"enemies\": [\"enemy_id\"]} otherwise null. Standard catalog IDs include low-level (goblin_scout, goblin_warrior, goblin_boss, goblin_shaman, skeleton, bandit, bandit_captain, giant_spider, wolf, dire_wolf, orc, zombie, cultist, town_guard, ogre, ghoul) and mid/high-level (owlbear, veteran_knight, shadow_assassin, ettin, troll, vampire_spawn, wyvern, stone_golem_guardian, frost_giant_warlord, young_red_dragon). For any custom or story-specific enemy/boss not in the catalog, define it in generated_monsters: {\"<alias>\": {\"name\": \"...\", \"hp\": 25, \"ac\": 13, \"stats\": {\"STR\":12,\"DEX\":14,\"CON\":12,\"INT\":10,\"WIS\":10,\"CHA\":10}, \"attacks\": [{\"name\": \"...\", \"attack_bonus\": 4, \"damage\": \"1d8+2\", \"damage_type\": \"slashing\", \"applies_condition\": null, \"ranged\": false}], \"xp_value\": 100, \"challenge_rating\": 1.0, \"is_boss\": false}} (optional \"boss_surface\": \"fire\"|\"grease\"|\"acid\"|\"water\"|\"ice\" when \"is_boss\" is true), place \"<alias>\" inside combat_start.enemies, and scale stats to the player's current level.\n"
     "- If a new dungeon room, cave, or town area was discovered, set world_updates to {\"new_location\": {\"id\": \"unique_snake_id\", \"name\": \"Area Name\", \"type\": \"dungeon\"|\"wilderness\"|\"town\", \"description\": \"...\", \"exits\": {\"south\": \"<current_location_id>\", \"north\": null, \"east\": null, \"west\": null}, \"is_safe\": false}} otherwise null.\n"
     "- Output ONLY the JSON block at the end. Do not add any prose after it."
 )
@@ -84,7 +85,7 @@ SINGLE_PASS_DIRECTIVE = (
 EXTRACTION_INSTRUCTION = """
 Analyze the DM Narrative and Player Action below. Output a SINGLE JSON object detailing any state changes that occurred.
 Do NOT invent DC numbers. If a roll is required, set "requires_roll.difficulty" to one of: "easy", "medium", "hard", "very_hard".
-If an entirely new monster appears in combat not present in standard enemies (goblin_scout, goblin_warrior, goblin_boss, skeleton, bandit, bandit_captain, giant_spider, wolf, orc, zombie, cultist, town_guard, ogre, ghoul), specify its definition under "generated_monsters" keyed by an alias name, and put that alias in "combat_start.enemies".
+If an entirely new monster appears in combat not present in standard enemies (goblin_scout, goblin_warrior, goblin_boss, goblin_shaman, skeleton, bandit, bandit_captain, giant_spider, wolf, dire_wolf, orc, zombie, cultist, town_guard, ogre, ghoul, owlbear, veteran_knight, shadow_assassin, ettin, troll, vampire_spawn, wyvern, stone_golem_guardian, frost_giant_warlord, young_red_dragon), specify its definition under "generated_monsters" keyed by an alias name, and put that alias in "combat_start.enemies".
 If an entirely new custom item is found/rewarded not present in standard catalog, specify its definition under "generated_items" keyed by an alias name, and put that alias in "state_updates.add_item_id".
 If an entirely new NPC or companion appears or joins the party, specify their definition under "generated_npcs" keyed by an alias name (for civilian NPCs, name, role, and persona_seed are enough; hp/ac/stats/attacks may be null). If they join the party, put that alias in "state_updates.recruit_companion_id".
 For "scene_npcs", list ONLY NPCs physically standing with the player at the end of the narrative (never absent town NPCs or people merely mentioned in dialogue).
@@ -96,7 +97,7 @@ JSON Schema (all fields optional/nullable):
 {
   "state_updates": {"hp_change": (int|null), "add_item_id": (str|null), "remove_item_id": (str|null), "gold_change": (int|null), "move_to_location_id": (str|null), "recruit_companion_id": (str|null), "learn_spell_id": (str|null)},
   "requires_roll": {"stat": ("STR"|"DEX"|"CON"|"INT"|"WIS"|"CHA"), "difficulty": ("easy"|"medium"|"hard"|"very_hard")},
-  "generated_monsters": {"<enemy_alias>": {"name": (str), "hp": {"current": (int), "max": (int)}, "ac": (int), "stats": {"STR":(int),"DEX":(int),"CON":(int),"INT":(int),"WIS":(int),"CHA":(int)}, "attacks": [{"name":(str),"attack_bonus":(int),"damage":(str),"damage_type":(str),"applies_condition":(str|null),"ranged":(bool|null)}], "xp_value":(int), "gold_drop":{"min":(int),"max":(int)}, "challenge_rating":(float)}},
+  "generated_monsters": {"<enemy_alias>": {"name": (str), "hp": {"current": (int), "max": (int)}, "ac": (int), "stats": {"STR":(int),"DEX":(int),"CON":(int),"INT":(int),"WIS":(int),"CHA":(int)}, "attacks": [{"name":(str),"attack_bonus":(int),"damage":(str),"damage_type":(str),"applies_condition":(str|null),"ranged":(bool|null)}], "xp_value":(int), "gold_drop":{"min":(int),"max":(int)}, "challenge_rating":(float), "is_boss":(bool|null), "boss_surface":(str|null)}},
   "generated_items": {"<item_alias>": {"name": (str), "type": ("weapon"|"wearable"|"consumable"|"tool"|"food"), "slot": (str|null), "effects": (object), "rarity": ("common"|"uncommon"|"rare"), "value_gold": (int), "description": (str)}},
   "generated_npcs": {"<npc_alias>": {"name": (str), "role": (str|null), "class": (str|null), "level": (int|null), "persona_seed": (str|null), "secret": (str|null), "hp": (int|null), "ac": (int|null), "stats": {"STR":(int),"DEX":(int),"CON":(int),"INT":(int),"WIS":(int),"CHA":(int)}, "attacks": [{"name":(str),"attack_bonus":(int),"damage":(str),"damage_type":(str)}], "approval":(int|null)}},
   "generated_events": {"<event_alias>": {"title": (str), "location_id": (str|null), "context_line": (str), "rumor_text": (str|null), "post_to_notice_board": (bool|null), "reward_gold": (int|null)}},

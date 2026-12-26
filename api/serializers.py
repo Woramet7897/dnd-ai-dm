@@ -3161,20 +3161,40 @@ def serialize_combat_state(
             )
         )
 
-    enemies_dto = [
-        CombatEnemyDTO(
-            id=str(e.get("id") or f"enemy_{i}"),
-            name=str(e.get("name") or e.get("id") or "Enemy"),
-            hp_current=max(0, int((e.get("hp") or {}).get("current", 0) or 0)),
-            hp_max=max(1, int((e.get("hp") or {}).get("max", 1) or 1)),
-            ac=int(e.get("ac", 10) or 10),
-            downed=int((e.get("hp") or {}).get("current", 0) or 0) <= 0,
-            has_high_ground=bool(e.get("has_high_ground", False)),
-            conditions=_serialize_conditions(e),
+    boss_keys = tuple(getattr(combat_manager, "BOSS_PHASE_CONFIGS", {}).keys())
+    enemies_dto: List[CombatEnemyDTO] = []
+    for i, e in enumerate(enemies_raw):
+        if not isinstance(e, dict):
+            continue
+        e_id = str(e.get("id") or f"enemy_{i}")
+        e_mid = str(e.get("monster_id") or "").lower()
+        e_id_low = e_id.lower()
+        e_is_boss = bool(e.get("is_boss")) or any(
+            bk == e_mid or e_id_low.startswith(bk) for bk in boss_keys
         )
-        for i, e in enumerate(enemies_raw)
-        if isinstance(e, dict)
-    ]
+        raw_cr = e.get("challenge_rating")
+        try:
+            e_cr = float(raw_cr) if raw_cr is not None and not isinstance(raw_cr, bool) else None
+        except (TypeError, ValueError):
+            e_cr = None
+        e_hp = e.get("hp") or {}
+        e_temp_hp = max(0, int(e_hp.get("temp", e.get("temp_hp", 0)) or 0))
+        enemies_dto.append(
+            CombatEnemyDTO(
+                id=e_id,
+                name=str(e.get("name") or e.get("id") or "Enemy"),
+                hp_current=max(0, int(e_hp.get("current", 0) or 0)),
+                hp_max=max(1, int(e_hp.get("max", 1) or 1)),
+                ac=int(e.get("ac", 10) or 10),
+                downed=int(e_hp.get("current", 0) or 0) <= 0,
+                has_high_ground=bool(e.get("has_high_ground", False)),
+                conditions=_serialize_conditions(e),
+                challenge_rating=e_cr,
+                is_boss=e_is_boss,
+                phase2_active=bool(e.get("_phase2_triggered", False)),
+                temp_hp=e_temp_hp,
+            )
+        )
 
     comp_actions_used = cs.get("companion_actions_used") if isinstance(cs.get("companion_actions_used"), dict) else {}
     comp_mv_used = cs.get("companion_movement_used_ft") if isinstance(cs.get("companion_movement_used_ft"), dict) else {}

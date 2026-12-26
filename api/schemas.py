@@ -767,6 +767,10 @@ class CombatEnemyDTO(BaseModel):
     downed: bool = False
     has_high_ground: bool = False
     conditions: List[CombatConditionDTO] = Field(default_factory=list)
+    challenge_rating: Optional[float] = None
+    is_boss: bool = False
+    phase2_active: bool = False
+    temp_hp: int = 0
 
 
 class CombatAllyDTO(BaseModel):

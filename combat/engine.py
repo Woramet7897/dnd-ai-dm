@@ -74,6 +74,7 @@ def _build_combatant_from_catalog(
 
     c = copy.deepcopy(template)
     c["id"] = f"{monster_id}_{instance_index}"
+    c.setdefault("monster_id", monster_id)
     c["side"] = "enemy"
     c.setdefault("initiative", None)
     c.setdefault("active_conditions", [])
@@ -150,6 +151,11 @@ BOSS_PHASE_CONFIGS: Dict[str, Dict[str, Any]] = {
     "bandit_captain": {"surface": "grease", "temp_hp": 10, "name_th": "กัปตันโจรระดมกลอุบาย"},
     "ogre": {"surface": "acid", "temp_hp": 12, "name_th": "ยักษ์ออร์กรคลั่ง"},
     "high_cultist_malakor": {"surface": "fire", "temp_hp": 12, "name_th": "นักบวชทมิฬมาลาคอร์ปลดผนึกพลัง"},
+    "troll": {"surface": "acid", "temp_hp": 16, "name_th": "โทรลล์คลั่งเลือดฟื้นฟู"},
+    "wyvern": {"surface": "acid", "temp_hp": 20, "name_th": "ไวเวิร์นพ่นพิษกรดคลั่ง"},
+    "stone_golem_guardian": {"surface": "grease", "temp_hp": 25, "name_th": "โกเลมหินปลดผนึกแรงสั่นสะเทือน"},
+    "frost_giant_warlord": {"surface": "ice", "temp_hp": 28, "name_th": "ขุนศึกยักษ์น้ำแข็งปลุกพายุเหมันต์"},
+    "young_red_dragon": {"surface": "fire", "temp_hp": 35, "name_th": "มังกรแดงเยาว์วัยคลุ้มคลั่งเพลิง"},
 }
 
 
@@ -177,7 +183,16 @@ def check_and_trigger_boss_phase(
             matched_cfg = cfg
             break
     if matched_cfg is None and enemy.get("is_boss"):
-        matched_cfg = {"surface": "fire", "temp_hp": 10, "name_th": f"{enemy.get('name', 'บอส')}เข้าสู่เฟส 2"}
+        valid_surfaces = {"fire", "grease", "acid", "water", "ice"}
+        boss_surf = str(enemy.get("boss_surface") or "fire").strip().lower()
+        if boss_surf not in valid_surfaces:
+            boss_surf = "fire"
+        scaled_temp_hp = max(10, min(35, hp_max // 5))
+        matched_cfg = {
+            "surface": boss_surf,
+            "temp_hp": scaled_temp_hp,
+            "name_th": f"{enemy.get('name', 'บอส')}เข้าสู่เฟส 2",
+        }
     if matched_cfg is None:
         return None
 
