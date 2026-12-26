@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { apiClient, TravelExitDTO, TravelStateDTO } from '../api/client';
 import { ConfirmDialog } from '../components/shared/ConfirmDialog';
+import { WorldNodeMap } from '../components/travel/WorldNodeMap';
 import { useGame } from '../context/GameContext';
 
 export function TravelPage() {
@@ -64,6 +65,13 @@ export function TravelPage() {
     }
   };
 
+  const handleDirectionSelect = (direction: string) => {
+    const match = travel?.exits.find((e) => e.direction === direction);
+    if (match) {
+      handleExitClick(match);
+    }
+  };
+
   if (initializing) return null;
   if (!session?.active || !session.player) return <Navigate to="/start" replace />;
 
@@ -83,7 +91,7 @@ export function TravelPage() {
 
   return (
     <div className="page-wrap">
-      <div className="page-container page-container--narrow">
+      <div className="page-container">
         <header className="page-header">
           <div>
             <h1 className="page-title">เดินทาง</h1>
@@ -113,6 +121,15 @@ export function TravelPage() {
               กลับสู่ฉาก
             </button>
           </div>
+        )}
+
+        {travel.world_map && travel.world_map.nodes.length > 0 && (
+          <WorldNodeMap
+            worldMap={travel.world_map}
+            canTravel={travel.can_travel}
+            busy={busy}
+            onSelectDirection={handleDirectionSelect}
+          />
         )}
 
         <div className="travel-exits-list">

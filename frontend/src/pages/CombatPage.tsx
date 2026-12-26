@@ -12,6 +12,7 @@ import {
 } from '../api/client';
 import { ActionChips } from '../components/combat/ActionChips';
 import { AllyStrip } from '../components/combat/AllyStrip';
+import { BattlemapGrid } from '../components/combat/BattlemapGrid';
 import { CombatActionPanel } from '../components/combat/CombatActionPanel';
 import { DeathSaveCard } from '../components/combat/DeathSaveCard';
 import { DefeatOutcomeView } from '../components/combat/DefeatOutcomeView';
@@ -125,6 +126,19 @@ export function CombatPage() {
       setErrorMsg(err instanceof Error ? err.message : 'ดำเนินการไม่สำเร็จ');
     } finally {
       setRollingAttack(false);
+      setBusy(false);
+    }
+  };
+
+  const handleMoveTile = async (x: number, y: number) => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiClient.moveCombat(x, y);
+      applyResponse(res);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'เคลื่อนที่บนแผนที่ไม่สำเร็จ');
+    } finally {
       setBusy(false);
     }
   };
@@ -361,6 +375,17 @@ export function CombatPage() {
           </div>
           {!isDowned && <ActionChips economy={combat.action_economy} />}
         </div>
+
+        {combat.battlemap && (
+          <BattlemapGrid
+            battlemap={combat.battlemap}
+            selectedTargetId={selectedTargetId}
+            busy={busy}
+            canMove={!isDowned}
+            onMoveTile={(x, y) => void handleMoveTile(x, y)}
+            onSelectTarget={setSelectedTargetId}
+          />
+        )}
 
         <EnemyGrid
           enemies={combat.enemies}

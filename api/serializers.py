@@ -20,6 +20,12 @@ import paths
 import state_manager
 from api.schemas import (
     ActionEconomyDTO,
+    BattlemapDTO,
+    BattlemapEntityDTO,
+    BattlemapPropDTO,
+    BattlemapReachableTileDTO,
+    BattlemapSurfaceTileDTO,
+    WorldMapDTO,
     BackgroundOptionDTO,
     CampaignToneOptionDTO,
     CharacterPreviewRequest,
@@ -2112,13 +2118,165 @@ def get_combat_action_economy(
 
     used_act = int(cs.get("actions_used", 0) or 0)
     used_ba = int(cs.get("bonus_actions_used", 0) or 0)
+    base_speed = _resolve_race_speed(player)
+    used_move = max(0, int(cs.get("movement_used_ft", 0) or 0))
 
     return ActionEconomyDTO(
         actions_remaining=max(0, max_actions - used_act),
         actions_max=max_actions,
         bonus_remaining=max(0, max_bonus - used_ba),
         bonus_max=max_bonus,
-        movement_ft=_resolve_race_speed(player),
+        movement_ft=max(0, base_speed - used_move),
+    )
+
+
+def _entity_initials(name: str, fallback: str = "?") -> str:
+    clean = str(name or "").strip()
+    if not clean:
+        return fallback
+    parts = [p for p in clean.replace("(", " ").replace(")", " ").split() if p]
+    if len(parts) >= 2:
+        return (parts[0][0] + parts[1][0]).upper()
+    return clean[:2].upper()
+
+
+def serialize_battlemap(
+    cs: Dict[str, Any],
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+    econ: ActionEconomyDTO,
+) -> BattlemapDTO:
+    bm = cs.get("battlemap")
+    if not isinstance(bm, dict) or not bm.get("terrain"):
+        bm = combat_manager.init_battlemap(cs, world)
+    else:
+        combat_manager.sync_battlemap_state(cs)
+
+    terrain = bm.get("terrain") or []
+    width = int(bm.get("width", combat_manager.GRID_WIDTH) or combat_manager.GRID_WIDTH)
+    height = int(bm.get("height", combat_manager.GRID_HEIGHT) or combat_manager.GRID_HEIGHT)
+    positions = bm.get("positions") or {}
+
+    # Non-destructive surface overlay from combat_state["room_surface"]
+    surfaces_dto: List[BattlemapSurfaceTileDTO] = []
+    surf_obj = cs.get("room_surface") if isinstance(cs.get("room_surface"), dict) else {}
+    surf_type = surf_obj.get("type")
+    if surf_type and int(surf_obj.get("duration", 0) or 0) > 0:
+        for sy in range(2, min(height - 1, 6)):
+            for sx in range(3, min(width - 2, 7)):
+                if terrain[sy][sx] not in combat_manager.BLOCKING_TERRAIN:
+                    surfaces_dto.append(
+                        BattlemapSurfaceTileDTO(x=sx, y=sy, surface_type=str(surf_type).lower())
+                    )
+
+    props_dto = [
+        BattlemapPropDTO(
+            id=str(p.get("id") or f"prop_{i}"),
+            kind=str(p.get("kind") or "crate"),
+            name=str(p.get("name") or ""),
+            description=str(p.get("description") or ""),
+            x=int(p.get("x", 0)),
+            y=int(p.get("y", 0)),
+            interactive=bool(p.get("interactive", False)),
+            used=bool(p.get("used", False)),
+        )
+        for i, p in enumerate(bm.get("props") or [])
+        if isinstance(p, dict)
+    ]
+
+    entities_dto: List[BattlemapEntityDTO] = []
+    pc = cs.get("player_combatant") if isinstance(cs.get("player_combatant"), dict) else {}
+    p_pos = positions.get("player") or {"x": 1, "y": 3}
+    p_name = str(pc.get("name") or player.get("name") or "Player")
+    p_hp = pc.get("hp") if isinstance(pc.get("hp"), dict) else {}
+    p_hp_cur = max(0, int(p_hp.get("current", 0) or 0))
+    entities_dto.append(
+        BattlemapEntityDTO(
+            id="player",
+            name=p_name,
+            side="player",
+            x=int(p_pos.get("x", 1)),
+            y=int(p_pos.get("y", 3)),
+            hp_current=p_hp_cur,
+            hp_max=max(1, int(p_hp.get("max", 1) or 1)),
+            ac=int(pc.get("ac", player.get("ac", 10)) or 10),
+            downed=(p_hp_cur <= 0),
+            has_high_ground=bool(pc.get("has_high_ground", False)),
+            initials=_entity_initials(p_name, "PL"),
+        )
+    )
+
+    for idx, comp in enumerate(cs.get("companions") or []):
+        if not isinstance(comp, dict) or not comp.get("id"):
+            continue
+        cid = str(comp["id"])
+        pos = positions.get(cid) or {"x": 1, "y": 4}
+        cname = str(comp.get("name") or cid)
+        chp = comp.get("hp") if isinstance(comp.get("hp"), dict) else {}
+        chp_cur = max(0, int(chp.get("current", 0) or 0))
+        entities_dto.append(
+            BattlemapEntityDTO(
+                id=cid,
+                name=cname,
+                side="ally",
+                x=int(pos.get("x", 1)),
+                y=int(pos.get("y", 4)),
+                hp_current=chp_cur,
+                hp_max=max(1, int(chp.get("max", 1) or 1)),
+                ac=int(comp.get("ac", 10) or 10),
+                downed=(chp_cur <= 0),
+                has_high_ground=bool(comp.get("has_high_ground", False)),
+                initials=_entity_initials(cname, f"A{idx + 1}"),
+            )
+        )
+
+    for idx, enemy in enumerate(cs.get("enemies") or []):
+        if not isinstance(enemy, dict) or not enemy.get("id"):
+            continue
+        eid = str(enemy["id"])
+        pos = positions.get(eid) or {"x": 7, "y": 3}
+        ename = str(enemy.get("name") or eid)
+        ehp = enemy.get("hp") if isinstance(enemy.get("hp"), dict) else {}
+        ehp_cur = max(0, int(ehp.get("current", 0) or 0))
+        entities_dto.append(
+            BattlemapEntityDTO(
+                id=eid,
+                name=ename,
+                side="enemy",
+                x=int(pos.get("x", 7)),
+                y=int(pos.get("y", 3)),
+                hp_current=ehp_cur,
+                hp_max=max(1, int(ehp.get("max", 1) or 1)),
+                ac=int(enemy.get("ac", 10) or 10),
+                downed=(ehp_cur <= 0),
+                has_high_ground=bool(enemy.get("has_high_ground", False)),
+                initials=_entity_initials(ename, f"E{idx + 1}"),
+            )
+        )
+
+    max_speed = _resolve_race_speed(player)
+    rem_ft = econ.movement_ft
+    p_conds = combat_manager._get_condition_set(pc)
+    can_move = (p_hp_cur > 0) and not any(c in p_conds for c in ("stunned", "held", "paralyzed", "sleeping", "restrained", "grappled"))
+    reachable_raw = combat_manager.get_reachable_tiles(cs, "player", rem_ft) if can_move else []
+    reachable_dto = [
+        BattlemapReachableTileDTO(x=int(r["x"]), y=int(r["y"]), cost_ft=int(r["cost_ft"]))
+        for r in reachable_raw
+    ]
+
+    return BattlemapDTO(
+        width=width,
+        height=height,
+        tile_feet=int(bm.get("tile_feet", combat_manager.TILE_FEET) or combat_manager.TILE_FEET),
+        biome=str(bm.get("biome") or "dungeon"),
+        biome_label_th=str(bm.get("biome_label_th") or "โถงดันเจี้ยน"),
+        terrain=terrain,
+        surfaces=surfaces_dto,
+        props=props_dto,
+        entities=entities_dto,
+        reachable_tiles=reachable_dto,
+        player_movement_remaining_ft=rem_ft,
+        player_movement_max_ft=max_speed,
     )
 
 
@@ -2876,6 +3034,7 @@ def serialize_combat_state(
         pending_actions_summary=pending_summary,
         round_summary=round_summary_dto,
         death_save=ds_dto,
+        battlemap=serialize_battlemap(cs, player, world, econ),
         session=session_dto,
     )
 
@@ -3396,6 +3555,7 @@ def serialize_travel_state(
         period_th=session_dto.period_th,
         exits=exits_dto,
         visited_areas=visited_dto,
+        world_map=WorldMapDTO(**dungeon_manager.build_world_map_graph(world)),
         session=session_dto,
     )
 

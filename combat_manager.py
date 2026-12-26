@@ -129,3 +129,18 @@ from combat.engine import (
     start_combat,
     sync_player_state,
 )
+
+from combat.grid import (
+    BIOME_META_TH,
+    BLOCKING_TERRAIN,
+    GRID_HEIGHT,
+    GRID_WIDTH,
+    TILE_FEET,
+    detect_biome,
+    get_reachable_tiles,
+    init_battlemap,
+    move_combatant,
+    push_entity_away,
+    step_ai_toward_target,
+    sync_battlemap_state,
+)

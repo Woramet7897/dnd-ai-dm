@@ -77,3 +77,7 @@ from dungeon.notice_board import (
     refresh_notice_board,
     resolve_mediation_quest,
 )
+
+from dungeon.map_layout import (
+    build_world_map_graph,
+)

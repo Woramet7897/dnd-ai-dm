@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from rules import _get_item_catalog, _inventory_item_info, get_modifier
 from combat.conditions import _get_condition_set, _get_stat_mod, tick_conditions, tick_surface
+from combat.grid import init_battlemap, step_ai_toward_target, sync_battlemap_state
 
 logger = logging.getLogger("combat_manager")
 
@@ -249,9 +250,11 @@ def start_combat(
         "actions_used":           0,
         "bonus_actions_used":     0,
         "extra_actions_granted":  0,
+        "movement_used_ft":       0,
         "pending_player_actions": [],
     }
 
+    init_battlemap(combat_state, world_state)
     world_state["combat_state"] = combat_state
     logger.debug(
         f"start_combat: combat started with {len(enemies)} enemy(s). "
@@ -742,8 +745,12 @@ def resolve_round(
                 comp for comp in companions if comp.get("hp", {}).get("current", 0) > 0
             ]
             result = resolve_enemy_turn(combatant, living_targets, combat_state=combat_state)
+            if not result.get("skipped") and result.get("target_id"):
+                step_ai_toward_target(combat_state, str(combatant["id"]), str(result["target_id"]), max_steps=2)
         else:
             result = resolve_companion_turn(combatant, enemies, combat_state=combat_state)
+            if not result.get("skipped") and result.get("target_id") and result.get("target_id") != "player":
+                step_ai_toward_target(combat_state, str(combatant["id"]), str(result["target_id"]), max_steps=2)
 
         round_results.append(result)
 
@@ -774,6 +781,8 @@ def resolve_round(
     combat_state["actions_used"] = 0
     combat_state["bonus_actions_used"] = 0
     combat_state["extra_actions_granted"] = 0
+    combat_state["movement_used_ft"] = 0
+    sync_battlemap_state(combat_state)
 
     routine_summary = build_routine_summary(routine)
     narration_block = build_round_narration_block(round_num, significant, routine_summary)

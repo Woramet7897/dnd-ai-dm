@@ -5422,3 +5422,609 @@ button.tag-pill:hover:not(:disabled),
   gap: 8px;
   align-items: center;
 }
+
+/* ── D23: World Node Map (/travel) ──────────────────────────────────────── */
+
+.world-map-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.world-map-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.world-map-card__hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.world-map-compass {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.world-map-svg-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  background: #12151c;
+  padding: 6px;
+}
+
+.world-map-svg {
+  display: block;
+  width: 100%;
+  min-width: 480px;
+  max-height: 440px;
+  height: auto;
+}
+
+.wnm-edge {
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.wnm-edge--fog {
+  stroke: rgba(160, 168, 184, 0.28);
+  stroke-dasharray: 5 5;
+}
+
+.wnm-edge--explored {
+  stroke: rgba(190, 198, 212, 0.55);
+}
+
+.wnm-edge--direct {
+  stroke: var(--accent-gold, #c9a96a);
+  stroke-width: 2.8;
+}
+
+.wnm-node {
+  outline: none;
+}
+
+.wnm-node__rect {
+  fill: #1b1f29;
+  stroke: #495264;
+  stroke-width: 1.8;
+  transition: stroke 140ms ease, fill 140ms ease;
+}
+
+.wnm-node--town .wnm-node__rect {
+  stroke: #c9a96a;
+}
+
+.wnm-node--wild .wnm-node__rect {
+  stroke: #6aa87e;
+}
+
+.wnm-node--dungeon .wnm-node__rect {
+  stroke: #c96a6a;
+}
+
+.wnm-vis--rumored .wnm-node__rect {
+  fill: #151821;
+  stroke-dasharray: 5 4;
+  opacity: 0.72;
+}
+
+.wnm-vis--adjacent .wnm-node__rect {
+  fill: #1d222e;
+}
+
+.wnm-node__current-ring {
+  fill: none;
+  stroke: var(--accent-gold, #c9a96a);
+  stroke-width: 2.4;
+  opacity: 0.85;
+}
+
+.wnm-node--clickable {
+  cursor: pointer;
+}
+
+.wnm-node--clickable .wnm-node__rect {
+  stroke-width: 2.4;
+}
+
+.wnm-node--clickable:hover .wnm-node__rect,
+.wnm-node--clickable:focus-visible .wnm-node__rect {
+  fill: #272c3a;
+  stroke: #e4c786;
+}
+
+.wnm-node__title {
+  fill: var(--text-heading, #f1ede4);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.wnm-node__meta {
+  fill: var(--text-muted, #a3a8b5);
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.wnm-node__quest circle {
+  fill: #d4a64a;
+  stroke: #12151c;
+  stroke-width: 1.5;
+}
+
+.wnm-node__quest text {
+  fill: #12151c;
+  font-size: 11px;
+  font-weight: 800;
+  pointer-events: none;
+}
+
+.wnm-node__dynamic-dot {
+  fill: #8bb8e8;
+}
+
+.world-map-status-bar {
+  font-size: 12.5px;
+  color: var(--text-secondary, #c9c3b8);
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+}
+
+.world-map-status-bar__quest {
+  color: var(--accent-gold, #c9a96a);
+  font-weight: 600;
+}
+
+.world-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.wnm-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wnm-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1.5px solid #495264;
+  background: #1b1f29;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.wnm-swatch--current {
+  border-color: #c9a96a;
+  box-shadow: 0 0 0 1px #c9a96a;
+}
+
+.wnm-swatch--town {
+  border-color: #c9a96a;
+}
+
+.wnm-swatch--wild {
+  border-color: #6aa87e;
+}
+
+.wnm-swatch--dungeon {
+  border-color: #c96a6a;
+}
+
+.wnm-swatch--rumored {
+  border-style: dashed;
+  opacity: 0.7;
+}
+
+.wnm-swatch--quest {
+  border-radius: 50%;
+  background: #d4a64a;
+  border-color: #d4a64a;
+  color: #12151c;
+}
+
+/* ── D23: 4-Layer 2D Procedural Battlemap (/combat) ─────────────────────── */
+
+.battlemap-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.battlemap-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.battlemap-card__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.battlemap-card__kicker {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.battlemap-grid-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.battlemap-grid {
+  display: grid;
+  gap: 2px;
+  background: #0d1016;
+  padding: 4px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  width: 100%;
+  max-width: 560px;
+  min-width: 420px;
+  margin: 0 auto;
+}
+
+.bm-tile {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  min-height: 36px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 4px;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #232730;
+  color: var(--text-primary);
+  cursor: default;
+  overflow: hidden;
+  transition: border-color 120ms ease, filter 120ms ease;
+}
+
+/* Biome floor tint */
+.bm-biome--forest .bm-tile--floor {
+  background: #233326;
+}
+.bm-biome--bridge .bm-tile--floor {
+  background: #3a3936;
+}
+.bm-biome--crypt .bm-tile--floor {
+  background: #262530;
+}
+.bm-biome--sanctum .bm-tile--floor {
+  background: #221d2d;
+}
+.bm-biome--camp .bm-tile--floor {
+  background: #332a20;
+}
+.bm-biome--tavern .bm-tile--floor {
+  background: #382a1e;
+}
+.bm-biome--town .bm-tile--floor {
+  background: #343438;
+}
+.bm-biome--dungeon .bm-tile--floor {
+  background: #24262e;
+}
+
+/* Layer 1: Terrain overrides */
+.bm-tile--wall {
+  background: #14161c;
+  border-color: #363a47;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.45);
+}
+
+.bm-tile--pillar {
+  background: #3b3d47;
+  border-color: #6b7080;
+  box-shadow: inset 0 0 0 4px #24262e;
+}
+
+.bm-tile--chasm {
+  background: #07080c;
+  border-color: rgba(180, 74, 74, 0.45);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.95);
+}
+
+.bm-tile--high_ground {
+  background: #393446;
+  border-color: rgba(201, 169, 106, 0.42);
+  box-shadow: inset 0 2px 0 rgba(255, 232, 178, 0.25);
+}
+
+.bm-tile--water {
+  background: #1a3a52;
+  border-color: rgba(108, 178, 224, 0.35);
+}
+
+/* Layer 2: Surface overlays (non-destructive) */
+.bm-surf--fire::after,
+.bm-surf--grease::after,
+.bm-surf--ice::after,
+.bm-surf--water::after,
+.bm-surf--acid::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bm-surf--fire::after {
+  background: rgba(232, 106, 46, 0.28);
+}
+.bm-surf--grease::after {
+  background: rgba(122, 102, 54, 0.32);
+}
+.bm-surf--ice::after {
+  background: rgba(142, 212, 240, 0.28);
+}
+.bm-surf--water::after {
+  background: rgba(68, 152, 214, 0.26);
+}
+.bm-surf--acid::after {
+  background: rgba(120, 214, 78, 0.26);
+}
+
+.bm-tile--reachable {
+  cursor: pointer;
+  border-color: rgba(201, 169, 106, 0.55);
+}
+
+.bm-tile--reachable:hover,
+.bm-tile--reachable:focus-visible {
+  border-color: #e8cb84;
+  filter: brightness(1.18);
+  outline: none;
+}
+
+.bm-tile--enemy {
+  cursor: pointer;
+}
+
+.bm-tile--selected {
+  border-color: #f06d6d;
+  box-shadow: inset 0 0 0 2px rgba(240, 109, 109, 0.65);
+}
+
+.bm-tile__hg {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-size: 9px;
+  line-height: 1;
+  color: rgba(232, 203, 132, 0.78);
+  pointer-events: none;
+}
+
+.bm-tile__move-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(226, 194, 118, 0.62);
+  pointer-events: none;
+}
+
+/* Layer 3: Props */
+.bm-prop {
+  position: relative;
+  z-index: 1;
+  width: 72%;
+  height: 72%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.bm-prop--interactive {
+  filter: drop-shadow(0 0 4px rgba(201, 169, 106, 0.65));
+}
+
+.bm-prop-svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* Layer 4: Entities */
+.bm-token {
+  position: relative;
+  z-index: 2;
+  width: 82%;
+  height: 82%;
+  border-radius: 50%;
+  border: 2px solid #c9a96a;
+  background: #1b1e26;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.bm-token--player {
+  border-color: #e4c06c;
+  background: #2f2a1d;
+  color: #fce9b8;
+}
+
+.bm-token--ally {
+  border-color: #6bc48e;
+  background: #1d2f25;
+  color: #c8f2d8;
+}
+
+.bm-token--enemy {
+  border-color: #df6b6b;
+  background: #331e21;
+  color: #ffd0d0;
+}
+
+.bm-token--selected {
+  box-shadow: 0 0 0 2px #ff8d8d, 0 2px 8px rgba(0, 0, 0, 0.65);
+}
+
+.bm-token--downed {
+  opacity: 0.42;
+  filter: grayscale(0.8);
+}
+
+.bm-token__text {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.bm-token__hg {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  font-size: 9px;
+  color: #f3d27a;
+  line-height: 1;
+}
+
+.bm-token__hp-track {
+  position: absolute;
+  bottom: -2px;
+  left: 12%;
+  right: 12%;
+  height: 3.5px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.75);
+  overflow: hidden;
+}
+
+.bm-token__hp-fill {
+  display: block;
+  height: 100%;
+  background: #e06c6c;
+}
+
+.bm-token--player .bm-token__hp-fill,
+.bm-token--ally .bm-token__hp-fill {
+  background: #77cc93;
+}
+
+.battlemap-hover-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary, #c9c3b8);
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+}
+
+.bm-hover-coord {
+  color: var(--text-muted);
+}
+
+.bm-hover-move {
+  color: var(--accent-gold, #c9a96a);
+  font-weight: 600;
+}
+
+.bm-hover-warn {
+  color: #ee8b66;
+}
+
+.bm-hover-prop {
+  color: #a9c6e8;
+}
+
+.bm-hover-entity {
+  color: var(--text-heading);
+  font-weight: 600;
+}
+
+.battlemap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.bm-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bm-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.bm-swatch--player {
+  border-radius: 50%;
+  background: #2f2a1d;
+  border-color: #e4c06c;
+}
+.bm-swatch--ally {
+  border-radius: 50%;
+  background: #1d2f25;
+  border-color: #6bc48e;
+}
+.bm-swatch--enemy {
+  border-radius: 50%;
+  background: #331e21;
+  border-color: #df6b6b;
+}
+.bm-swatch--hg {
+  background: #393446;
+  border-color: #c9a96a;
+}
+.bm-swatch--chasm {
+  background: #07080c;
+  border-color: #b44a4a;
+}
+.bm-swatch--pillar {
+  background: #3b3d47;
+  border-color: #6b7080;
+}
+.bm-swatch--water {
+  background: #1a3a52;
+  border-color: #6cb2e0;
+}

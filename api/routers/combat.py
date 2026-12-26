@@ -20,6 +20,7 @@ from api.schemas import (
     CombatActionRequest,
     CombatActionResponse,
     CombatLastRollDTO,
+    CombatMoveRequest,
     CombatStateDTO,
 )
 from api.serializers import (
@@ -351,6 +352,17 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
             combat_state=cs,
             shove_type=goal,
         )
+        if shove_res.get("success") and goal == "push":
+            push_res = combat_manager.push_entity_away(cs, "player", str(target.get("id")), tiles=1)
+            if push_res.get("pushed_into_chasm"):
+                t_hp = target.setdefault("hp", {"current": 0, "max": 1})
+                t_hp["current"] = 0
+                shove_res["target_hp_after"] = 0
+                shove_res["target_downed"] = True
+                shove_res["hazard_triggered"] = "chasm"
+                shove_res["narration"] = (
+                    f"{shove_res.get('narration', '')} ศัตรูกระเด็นตกเหวลึก!"
+                ).strip()
         results_to_queue.append(shove_res)
         cs["bonus_actions_used"] = int(cs.get("bonus_actions_used", 0) or 0) + 1
 
@@ -474,6 +486,42 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
         outcome=None,
         combat=serialize_combat_state(char_name, player, world),
         last_roll=last_roll_dto,
+        state=serialize_scene_state(char_name, player, world),
+    )
+
+
+@router.post("/move", response_model=CombatActionResponse)
+def move_on_battlemap(req: CombatMoveRequest) -> CombatActionResponse:
+    """Move the player token on the 10x8 procedural battlemap grid, deducting movement_ft."""
+    char_name, player, world = _require_session()
+    cs = _require_active_combat(world)
+    player_c = _rebind_player_combatant(player, cs)
+
+    if int((player_c.get("hp") or {}).get("current", 0) or 0) <= 0:
+        raise HTTPException(status_code=400, detail="คุณล้มลงแล้ว ไม่สามารถเคลื่อนที่ได้")
+
+    p_conds = combat_manager._get_condition_set(player_c)
+    lock_cond = next((c for c in ("stunned", "held", "paralyzed", "sleeping", "restrained", "grappled") if c in p_conds), None)
+    if lock_cond:
+        raise HTTPException(status_code=400, detail=f"ไม่สามารถเคลื่อนที่ได้ขณะติดสถานะ {lock_cond}")
+
+    econ = get_combat_action_economy(player_c, player, cs)
+    if not isinstance(cs.get("battlemap"), dict):
+        combat_manager.init_battlemap(cs, world)
+
+    res = combat_manager.move_combatant(cs, "player", int(req.x), int(req.y), econ.movement_ft)
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=str(res.get("reason") or "ไม่สามารถเดินไปช่องนี้ได้"))
+
+    hg_note = " · ได้เปรียบที่สูง (High Ground)!" if res.get("has_high_ground") else ""
+    msg_th = f"เคลื่อนที่ไปยังช่อง ({res['x']}, {res['y']}) ใช้ระยะ {res['cost_ft']} ft{hg_note}"
+    _persist_combat_session(char_name, player, world)
+    return CombatActionResponse(
+        ok=True,
+        message_th=msg_th,
+        combat_ended=False,
+        outcome=None,
+        combat=serialize_combat_state(char_name, player, world),
         state=serialize_scene_state(char_name, player, world),
     )
 

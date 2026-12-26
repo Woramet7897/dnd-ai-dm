@@ -769,6 +769,63 @@ class CombatDefeatDTO(BaseModel):
     status: str = "normal"
 
 
+class BattlemapPropDTO(BaseModel):
+    id: str
+    kind: str
+    name: str
+    description: str = ""
+    x: int
+    y: int
+    interactive: bool = False
+    used: bool = False
+
+
+class BattlemapSurfaceTileDTO(BaseModel):
+    x: int
+    y: int
+    surface_type: str
+
+
+class BattlemapEntityDTO(BaseModel):
+    id: str
+    name: str
+    side: str  # "player" | "ally" | "enemy"
+    x: int
+    y: int
+    hp_current: int = 0
+    hp_max: int = 1
+    ac: int = 10
+    downed: bool = False
+    has_high_ground: bool = False
+    initials: str = "?"
+
+
+class BattlemapReachableTileDTO(BaseModel):
+    x: int
+    y: int
+    cost_ft: int
+
+
+class BattlemapDTO(BaseModel):
+    width: int = 10
+    height: int = 8
+    tile_feet: int = 5
+    biome: str = "dungeon"
+    biome_label_th: str = "โถงดันเจี้ยน"
+    terrain: List[List[str]] = Field(default_factory=list)
+    surfaces: List[BattlemapSurfaceTileDTO] = Field(default_factory=list)
+    props: List[BattlemapPropDTO] = Field(default_factory=list)
+    entities: List[BattlemapEntityDTO] = Field(default_factory=list)
+    reachable_tiles: List[BattlemapReachableTileDTO] = Field(default_factory=list)
+    player_movement_remaining_ft: int = 30
+    player_movement_max_ft: int = 30
+
+
+class CombatMoveRequest(BaseModel):
+    x: int
+    y: int
+
+
 class CombatStateDTO(BaseModel):
     active: bool = False
     round: int = 1
@@ -797,6 +854,7 @@ class CombatStateDTO(BaseModel):
     pending_actions_summary: List[str] = Field(default_factory=list)
     round_summary: Optional[CombatRoundSummaryDTO] = None
     death_save: DeathSaveStateDTO = Field(default_factory=DeathSaveStateDTO)
+    battlemap: Optional[BattlemapDTO] = None
     session: GameSessionDTO
 
 
@@ -1017,6 +1075,47 @@ class VisitedAreaDTO(BaseModel):
     is_cleared: bool = False
 
 
+class WorldMapNodeDTO(BaseModel):
+    room_id: str
+    name: str
+    room_type: str = "wilderness"
+    room_type_th: str = ""
+    visibility: str = "visited"  # "visited" | "adjacent" | "rumored"
+    is_current: bool = False
+    is_safe: bool = False
+    is_cleared: bool = False
+    is_dynamic: bool = False
+    has_quest: bool = False
+    quest_titles: List[str] = Field(default_factory=list)
+    direction_from_current: Optional[str] = None
+    gx: int = 0
+    gy: int = 0
+    x: int = 0
+    y: int = 0
+
+
+class WorldMapEdgeDTO(BaseModel):
+    from_room_id: str
+    to_room_id: str
+    x1: int = 0
+    y1: int = 0
+    x2: int = 0
+    y2: int = 0
+    is_direct_from_current: bool = False
+    direction_from_current: Optional[str] = None
+    is_explored: bool = False
+
+
+class WorldMapDTO(BaseModel):
+    current_room_id: str = ""
+    width: int = 360
+    height: int = 220
+    grid_cols: int = 1
+    grid_rows: int = 1
+    nodes: List[WorldMapNodeDTO] = Field(default_factory=list)
+    edges: List[WorldMapEdgeDTO] = Field(default_factory=list)
+
+
 class TravelStateDTO(BaseModel):
     can_travel: bool = True
     locked_reason: Optional[str] = None
@@ -1027,6 +1126,7 @@ class TravelStateDTO(BaseModel):
     period_th: str = ""
     exits: List[TravelExitDTO] = Field(default_factory=list)
     visited_areas: List[VisitedAreaDTO] = Field(default_factory=list)
+    world_map: Optional[WorldMapDTO] = None
     session: GameSessionDTO
 
 

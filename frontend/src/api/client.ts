@@ -724,6 +724,58 @@ export interface CombatDefeatDTO {
   status: string;
 }
 
+export interface BattlemapPropDTO {
+  id: string;
+  kind: string;
+  name: string;
+  description: string;
+  x: number;
+  y: number;
+  interactive: boolean;
+  used: boolean;
+}
+
+export interface BattlemapSurfaceTileDTO {
+  x: number;
+  y: number;
+  surface_type: string;
+}
+
+export interface BattlemapEntityDTO {
+  id: string;
+  name: string;
+  side: 'player' | 'ally' | 'enemy' | string;
+  x: number;
+  y: number;
+  hp_current: number;
+  hp_max: number;
+  ac: number;
+  downed: boolean;
+  has_high_ground: boolean;
+  initials: string;
+}
+
+export interface BattlemapReachableTileDTO {
+  x: number;
+  y: number;
+  cost_ft: number;
+}
+
+export interface BattlemapDTO {
+  width: number;
+  height: number;
+  tile_feet: number;
+  biome: string;
+  biome_label_th: string;
+  terrain: string[][];
+  surfaces: BattlemapSurfaceTileDTO[];
+  props: BattlemapPropDTO[];
+  entities: BattlemapEntityDTO[];
+  reachable_tiles: BattlemapReachableTileDTO[];
+  player_movement_remaining_ft: number;
+  player_movement_max_ft: number;
+}
+
 export interface CombatStateDTO {
   active: boolean;
   round: number;
@@ -752,6 +804,7 @@ export interface CombatStateDTO {
   pending_actions_summary: string[];
   round_summary: CombatRoundSummaryDTO | null;
   death_save: DeathSaveStateDTO;
+  battlemap?: BattlemapDTO | null;
   session: GameSessionDTO;
 }
 
@@ -959,6 +1012,47 @@ export interface VisitedAreaDTO {
   is_cleared: boolean;
 }
 
+export interface WorldMapNodeDTO {
+  room_id: string;
+  name: string;
+  room_type: string;
+  room_type_th: string;
+  visibility: 'visited' | 'adjacent' | 'rumored' | string;
+  is_current: boolean;
+  is_safe: boolean;
+  is_cleared: boolean;
+  is_dynamic: boolean;
+  has_quest: boolean;
+  quest_titles: string[];
+  direction_from_current: string | null;
+  gx: number;
+  gy: number;
+  x: number;
+  y: number;
+}
+
+export interface WorldMapEdgeDTO {
+  from_room_id: string;
+  to_room_id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  is_direct_from_current: boolean;
+  direction_from_current: string | null;
+  is_explored: boolean;
+}
+
+export interface WorldMapDTO {
+  current_room_id: string;
+  width: number;
+  height: number;
+  grid_cols: number;
+  grid_rows: number;
+  nodes: WorldMapNodeDTO[];
+  edges: WorldMapEdgeDTO[];
+}
+
 export interface TravelStateDTO {
   can_travel: boolean;
   locked_reason: string | null;
@@ -969,6 +1063,7 @@ export interface TravelStateDTO {
   period_th: string;
   exits: TravelExitDTO[];
   visited_areas: VisitedAreaDTO[];
+  world_map?: WorldMapDTO | null;
   session: GameSessionDTO;
 }
 
@@ -1427,6 +1522,11 @@ export const apiClient = {
     requestJson<CombatActionResponse>('/api/combat/action', {
       method: 'POST',
       body: JSON.stringify(req),
+    }),
+  moveCombat: (x: number, y: number) =>
+    requestJson<CombatActionResponse>('/api/combat/move', {
+      method: 'POST',
+      body: JSON.stringify({ x, y }),
     }),
   endCombatTurn: () =>
     requestJson<CombatActionResponse>('/api/combat/end-turn', { method: 'POST' }),
