@@ -37,6 +37,9 @@ def _persist(char_name: str, player, world) -> None:
 @router.get("", response_model=LevelUpStatusDTO)
 def get_levelup_status() -> LevelUpStatusDTO:
     char_name, player, world = _require_session()
+    leveled = state_manager.sync_companions_level(world, int(player.get("level", 1) or 1))
+    if leveled:
+        _persist(char_name, player, world)
     return serialize_levelup_status(char_name, player, world)
 
 
@@ -82,6 +85,11 @@ def apply_levelup_choice(req: LevelUpChoiceRequest) -> LevelUpChoiceResponse:
 
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
+
+    leveled = state_manager.sync_companions_level(world, int(player.get("level", 1) or 1))
+    if leveled:
+        names = ", ".join(f"{c['name']} Lv.{c['new_level']}" for c in leveled)
+        msg = f"{msg} · สหายอัปเลเวลตาม: {names}"
 
     _persist(char_name, player, world)
     levelup_dto = serialize_levelup_status(char_name, player, world)

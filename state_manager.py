@@ -188,18 +188,24 @@ from state.crime import (
 
 from state.companions import (
     CLASS_SKILL_PROFICIENCIES,
+    COMPANION_EQUIP_SLOTS,
+    COMPANION_SLOT_LABELS_TH,
     MAX_PARTY_COMPANIONS,
     build_companion_check_state,
     companion_check_modifiers,
     companion_class_key,
     dismiss_companion,
+    equip_item_on_companion,
     evaluate_companion_approval_consequences,
     get_companion_approval,
     get_companion_bond_perk,
     get_companion_record,
     get_party_bond_bonuses,
+    recompute_companion_equipment_stats,
     recruit_companion,
     respond_to_camp_dialogue,
+    sync_companions_level,
+    unequip_item_from_companion,
 )
 
 

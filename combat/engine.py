@@ -844,6 +844,8 @@ def resolve_round(
             if not result.get("skipped") and result.get("target_id"):
                 step_ai_toward_target(combat_state, str(combatant["id"]), str(result["target_id"]), max_steps=2)
         else:
+            if int((combat_state.get("companion_actions_used") or {}).get(str(combatant["id"]), 0) or 0) > 0:
+                continue
             result = resolve_companion_turn(combatant, enemies, combat_state=combat_state)
             if not result.get("skipped") and result.get("target_id") and result.get("target_id") != "player":
                 step_ai_toward_target(combat_state, str(combatant["id"]), str(result["target_id"]), max_steps=2)
@@ -883,6 +885,8 @@ def resolve_round(
     combat_state["bonus_actions_used"] = 0
     combat_state["extra_actions_granted"] = 0
     combat_state["movement_used_ft"] = 0
+    combat_state["companion_actions_used"] = {}
+    combat_state["companion_movement_used_ft"] = {}
     sync_battlemap_state(combat_state)
 
     routine_summary = build_routine_summary(routine)

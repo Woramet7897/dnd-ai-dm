@@ -75,6 +75,8 @@ from api.schemas import (
     NpcPageStateDTO,
     PartyCompanionDTO,
     CompanionAttackDTO,
+    CompanionEquippedSlotDTO,
+    CompanionGiveableItemDTO,
     PendingCheckResultDTO,
     PendingNarrationDTO,
     PendingStateExtractionDTO,
@@ -1913,6 +1915,23 @@ def serialize_drawer_party(player: Dict[str, Any], world: Dict[str, Any]) -> Dra
         except (TypeError, ValueError):
             comp_level = 1
 
+        eq_raw = comp.get("equipment") if isinstance(comp.get("equipment"), dict) else {}
+        equipped_dtos: List[CompanionEquippedSlotDTO] = []
+        for slot_key in state_manager.COMPANION_EQUIP_SLOTS:
+            eid = eq_raw.get(slot_key)
+            if not eid:
+                continue
+            idata = state_manager.resolve_item(eid, world) or {}
+            equipped_dtos.append(
+                CompanionEquippedSlotDTO(
+                    slot=slot_key,
+                    slot_label_th=state_manager.COMPANION_SLOT_LABELS_TH.get(slot_key, slot_key),
+                    item_id=str(eid),
+                    item_name=str(idata.get("name") or eid),
+                    item_type=str(idata.get("type") or ""),
+                )
+            )
+
         comp_dtos.append(
             PartyCompanionDTO(
                 id=cid,
@@ -1920,8 +1939,10 @@ def serialize_drawer_party(player: Dict[str, Any], world: Dict[str, Any]) -> Dra
                 role=role_txt,
                 class_name=cls_txt,
                 level=max(1, comp_level),
+                extra_attacks=max(1, int(comp.get("extra_attacks", 1) or 1)),
                 stats=stats_out,
                 attacks=attacks_out,
+                equipped_items=equipped_dtos,
                 secret=(secret_txt if secret_txt and approval >= 65 else None),
                 hp_current=hp_cur,
                 hp_max=hp_max,
@@ -1946,10 +1967,37 @@ def serialize_drawer_party(player: Dict[str, Any], world: Dict[str, Any]) -> Dra
         if isinstance(p, dict)
     ]
 
+    giveable_dtos: List[CompanionGiveableItemDTO] = []
+    for entry in (player.get("inventory") or []):
+        if not isinstance(entry, dict) or entry.get("equipped") or entry.get("cursed"):
+            continue
+        iid = str(entry.get("item_id") or "").strip()
+        if not iid:
+            continue
+        idata = state_manager.resolve_item(iid, world)
+        if not isinstance(idata, dict):
+            continue
+        itype = str(idata.get("type") or "").lower()
+        if itype not in ("weapon", "wearable"):
+            continue
+        slot_k = str(idata.get("slot") or ("main_hand" if itype == "weapon" else "chest")).lower()
+        if slot_k not in state_manager.COMPANION_EQUIP_SLOTS:
+            slot_k = "main_hand" if itype == "weapon" else "chest"
+        giveable_dtos.append(
+            CompanionGiveableItemDTO(
+                item_id=iid,
+                name=str(idata.get("name") or iid),
+                slot=slot_k,
+                slot_label_th=state_manager.COMPANION_SLOT_LABELS_TH.get(slot_k, slot_k),
+                quantity=max(1, int(entry.get("quantity", 1) or 1)),
+            )
+        )
+
     return DrawerPartyDTO(
         companions=comp_dtos,
         max_companions=state_manager.MAX_PARTY_COMPANIONS,
         active_perks=active_perks,
+        giveable_gear=giveable_dtos,
     )
 
 
@@ -2392,6 +2440,27 @@ def serialize_battlemap(
         for r in reachable_raw
     ]
 
+    comp_mv_used = cs.get("companion_movement_used_ft") if isinstance(cs.get("companion_movement_used_ft"), dict) else {}
+    comp_reachable: Dict[str, List[BattlemapReachableTileDTO]] = {}
+    for comp in cs.get("companions") or []:
+        if not isinstance(comp, dict) or not comp.get("id"):
+            continue
+        cid = str(comp["id"])
+        chp_c = int((comp.get("hp") or {}).get("current", 0) or 0)
+        c_conds = combat_manager._get_condition_set(comp)
+        c_rem = max(0, 30 - int(comp_mv_used.get(cid, 0) or 0))
+        c_can_move = (chp_c > 0) and not any(
+            c in c_conds for c in ("stunned", "held", "paralyzed", "sleeping", "restrained", "grappled")
+        )
+        if c_can_move and c_rem >= 5:
+            c_raw = combat_manager.get_reachable_tiles(cs, cid, c_rem)
+            comp_reachable[cid] = [
+                BattlemapReachableTileDTO(x=int(r["x"]), y=int(r["y"]), cost_ft=int(r["cost_ft"]))
+                for r in c_raw
+            ]
+        else:
+            comp_reachable[cid] = []
+
     return BattlemapDTO(
         width=width,
         height=height,
@@ -2403,6 +2472,7 @@ def serialize_battlemap(
         props=props_dto,
         entities=entities_dto,
         reachable_tiles=reachable_dto,
+        companion_reachable=comp_reachable,
         player_movement_remaining_ft=rem_ft,
         player_movement_max_ft=max_speed,
     )
@@ -3017,20 +3087,46 @@ def serialize_combat_state(
         if isinstance(e, dict)
     ]
 
-    allies_dto = [
-        CombatAllyDTO(
-            id=str(a.get("id") or f"ally_{i}"),
-            name=str(a.get("name") or "Ally"),
-            hp_current=max(0, int((a.get("hp") or {}).get("current", 0) or 0)),
-            hp_max=max(1, int((a.get("hp") or {}).get("max", 1) or 1)),
-            ac=int(a.get("ac", 10) or 10),
-            downed=int((a.get("hp") or {}).get("current", 0) or 0) <= 0,
-            has_high_ground=bool(a.get("has_high_ground", False)),
-            conditions=_serialize_conditions(a),
+    comp_actions_used = cs.get("companion_actions_used") if isinstance(cs.get("companion_actions_used"), dict) else {}
+    comp_mv_used = cs.get("companion_movement_used_ft") if isinstance(cs.get("companion_movement_used_ft"), dict) else {}
+    comp_heals_used = cs.get("companion_heals_used") if isinstance(cs.get("companion_heals_used"), dict) else {}
+    _healer_classes = {"cleric", "bard", "paladin", "druid", "ranger"}
+
+    allies_dto: List[CombatAllyDTO] = []
+    for i, a in enumerate(allies_raw):
+        if not isinstance(a, dict):
+            continue
+        aid = str(a.get("id") or f"ally_{i}")
+        a_cls = state_manager.companion_class_key(a)
+        a_lvl = max(1, int(a.get("level", 1) or 1))
+        a_used = int(comp_actions_used.get(aid, 0) or 0)
+        a_mv_rem = max(0, 30 - int(comp_mv_used.get(aid, 0) or 0))
+        a_can_heal = a_cls in _healer_classes
+        a_heal_max = (1 + a_lvl // 3) if a_can_heal else 0
+        a_heal_rem = max(0, a_heal_max - int(comp_heals_used.get(aid, 0) or 0))
+        a_atks = a.get("attacks") if isinstance(a.get("attacks"), list) else []
+        atk_label = ""
+        if a_atks and isinstance(a_atks[0], dict):
+            atk_label = f"{a_atks[0].get('name', 'Attack')} (+{int(a_atks[0].get('attack_bonus', 0) or 0)} · {a_atks[0].get('damage', '1d6')})"
+        allies_dto.append(
+            CombatAllyDTO(
+                id=aid,
+                name=str(a.get("name") or "Ally"),
+                class_name=a_cls.title(),
+                level=a_lvl,
+                hp_current=max(0, int((a.get("hp") or {}).get("current", 0) or 0)),
+                hp_max=max(1, int((a.get("hp") or {}).get("max", 1) or 1)),
+                ac=int(a.get("ac", 10) or 10),
+                downed=int((a.get("hp") or {}).get("current", 0) or 0) <= 0,
+                has_high_ground=bool(a.get("has_high_ground", False)),
+                actions_remaining=max(0, 1 - a_used),
+                movement_ft=a_mv_rem,
+                can_heal=a_can_heal,
+                heals_remaining=a_heal_rem,
+                primary_attack_label=atk_label,
+                conditions=_serialize_conditions(a),
+            )
         )
-        for i, a in enumerate(allies_raw)
-        if isinstance(a, dict)
-    ]
 
     raw_attacks = list(player_c.get("attacks") or [])
     if not raw_attacks:

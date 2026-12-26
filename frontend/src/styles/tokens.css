@@ -5447,6 +5447,75 @@ button.tag-pill:hover:not(:disabled),
   color: var(--text-secondary, #c9c3b8);
 }
 
+.party-gear-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.party-gear-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary, #c9c3b8);
+}
+
+.party-gear-give {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.party-gear-select {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(20, 18, 22, 0.9);
+  color: var(--text-primary, #f4efe6);
+  font-size: 12px;
+}
+
+.ally-chip {
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  color: inherit;
+  font: inherit;
+}
+
+.ally-chip--active {
+  border-color: var(--accent-gold, #d4af6a);
+  background: rgba(212, 175, 106, 0.14);
+}
+
+.companion-ctrl-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-color: rgba(212, 175, 106, 0.45);
+}
+
+.companion-ctrl-bar__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.companion-ctrl-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .party-card__persona {
   margin: 0;
   font-size: 12.5px;

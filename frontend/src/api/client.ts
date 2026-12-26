@@ -514,14 +514,32 @@ export interface CompanionAttackDTO {
   damage_type: string;
 }
 
+export interface CompanionEquippedSlotDTO {
+  slot: string;
+  slot_label_th: string;
+  item_id: string;
+  item_name: string;
+  item_type: string;
+}
+
+export interface CompanionGiveableItemDTO {
+  item_id: string;
+  name: string;
+  slot: string;
+  slot_label_th: string;
+  quantity: number;
+}
+
 export interface PartyCompanionDTO {
   id: string;
   name: string;
   role: string;
   class_name: string;
   level: number;
+  extra_attacks?: number;
   stats: Record<string, number>;
   attacks: CompanionAttackDTO[];
+  equipped_items?: CompanionEquippedSlotDTO[];
   secret: string | null;
   secret_unlock_approval: number;
   hp_current: number;
@@ -539,6 +557,7 @@ export interface DrawerPartyDTO {
   companions: PartyCompanionDTO[];
   max_companions: number;
   active_perks: CompanionBondPerkDTO[];
+  giveable_gear?: CompanionGiveableItemDTO[];
 }
 
 export interface SceneStateDTO {
@@ -658,11 +677,18 @@ export interface CombatEnemyDTO {
 export interface CombatAllyDTO {
   id: string;
   name: string;
+  class_name?: string;
+  level?: number;
   hp_current: number;
   hp_max: number;
   ac: number;
   downed: boolean;
   has_high_ground: boolean;
+  actions_remaining?: number;
+  movement_ft?: number;
+  can_heal?: boolean;
+  heals_remaining?: number;
+  primary_attack_label?: string;
   conditions: CombatConditionDTO[];
 }
 
@@ -834,6 +860,7 @@ export interface BattlemapDTO {
   props: BattlemapPropDTO[];
   entities: BattlemapEntityDTO[];
   reachable_tiles: BattlemapReachableTileDTO[];
+  companion_reachable?: Record<string, BattlemapReachableTileDTO[]>;
   player_movement_remaining_ft: number;
   player_movement_max_ft: number;
 }
@@ -1607,16 +1634,35 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ npc_id }),
     }),
+  equipCompanionItem: (companion_id: string, item_id: string) =>
+    requestJson<DrawerActionResponse>('/api/party/equip', {
+      method: 'POST',
+      body: JSON.stringify({ companion_id, item_id }),
+    }),
+  unequipCompanionItem: (companion_id: string, slot: string) =>
+    requestJson<DrawerActionResponse>('/api/party/unequip', {
+      method: 'POST',
+      body: JSON.stringify({ companion_id, slot }),
+    }),
   getCombatState: () => requestJson<CombatStateDTO>('/api/combat'),
   performCombatAction: (req: CombatActionRequest) =>
     requestJson<CombatActionResponse>('/api/combat/action', {
       method: 'POST',
       body: JSON.stringify(req),
     }),
-  moveCombat: (x: number, y: number) =>
+  performCompanionCombatAction: (
+    companion_id: string,
+    action_type: 'attack' | 'heal' | 'defend',
+    target_id?: string | null,
+  ) =>
+    requestJson<CombatActionResponse>('/api/combat/companion-action', {
+      method: 'POST',
+      body: JSON.stringify({ companion_id, action_type, target_id: target_id ?? null }),
+    }),
+  moveCombat: (x: number, y: number, actor_id = 'player') =>
     requestJson<CombatActionResponse>('/api/combat/move', {
       method: 'POST',
-      body: JSON.stringify({ x, y }),
+      body: JSON.stringify({ x, y, actor_id }),
     }),
   endCombatTurn: () =>
     requestJson<CombatActionResponse>('/api/combat/end-turn', { method: 'POST' }),

@@ -2,8 +2,10 @@
 state/companions.py — Party companion recruitment, dismissal, approval, and camp dialogue responses.
 """
 
+import copy
 import logging
-from typing import Any, Dict, Optional
+import re
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("state_manager")
 
@@ -70,6 +72,322 @@ def companion_check_modifiers(comp: Dict[str, Any], skill_id: str, stat: str, de
     key = str(skill_id or "").strip().lower().replace(" ", "_")
     prof = st["proficiency_bonus"] if key in st["proficient_skills"] else 0
     return {"modifier": mod, "proficiency": prof, "total_modifier": mod + prof}
+
+
+_COMPANION_HIT_DIE_AVG: Dict[str, int] = {
+    "barbarian": 7,
+    "fighter": 6,
+    "paladin": 6,
+    "ranger": 6,
+    "wizard": 4,
+    "sorcerer": 4,
+}
+
+_CLASS_PRIMARY_STAT: Dict[str, str] = {
+    "fighter": "STR",
+    "barbarian": "STR",
+    "paladin": "STR",
+    "rogue": "DEX",
+    "ranger": "DEX",
+    "monk": "DEX",
+    "wizard": "INT",
+    "cleric": "WIS",
+    "druid": "WIS",
+    "bard": "CHA",
+    "sorcerer": "CHA",
+    "warlock": "CHA",
+}
+
+_MARTIAL_EXTRA_ATTACK_CLASSES = {"fighter", "barbarian", "paladin", "ranger", "monk"}
+
+COMPANION_EQUIP_SLOTS: Tuple[str, ...] = ("main_hand", "off_hand", "chest", "cloak", "ring")
+
+COMPANION_SLOT_LABELS_TH: Dict[str, str] = {
+    "main_hand": "อาวุธหลัก",
+    "off_hand": "มือรอง/โล่",
+    "chest": "เกราะ",
+    "cloak": "ผ้าคลุม",
+    "ring": "แหวน",
+}
+
+
+def _mirror_companion_to_generated(world_state: Optional[Dict[str, Any]], comp: Dict[str, Any]) -> None:
+    """Keep generated_npcs[cid] aligned with party companion progression/gear."""
+    if not isinstance(world_state, dict) or not isinstance(comp, dict):
+        return
+    cid = str(comp.get("id") or "")
+    if not cid:
+        return
+    gen_npcs = world_state.get("generated_npcs")
+    if isinstance(gen_npcs, dict) and isinstance(gen_npcs.get(cid), dict):
+        target = gen_npcs[cid]
+        for key in (
+            "level", "proficiency_bonus", "extra_attacks", "hp", "ac",
+            "stats", "attacks", "equipment", "base_ac", "base_attacks",
+            "base_proficiency_bonus", "class_name",
+        ):
+            if key in comp:
+                target[key] = copy.deepcopy(comp[key])
+
+
+def _normalize_attack_bonus_in_formula(dmg: str, bonus: int) -> str:
+    base = re.sub(r"[+-]\d+$", "", str(dmg or "1d6").strip())
+    if bonus > 0:
+        return f"{base}+{bonus}"
+    if bonus < 0:
+        return f"{base}{bonus}"
+    return base
+
+
+def recompute_companion_equipment_stats(
+    comp: Dict[str, Any],
+    world_state: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Recompute companion AC and attacks from base stats + level proficiency + equipped items."""
+    from rules import get_modifier, resolve_item
+
+    if "base_ac" not in comp:
+        comp["base_ac"] = int(comp.get("ac", 12) or 12)
+    if "base_attacks" not in comp:
+        comp["base_attacks"] = copy.deepcopy(comp.get("attacks") or [])
+    if "base_proficiency_bonus" not in comp:
+        comp["base_proficiency_bonus"] = int(comp.get("proficiency_bonus", 2) or 2)
+
+    stats = comp.get("stats") if isinstance(comp.get("stats"), dict) else {}
+    dex_mod = get_modifier(int(stats.get("DEX", 10) or 10))
+    str_mod = get_modifier(int(stats.get("STR", 10) or 10))
+    lvl = max(1, min(12, int(comp.get("level", 1) or 1)))
+    cur_prof = int(comp.get("proficiency_bonus") or (4 if lvl >= 9 else (3 if lvl >= 5 else 2)))
+    base_prof = int(comp.get("base_proficiency_bonus", 2) or 2)
+    prof_delta = cur_prof - base_prof
+
+    eq = comp.get("equipment") if isinstance(comp.get("equipment"), dict) else {}
+
+    # AC calculation
+    chest_id = eq.get("chest")
+    chest_data = resolve_item(chest_id, world_state) if chest_id else None
+    if isinstance(chest_data, dict):
+        eff = chest_data.get("effects") or {}
+        armor_base = int(eff.get("base_ac", chest_data.get("ac_bonus", 12)) or 12)
+        max_dex = eff.get("max_dex_bonus")
+        dex_add = dex_mod if max_dex is None else min(dex_mod, int(max_dex))
+        ac = armor_base + max(0, dex_add) if armor_base >= 14 and max_dex == 0 else armor_base + dex_add
+    else:
+        ac = int(comp.get("base_ac", 12) or 12)
+
+    off_id = eq.get("off_hand")
+    off_data = resolve_item(off_id, world_state) if off_id else None
+    if isinstance(off_data, dict):
+        o_eff = off_data.get("effects") or {}
+        ac += int(o_eff.get("ac_bonus", 2 if off_data.get("type") == "wearable" and off_data.get("slot") == "off_hand" else 0) or 0)
+
+    for extra_slot in ("cloak", "ring"):
+        eid = eq.get(extra_slot)
+        edata = resolve_item(eid, world_state) if eid else None
+        if isinstance(edata, dict):
+            ac += int((edata.get("effects") or {}).get("ac_bonus", 0) or 0)
+
+    comp["ac"] = max(8, ac)
+
+    # Attack calculation
+    main_id = eq.get("main_hand")
+    main_data = resolve_item(main_id, world_state) if main_id else None
+    base_atks = copy.deepcopy(comp.get("base_attacks") or [])
+    scaled_base: List[Dict[str, Any]] = []
+    for atk in base_atks:
+        if not isinstance(atk, dict):
+            continue
+        atk_c = dict(atk)
+        atk_c["attack_bonus"] = int(atk_c.get("attack_bonus", 2) or 2) + prof_delta
+        scaled_base.append(atk_c)
+
+    if isinstance(main_data, dict):
+        w_eff = main_data.get("effects") or {}
+        is_ranged = bool(w_eff.get("ranged", False) or main_data.get("ranged", False))
+        props = [str(p).lower() for p in (w_eff.get("properties") or main_data.get("properties") or [])]
+        is_finesse = "finesse" in props
+        use_mod = dex_mod if is_ranged else (max(str_mod, dex_mod) if is_finesse else str_mod)
+        item_atk_bonus = int(w_eff.get("attack_bonus", 0) or 0)
+        item_dmg_bonus = int(w_eff.get("damage_bonus", 0) or 0)
+        dmg_dice = str(w_eff.get("damage") or w_eff.get("damage_dice") or main_data.get("damage") or "1d6")
+        dmg_str = _normalize_attack_bonus_in_formula(dmg_dice, use_mod + item_dmg_bonus)
+        primary_atk = {
+            "name": str(main_data.get("name") or main_id),
+            "attack_bonus": use_mod + cur_prof + item_atk_bonus,
+            "damage": dmg_str,
+            "damage_type": str(w_eff.get("damage_type") or main_data.get("damage_type") or "slashing"),
+            "ranged": is_ranged,
+        }
+        comp["attacks"] = [primary_atk] + scaled_base[1:]
+    else:
+        comp["attacks"] = scaled_base
+
+
+def sync_companions_level(world_state: Dict[str, Any], target_level: int) -> List[Dict[str, Any]]:
+    """Sync all active party companions up to target_level (HP, proficiency, ASI at 4/8/12, Extra Attack at 5)."""
+    from rules import get_modifier
+
+    if not isinstance(world_state, dict):
+        return []
+    tgt = max(1, min(12, int(target_level or 1)))
+    companions = (world_state.get("party") or {}).get("companions") or []
+    leveled: List[Dict[str, Any]] = []
+
+    for comp in companions:
+        if not isinstance(comp, dict):
+            continue
+        cur_lvl = max(1, int(comp.get("level", 1) or 1))
+        if cur_lvl >= tgt:
+            continue
+
+        cls_key = companion_class_key(comp)
+        stats = comp.setdefault("stats", {"STR": 10, "DEX": 10, "CON": 10, "INT": 10, "WIS": 10, "CHA": 10})
+        con_mod = get_modifier(int(stats.get("CON", 10) or 10))
+        hd_avg = _COMPANION_HIT_DIE_AVG.get(cls_key, 5)
+        hp_gain = max(1, hd_avg + con_mod) * (tgt - cur_lvl)
+
+        hp_obj = comp.setdefault("hp", {"current": 10, "max": 10})
+        if isinstance(hp_obj, dict):
+            old_max = int(hp_obj.get("max", 10) or 10)
+            old_cur = int(hp_obj.get("current", old_max) or 0)
+            hp_obj["max"] = old_max + hp_gain
+            hp_obj["current"] = min(hp_obj["max"], max(0, old_cur + hp_gain))
+
+        asi_gained = 0
+        primary_stat = _CLASS_PRIMARY_STAT.get(cls_key, "STR")
+        for crossed in range(cur_lvl + 1, tgt + 1):
+            if crossed in (4, 8, 12):
+                old_stat = int(stats.get(primary_stat, 10) or 10)
+                if old_stat < 20:
+                    stats[primary_stat] = min(20, old_stat + 2)
+                    asi_gained += 1
+
+        comp.setdefault("base_ac", int(comp.get("ac", 12) or 12))
+        comp.setdefault("base_attacks", copy.deepcopy(comp.get("attacks") or []))
+        comp.setdefault("base_proficiency_bonus", int(comp.get("proficiency_bonus", 2) or 2))
+
+        comp["level"] = tgt
+        comp["proficiency_bonus"] = 4 if tgt >= 9 else (3 if tgt >= 5 else 2)
+        comp["extra_attacks"] = 2 if (cls_key in _MARTIAL_EXTRA_ATTACK_CLASSES and tgt >= 5) else 1
+        recompute_companion_equipment_stats(comp, world_state)
+        _mirror_companion_to_generated(world_state, comp)
+
+        leveled.append({
+            "id": str(comp.get("id") or ""),
+            "name": str(comp.get("name") or ""),
+            "old_level": cur_lvl,
+            "new_level": tgt,
+            "hp_gain": hp_gain,
+            "primary_stat_boost": f"{primary_stat} +{asi_gained * 2}" if asi_gained else None,
+        })
+
+    return leveled
+
+
+def equip_item_on_companion(
+    companion_id: str,
+    item_id: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+) -> Tuple[bool, str]:
+    """Transfer an unequipped weapon/wearable from player's inventory onto a party companion."""
+    from rules import resolve_item
+
+    if isinstance(world_state.get("combat_state"), dict) and world_state["combat_state"].get("status") == "active":
+        return False, "ไม่สามารถเปลี่ยนอุปกรณ์ให้สหายระหว่างการต่อสู้ได้"
+
+    companions = (world_state.get("party") or {}).get("companions") or []
+    comp = next((c for c in companions if isinstance(c, dict) and str(c.get("id") or "") == str(companion_id)), None)
+    if comp is None:
+        return False, "ไม่พบสหายคนนี้ในปาร์ตี้"
+
+    inv = player_state.setdefault("inventory", [])
+    inv_entry = next(
+        (
+            e for e in inv
+            if isinstance(e, dict) and str(e.get("item_id") or "") == str(item_id) and not e.get("equipped")
+        ),
+        None,
+    )
+    if inv_entry is None:
+        return False, "ไม่พบไอเทมนี้ในสัมภาระ (หรือคุณกำลังสวมใส่อยู่)"
+    if inv_entry.get("cursed"):
+        return False, "ไม่สามารถมอบไอเทมต้องสาปให้สหายได้"
+
+    item_data = resolve_item(item_id, world_state)
+    if not isinstance(item_data, dict):
+        return False, "ไม่พบข้อมูลไอเทมในแคตตาล็อก"
+    itype = str(item_data.get("type") or "").lower()
+    if itype not in ("weapon", "wearable"):
+        return False, "มอบให้สหายสวมใส่ได้เฉพาะอาวุธและเครื่องสวมใส่เท่านั้น"
+
+    slot = str(item_data.get("slot") or ("main_hand" if itype == "weapon" else "chest")).lower()
+    if slot not in COMPANION_EQUIP_SLOTS:
+        slot = "main_hand" if itype == "weapon" else "chest"
+
+    eq = comp.setdefault("equipment", {})
+    prev_item_id = eq.get(slot)
+    if prev_item_id:
+        existing_prev = next(
+            (e for e in inv if isinstance(e, dict) and e.get("item_id") == prev_item_id and not e.get("equipped")),
+            None,
+        )
+        if existing_prev:
+            existing_prev["quantity"] = int(existing_prev.get("quantity", 1) or 1) + 1
+        else:
+            inv.append({"item_id": prev_item_id, "quantity": 1, "equipped": False, "identified": True})
+
+    qty = int(inv_entry.get("quantity", 1) or 1)
+    if qty <= 1:
+        inv.remove(inv_entry)
+    else:
+        inv_entry["quantity"] = qty - 1
+
+    eq[slot] = item_id
+    recompute_companion_equipment_stats(comp, world_state)
+    _mirror_companion_to_generated(world_state, comp)
+    item_name = str(item_data.get("name") or item_id)
+    comp_name = str(comp.get("name") or companion_id)
+    return True, f"ให้ {comp_name} สวมใส่ {item_name} แล้ว (AC {comp['ac']})"
+
+
+def unequip_item_from_companion(
+    companion_id: str,
+    slot: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+) -> Tuple[bool, str]:
+    """Remove equipped gear from a companion slot and return it to player's inventory."""
+    from rules import resolve_item
+
+    if isinstance(world_state.get("combat_state"), dict) and world_state["combat_state"].get("status") == "active":
+        return False, "ไม่สามารถถอดอุปกรณ์สหายระหว่างการต่อสู้ได้"
+
+    companions = (world_state.get("party") or {}).get("companions") or []
+    comp = next((c for c in companions if isinstance(c, dict) and str(c.get("id") or "") == str(companion_id)), None)
+    if comp is None:
+        return False, "ไม่พบสหายคนนี้ในปาร์ตี้"
+
+    eq = comp.setdefault("equipment", {})
+    item_id = eq.pop(slot, None)
+    if not item_id:
+        return False, "ไม่มีอุปกรณ์สวมใส่อยู่ในช่องนี้"
+
+    inv = player_state.setdefault("inventory", [])
+    existing = next(
+        (e for e in inv if isinstance(e, dict) and e.get("item_id") == item_id and not e.get("equipped")),
+        None,
+    )
+    if existing:
+        existing["quantity"] = int(existing.get("quantity", 1) or 1) + 1
+    else:
+        inv.append({"item_id": item_id, "quantity": 1, "equipped": False, "identified": True})
+
+    recompute_companion_equipment_stats(comp, world_state)
+    _mirror_companion_to_generated(world_state, comp)
+    item_data = resolve_item(item_id, world_state) or {}
+    item_name = str(item_data.get("name") or item_id)
+    return True, f"ถอด {item_name} คืนเข้าสัมภาระแล้ว"
 
 
 def get_companion_approval(world_state: Dict[str, Any], companion_id: str) -> Dict[str, Any]:

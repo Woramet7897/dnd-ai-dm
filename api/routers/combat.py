@@ -22,6 +22,7 @@ from api.schemas import (
     CombatLastRollDTO,
     CombatMoveRequest,
     CombatStateDTO,
+    CompanionCombatActionRequest,
 )
 from api.serializers import (
     _item_display_name,
@@ -185,6 +186,7 @@ def _finalize_victory(
     last_roll: Optional[CombatLastRollDTO] = None,
 ) -> CombatActionResponse:
     victory_dto = serialize_victory_outcome(cs, player)
+    state_manager.sync_companions_level(world, int(player.get("level", 1) or 1))
     world.setdefault("narrative_log", []).append({
         "role": "assistant",
         "content": victory_dto.summary_th,
@@ -508,29 +510,46 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
 
 @router.post("/move", response_model=CombatActionResponse)
 def move_on_battlemap(req: CombatMoveRequest) -> CombatActionResponse:
-    """Move the player token on the 10x8 procedural battlemap grid, deducting movement_ft."""
+    """Move the player or a controlled party companion on the 10x8 procedural battlemap grid."""
     char_name, player, world = _require_session()
     cs = _require_active_combat(world)
     player_c = _rebind_player_combatant(player, cs)
 
-    if int((player_c.get("hp") or {}).get("current", 0) or 0) <= 0:
-        raise HTTPException(status_code=400, detail="คุณล้มลงแล้ว ไม่สามารถเคลื่อนที่ได้")
+    actor_id = (req.actor_id or "player").strip()
+    if actor_id == "player":
+        actor_c = player_c
+        if int((actor_c.get("hp") or {}).get("current", 0) or 0) <= 0:
+            raise HTTPException(status_code=400, detail="คุณล้มลงแล้ว ไม่สามารถเคลื่อนที่ได้")
+        econ = get_combat_action_economy(player_c, player, cs)
+        avail_ft = econ.movement_ft
+        actor_label = "คุณ"
+    else:
+        actor_c = next(
+            (c for c in (cs.get("companions") or []) if isinstance(c, dict) and str(c.get("id") or "") == actor_id),
+            None,
+        )
+        if actor_c is None:
+            raise HTTPException(status_code=404, detail="ไม่พบสหายคนนี้ในสนามรบ")
+        if int((actor_c.get("hp") or {}).get("current", 0) or 0) <= 0:
+            raise HTTPException(status_code=400, detail="สหายคนนี้ล้มลงแล้ว ไม่สามารถเคลื่อนที่ได้")
+        used_mv = int((cs.get("companion_movement_used_ft") or {}).get(actor_id, 0) or 0)
+        avail_ft = max(0, 30 - used_mv)
+        actor_label = str(actor_c.get("name") or actor_id)
 
-    p_conds = combat_manager._get_condition_set(player_c)
-    lock_cond = next((c for c in ("stunned", "held", "paralyzed", "sleeping", "restrained", "grappled") if c in p_conds), None)
+    a_conds = combat_manager._get_condition_set(actor_c)
+    lock_cond = next((c for c in ("stunned", "held", "paralyzed", "sleeping", "restrained", "grappled") if c in a_conds), None)
     if lock_cond:
         raise HTTPException(status_code=400, detail=f"ไม่สามารถเคลื่อนที่ได้ขณะติดสถานะ {lock_cond}")
 
-    econ = get_combat_action_economy(player_c, player, cs)
     if not isinstance(cs.get("battlemap"), dict):
         combat_manager.init_battlemap(cs, world)
 
-    res = combat_manager.move_combatant(cs, "player", int(req.x), int(req.y), econ.movement_ft)
+    res = combat_manager.move_combatant(cs, actor_id, int(req.x), int(req.y), avail_ft)
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail=str(res.get("reason") or "ไม่สามารถเดินไปช่องนี้ได้"))
 
     hg_note = " · ได้เปรียบที่สูง (High Ground)!" if res.get("has_high_ground") else ""
-    msg_th = f"เคลื่อนที่ไปยังช่อง ({res['x']}, {res['y']}) ใช้ระยะ {res['cost_ft']} ft{hg_note}"
+    msg_th = f"{actor_label}เคลื่อนที่ไปยังช่อง ({res['x']}, {res['y']}) ใช้ระยะ {res['cost_ft']} ft{hg_note}"
     _persist_combat_session(char_name, player, world)
     return CombatActionResponse(
         ok=True,
@@ -538,6 +557,115 @@ def move_on_battlemap(req: CombatMoveRequest) -> CombatActionResponse:
         combat_ended=False,
         outcome=None,
         combat=serialize_combat_state(char_name, player, world),
+        state=serialize_scene_state(char_name, player, world),
+    )
+
+
+@router.post("/companion-action", response_model=CombatActionResponse)
+def perform_companion_combat_action(req: CompanionCombatActionRequest) -> CombatActionResponse:
+    """Manual BG3-style companion control: attack, heal ally, or defend (Dodge)."""
+    char_name, player, world = _require_session()
+    cs = _require_active_combat(world)
+    player_c = _rebind_player_combatant(player, cs)
+
+    cid = (req.companion_id or "").strip()
+    comp = next(
+        (c for c in (cs.get("companions") or []) if isinstance(c, dict) and str(c.get("id") or "") == cid),
+        None,
+    )
+    if comp is None:
+        raise HTTPException(status_code=404, detail="ไม่พบสหายคนนี้ในสนามรบ")
+    if int((comp.get("hp") or {}).get("current", 0) or 0) <= 0:
+        raise HTTPException(status_code=400, detail="สหายคนนี้ล้มลงแล้ว")
+
+    actions_used = cs.setdefault("companion_actions_used", {})
+    if int(actions_used.get(cid, 0) or 0) >= 1:
+        raise HTTPException(status_code=400, detail="สหายคนนี้ใช้ Action ของรอบนี้ไปแล้ว")
+
+    action_type = (req.action_type or "").strip().lower()
+    comp_name = str(comp.get("name") or cid)
+    last_roll_dto: Optional[CombatLastRollDTO] = None
+
+    if action_type == "attack":
+        target = _find_enemy(cs, req.target_id, require_alive=True)
+        if not target:
+            raise HTTPException(status_code=400, detail="ไม่พบศัตรูที่ยังมีชีวิต")
+        num_atks = max(1, int(comp.get("extra_attacks", 1) or 1))
+        results: List[Dict[str, Any]] = []
+        msgs: List[str] = []
+        for _ in range(num_atks):
+            if int((target.get("hp") or {}).get("current", 0) or 0) <= 0:
+                alt = _find_enemy(cs, None, require_alive=True)
+                if not alt:
+                    break
+                target = alt
+            atk_res = combat_manager.resolve_attack(comp, target, combat_state=cs)
+            results.append(atk_res)
+            msgs.append(format_combat_event_th(atk_res))
+            bp = combat_manager.check_and_trigger_boss_phase(target, cs)
+            if bp and bp.get("message_th"):
+                msgs.append(str(bp["message_th"]))
+        actions_used[cid] = 1
+        last_roll_dto = _extract_last_roll(results)
+        msg_th = " · ".join(m for m in msgs if m) or f"{comp_name} โจมตีแล้ว"
+        outcome = combat_manager.check_combat_end(cs, world)
+        if outcome == "player_victory":
+            return _finalize_victory(char_name, player, world, cs, last_message_th=msg_th, last_roll=last_roll_dto)
+
+    elif action_type == "heal":
+        cls_key = state_manager.companion_class_key(comp)
+        if cls_key not in ("cleric", "bard", "paladin", "druid", "ranger"):
+            raise HTTPException(status_code=400, detail=f"{comp_name} ({cls_key.title()}) ไม่มีสกิลรักษาในสนามรบ")
+        lvl = max(1, int(comp.get("level", 1) or 1))
+        max_heals = 1 + lvl // 3
+        heals_used = cs.setdefault("companion_heals_used", {})
+        if int(heals_used.get(cid, 0) or 0) >= max_heals:
+            raise HTTPException(status_code=400, detail="โควตารักษาของสหายหมดแล้วในไฟต์นี้")
+
+        candidates = [player_c] + [c for c in (cs.get("companions") or []) if isinstance(c, dict)]
+        target_ally = None
+        if req.target_id:
+            target_ally = next((c for c in candidates if str(c.get("id") or "") == str(req.target_id)), None)
+        if target_ally is None:
+            target_ally = min(
+                candidates,
+                key=lambda c: int((c.get("hp") or {}).get("current", 0) or 0) / max(1, int((c.get("hp") or {}).get("max", 1) or 1)),
+            )
+        stats = comp.get("stats") if isinstance(comp.get("stats"), dict) else {}
+        cast_stat = "CHA" if cls_key in ("bard", "paladin") else "WIS"
+        mod = max(0, state_manager.get_modifier(int(stats.get(cast_stat, 10) or 10)))
+        healed = max(1, state_manager._roll_dice("1d8") + mod)
+        thp = target_ally.setdefault("hp", {"current": 10, "max": 10})
+        old_hp = int(thp.get("current", 0) or 0)
+        thp["current"] = min(int(thp.get("max", 10) or 10), old_hp + healed)
+        if old_hp <= 0 and thp["current"] > 0:
+            target_ally["death_saves"] = {"success": 0, "fail": 0}
+            target_ally["status"] = "normal"
+            if target_ally is player_c:
+                cs["player_stabilized"] = False
+        heals_used[cid] = int(heals_used.get(cid, 0) or 0) + 1
+        actions_used[cid] = 1
+        t_name = str(target_ally.get("name") or "พันธมิตร")
+        msg_th = f"{comp_name} รักษา {t_name} ฟื้นฟู {healed} HP (เหลือ {thp['current']}/{thp['max']})"
+
+    elif action_type == "defend":
+        conds = comp.setdefault("active_conditions", [])
+        if not any((c.get("condition") if isinstance(c, dict) else c) == "dodging" for c in conds):
+            conds.append({"condition": "dodging", "duration": 1})
+        actions_used[cid] = 1
+        msg_th = f"{comp_name} ตั้งท่าป้องกัน (Dodge) — ศัตรูโจมตีเสียเปรียบ 1 รอบ"
+
+    else:
+        raise HTTPException(status_code=400, detail="รูปแบบคำสั่งสหายไม่ถูกต้อง (attack / heal / defend)")
+
+    _persist_combat_session(char_name, player, world)
+    return CombatActionResponse(
+        ok=True,
+        message_th=msg_th,
+        combat_ended=False,
+        outcome=None,
+        combat=serialize_combat_state(char_name, player, world),
+        last_roll=last_roll_dto,
         state=serialize_scene_state(char_name, player, world),
     )
 

@@ -10,6 +10,8 @@ from api.schemas import (
     DrawerActionResponse,
     InventoryItemRequest,
     PartyDismissRequest,
+    PartyEquipRequest,
+    PartyUnequipRequest,
 )
 from api.serializers import is_spell_castable_out_of_combat, serialize_scene_state
 from api.session_store import session_store
@@ -167,5 +169,33 @@ def dismiss_party_companion(req: PartyDismissRequest) -> DrawerActionResponse:
     return DrawerActionResponse(
         ok=True,
         message="ปลดสหายออกจากปาร์ตี้แล้ว",
+        state=serialize_scene_state(char_name, player, world),
+    )
+
+
+@router.post("/party/equip", response_model=DrawerActionResponse)
+def equip_party_companion_item(req: PartyEquipRequest) -> DrawerActionResponse:
+    char_name, player, world = _require_session()
+    ok, msg = state_manager.equip_item_on_companion(req.companion_id, req.item_id, player, world)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    _persist(char_name, player, world)
+    return DrawerActionResponse(
+        ok=True,
+        message=msg,
+        state=serialize_scene_state(char_name, player, world),
+    )
+
+
+@router.post("/party/unequip", response_model=DrawerActionResponse)
+def unequip_party_companion_item(req: PartyUnequipRequest) -> DrawerActionResponse:
+    char_name, player, world = _require_session()
+    ok, msg = state_manager.unequip_item_from_companion(req.companion_id, req.slot, player, world)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    _persist(char_name, player, world)
+    return DrawerActionResponse(
+        ok=True,
+        message=msg,
         state=serialize_scene_state(char_name, player, world),
     )

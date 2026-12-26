@@ -12,8 +12,37 @@ interface PartyTabProps {
 export function PartyTab({ party, onTalk, onStateUpdated, onNotice }: PartyTabProps) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [selectedGear, setSelectedGear] = useState<Record<string, string>>({});
 
+  const giveableGear = party.giveable_gear ?? [];
   const confirmTarget = party.companions.find((c) => c.id === confirmId) ?? null;
+
+  const handleEquip = async (compId: string) => {
+    const itemId = selectedGear[compId] || giveableGear[0]?.item_id;
+    if (!itemId) return;
+    setBusyId(compId);
+    try {
+      const res = await apiClient.equipCompanionItem(compId, itemId);
+      setSelectedGear((prev) => ({ ...prev, [compId]: '' }));
+      onStateUpdated(res.state, res.message);
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : 'มอบอุปกรณ์ให้สหายไม่สำเร็จ');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUnequip = async (compId: string, slot: string) => {
+    setBusyId(compId);
+    try {
+      const res = await apiClient.unequipCompanionItem(compId, slot);
+      onStateUpdated(res.state, res.message);
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : 'ถอดอุปกรณ์จากสหายไม่สำเร็จ');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleDismiss = async (npcId: string) => {
     setBusyId(npcId);
@@ -55,6 +84,7 @@ export function PartyTab({ party, onTalk, onStateUpdated, onNotice }: PartyTabPr
                     {comp.role && <div className="party-card__role">{comp.role}</div>}
                     <div className="party-card__class">
                       {comp.class_name} · เลเวล {comp.level}
+                      {(comp.extra_attacks ?? 1) > 1 ? ` · โจมตี ${comp.extra_attacks} ครั้ง/รอบ` : ''}
                     </div>
                   </div>
                   <div className="party-card__stats tabular-nums">
@@ -137,6 +167,54 @@ export function PartyTab({ party, onTalk, onStateUpdated, onNotice }: PartyTabPr
                   <div className="party-perk-box">
                     <div className="party-perk-box__title">{comp.bond_perk.name}</div>
                     <div className="party-perk-box__desc">{comp.bond_perk.description}</div>
+                  </div>
+                )}
+
+                {(comp.equipped_items?.length ?? 0) > 0 && (
+                  <div className="party-gear-list">
+                    {(comp.equipped_items ?? []).map((eq) => (
+                      <div key={eq.slot} className="party-gear-chip">
+                        <span>
+                          <strong>{eq.slot_label_th}:</strong> {eq.item_name}
+                        </span>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          disabled={!comp.can_dismiss || busyId === comp.id}
+                          onClick={() => void handleUnequip(comp.id, eq.slot)}
+                        >
+                          ถอด
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {giveableGear.length > 0 && (
+                  <div className="party-gear-give">
+                    <select
+                      className="party-gear-select"
+                      aria-label={`เลือกอุปกรณ์ให้ ${comp.name}`}
+                      value={selectedGear[comp.id] || giveableGear[0]?.item_id || ''}
+                      disabled={!comp.can_dismiss || busyId === comp.id}
+                      onChange={(e) =>
+                        setSelectedGear((prev) => ({ ...prev, [comp.id]: e.target.value }))
+                      }
+                    >
+                      {giveableGear.map((g) => (
+                        <option key={g.item_id} value={g.item_id}>
+                          {g.name} ({g.slot_label_th}) x{g.quantity}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      disabled={!comp.can_dismiss || busyId === comp.id}
+                      onClick={() => void handleEquip(comp.id)}
+                    >
+                      ให้ใส่
+                    </button>
                   </div>
                 )}
 

@@ -534,14 +534,32 @@ class CompanionAttackDTO(BaseModel):
     damage_type: str = ""
 
 
+class CompanionEquippedSlotDTO(BaseModel):
+    slot: str
+    slot_label_th: str
+    item_id: str
+    item_name: str
+    item_type: str = ""
+
+
+class CompanionGiveableItemDTO(BaseModel):
+    item_id: str
+    name: str
+    slot: str
+    slot_label_th: str
+    quantity: int = 1
+
+
 class PartyCompanionDTO(BaseModel):
     id: str
     name: str
     role: str = ""
     class_name: str = ""
     level: int = 1
+    extra_attacks: int = 1
     stats: Dict[str, int] = Field(default_factory=dict)
     attacks: List[CompanionAttackDTO] = Field(default_factory=list)
+    equipped_items: List[CompanionEquippedSlotDTO] = Field(default_factory=list)
     secret: Optional[str] = None
     secret_unlock_approval: int = 65
     hp_current: int = 10
@@ -559,10 +577,21 @@ class DrawerPartyDTO(BaseModel):
     companions: List[PartyCompanionDTO] = Field(default_factory=list)
     max_companions: int = 3
     active_perks: List[CompanionBondPerkDTO] = Field(default_factory=list)
+    giveable_gear: List[CompanionGiveableItemDTO] = Field(default_factory=list)
 
 
 class PartyDismissRequest(BaseModel):
     npc_id: str
+
+
+class PartyEquipRequest(BaseModel):
+    companion_id: str
+    item_id: str
+
+
+class PartyUnequipRequest(BaseModel):
+    companion_id: str
+    slot: str
 
 
 class SceneStateDTO(BaseModel):
@@ -708,11 +737,18 @@ class CombatEnemyDTO(BaseModel):
 class CombatAllyDTO(BaseModel):
     id: str
     name: str
+    class_name: str = ""
+    level: int = 1
     hp_current: int = 0
     hp_max: int = 1
     ac: int = 10
     downed: bool = False
     has_high_ground: bool = False
+    actions_remaining: int = 1
+    movement_ft: int = 30
+    can_heal: bool = False
+    heals_remaining: int = 0
+    primary_attack_label: str = ""
     conditions: List[CombatConditionDTO] = Field(default_factory=list)
 
 
@@ -884,6 +920,7 @@ class BattlemapDTO(BaseModel):
     props: List[BattlemapPropDTO] = Field(default_factory=list)
     entities: List[BattlemapEntityDTO] = Field(default_factory=list)
     reachable_tiles: List[BattlemapReachableTileDTO] = Field(default_factory=list)
+    companion_reachable: Dict[str, List[BattlemapReachableTileDTO]] = Field(default_factory=dict)
     player_movement_remaining_ft: int = 30
     player_movement_max_ft: int = 30
 
@@ -891,6 +928,13 @@ class BattlemapDTO(BaseModel):
 class CombatMoveRequest(BaseModel):
     x: int
     y: int
+    actor_id: str = "player"
+
+
+class CompanionCombatActionRequest(BaseModel):
+    companion_id: str
+    action_type: str  # "attack" | "heal" | "defend"
+    target_id: Optional[str] = None
 
 
 class CombatStateDTO(BaseModel):

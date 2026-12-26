@@ -34,6 +34,7 @@ export function CombatPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
+  const [selectedActorId, setSelectedActorId] = useState<string>('player');
   const [endTurnConfirmOpen, setEndTurnConfirmOpen] = useState(false);
 
   const [victory, setVictory] = useState<CombatVictoryDTO | null>(null);
@@ -134,11 +135,31 @@ export function CombatPage() {
     setBusy(true);
     setErrorMsg(null);
     try {
-      const res = await apiClient.moveCombat(x, y);
+      const res = await apiClient.moveCombat(x, y, selectedActorId);
       applyResponse(res);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'เคลื่อนที่บนแผนที่ไม่สำเร็จ');
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCompanionAction = async (actionType: 'attack' | 'heal' | 'defend') => {
+    if (selectedActorId === 'player') return;
+    setBusy(true);
+    setErrorMsg(null);
+    if (actionType === 'attack') setRollingAttack(true);
+    try {
+      const res = await apiClient.performCompanionCombatAction(
+        selectedActorId,
+        actionType,
+        actionType === 'attack' ? selectedTargetId : undefined,
+      );
+      applyResponse(res);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'สั่งสหายไม่สำเร็จ');
+    } finally {
+      setRollingAttack(false);
       setBusy(false);
     }
   };
@@ -376,16 +397,25 @@ export function CombatPage() {
           {!isDowned && <ActionChips economy={combat.action_economy} />}
         </div>
 
-        {combat.battlemap && (
-          <BattlemapGrid
-            battlemap={combat.battlemap}
-            selectedTargetId={selectedTargetId}
-            busy={busy}
-            canMove={!isDowned}
-            onMoveTile={(x, y) => void handleMoveTile(x, y)}
-            onSelectTarget={setSelectedTargetId}
-          />
-        )}
+        {combat.battlemap && (() => {
+          const ctrlAlly =
+            selectedActorId !== 'player'
+              ? combat.allies.find((a) => a.id === selectedActorId && !a.downed) ?? null
+              : null;
+          return (
+            <BattlemapGrid
+              battlemap={combat.battlemap}
+              selectedTargetId={selectedTargetId}
+              busy={busy}
+              canMove={ctrlAlly ? true : !isDowned}
+              onMoveTile={(x, y) => void handleMoveTile(x, y)}
+              onSelectTarget={setSelectedTargetId}
+              reachableOverride={ctrlAlly ? combat.battlemap.companion_reachable?.[ctrlAlly.id] ?? [] : undefined}
+              movementRemainingOverride={ctrlAlly ? ctrlAlly.movement_ft ?? 30 : undefined}
+              activeActorLabel={ctrlAlly ? ctrlAlly.name : undefined}
+            />
+          );
+        })()}
 
         <EnemyGrid
           enemies={combat.enemies}
@@ -393,7 +423,65 @@ export function CombatPage() {
           onSelectTarget={setSelectedTargetId}
         />
 
-        <AllyStrip allies={combat.allies} />
+        <AllyStrip
+          allies={combat.allies}
+          selectedActorId={selectedActorId}
+          onSelectActor={setSelectedActorId}
+        />
+
+        {(() => {
+          const ctrlAlly =
+            selectedActorId !== 'player'
+              ? combat.allies.find((a) => a.id === selectedActorId && !a.downed) ?? null
+              : null;
+          if (!ctrlAlly) return null;
+          const actRem = ctrlAlly.actions_remaining ?? 0;
+          return (
+            <section className="panel-card companion-ctrl-bar" aria-label={`คำสั่งบังคับ ${ctrlAlly.name}`}>
+              <div className="companion-ctrl-bar__head">
+                <strong>กำลังบังคับ: {ctrlAlly.name}</strong>
+                <span className="tag-pill tabular-nums">
+                  {ctrlAlly.class_name || ''} Lv.{ctrlAlly.level ?? 1} · Action {actRem}/1 · เดิน {ctrlAlly.movement_ft ?? 30} ft
+                </span>
+              </div>
+              <div className="companion-ctrl-bar__actions">
+                <button
+                  type="button"
+                  className="btn-gold btn-sm"
+                  disabled={busy || actRem <= 0 || !selectedTargetId}
+                  onClick={() => void handleCompanionAction('attack')}
+                >
+                  โจมตีเป้าหมาย{ctrlAlly.primary_attack_label ? ` · ${ctrlAlly.primary_attack_label}` : ''}
+                </button>
+                {ctrlAlly.can_heal && (
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    disabled={busy || actRem <= 0 || (ctrlAlly.heals_remaining ?? 0) <= 0}
+                    onClick={() => void handleCompanionAction('heal')}
+                  >
+                    รักษาพันธมิตร ({ctrlAlly.heals_remaining ?? 0})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  disabled={busy || actRem <= 0}
+                  onClick={() => void handleCompanionAction('defend')}
+                >
+                  ตั้งรับ (Dodge)
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  onClick={() => setSelectedActorId('player')}
+                >
+                  กลับไปบังคับตัวคุณ
+                </button>
+              </div>
+            </section>
+          );
+        })()}
 
         <RoundSummary
           roundSummary={combat.round_summary}

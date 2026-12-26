@@ -13,6 +13,9 @@ interface BattlemapGridProps {
   canMove: boolean;
   onMoveTile: (x: number, y: number) => void;
   onSelectTarget: (enemyId: string) => void;
+  reachableOverride?: BattlemapReachableTileDTO[];
+  movementRemainingOverride?: number;
+  activeActorLabel?: string;
 }
 
 const TERRAIN_LABEL_TH: Record<string, string> = {
@@ -122,6 +125,9 @@ export function BattlemapGrid({
   canMove,
   onMoveTile,
   onSelectTarget,
+  reachableOverride,
+  movementRemainingOverride,
+  activeActorLabel,
 }: BattlemapGridProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [hoverInfo, setHoverInfo] = useState<{
@@ -160,13 +166,15 @@ export function BattlemapGrid({
     return m;
   }, [battlemap.entities]);
 
+  const activeReachable = reachableOverride ?? battlemap.reachable_tiles;
+  const shownMoveRem = movementRemainingOverride ?? battlemap.player_movement_remaining_ft;
   const reachableMap = useMemo(() => {
     const m = new Map<string, BattlemapReachableTileDTO>();
-    for (const r of battlemap.reachable_tiles) {
+    for (const r of activeReachable) {
       m.set(`${r.x},${r.y}`, r);
     }
     return m;
-  }, [battlemap.reachable_tiles]);
+  }, [activeReachable]);
 
   return (
     <section
@@ -178,7 +186,7 @@ export function BattlemapGrid({
           <span className="battlemap-card__kicker">แผนที่ยุทธวิธี 10×8 (1 ช่อง = 5 ft)</span>
           <span className="tag-pill">{battlemap.biome_label_th}</span>
           <span className="tag-pill tabular-nums">
-            ระยะเดิน: {battlemap.player_movement_remaining_ft} / {battlemap.player_movement_max_ft} ft
+            {activeActorLabel ? `บังคับ ${activeActorLabel} · ` : ''}ระยะเดิน: {shownMoveRem} / {battlemap.player_movement_max_ft} ft
           </span>
         </div>
         <button

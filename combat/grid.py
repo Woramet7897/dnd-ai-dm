@@ -513,6 +513,9 @@ def move_combatant(
     bm["positions"][entity_id] = {"x": target_x, "y": target_y}
     if entity_id == "player":
         combat_state["movement_used_ft"] = int(combat_state.get("movement_used_ft", 0) or 0) + match["cost_ft"]
+    else:
+        comp_mv = combat_state.setdefault("companion_movement_used_ft", {})
+        comp_mv[str(entity_id)] = int(comp_mv.get(str(entity_id), 0) or 0) + match["cost_ft"]
     sync_battlemap_state(combat_state)
 
     high_ground = (tile == "high_ground")
