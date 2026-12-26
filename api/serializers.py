@@ -73,6 +73,7 @@ from api.schemas import (
     NpcDetailDTO,
     NpcPageStateDTO,
     PartyCompanionDTO,
+    CompanionAttackDTO,
     PendingCheckResultDTO,
     PendingNarrationDTO,
     PendingStateExtractionDTO,
@@ -1827,11 +1828,48 @@ def serialize_drawer_party(player: Dict[str, Any], world: Dict[str, Any]) -> Dra
             else None
         )
 
+        gen_rec = (world.get("generated_npcs") or {}).get(cid)
+        gen_rec = gen_rec if isinstance(gen_rec, dict) else {}
+        role_txt = str(comp.get("role") or comp.get("class") or gen_rec.get("role") or "")
+        cls_txt = str(
+            comp.get("class_name") or gen_rec.get("class_name")
+            or (comp.get("class") if comp.get("class_name") is None else "")
+            or ""
+        ).strip()
+        if not cls_txt:
+            from validators.entities import infer_npc_class
+            cls_txt = infer_npc_class(role_txt, comp.get("name"))
+        stats_src = comp.get("stats") if isinstance(comp.get("stats"), dict) else gen_rec.get("stats")
+        stats_out = {
+            k: int(v) for k, v in (stats_src or {}).items()
+            if k in ("STR", "DEX", "CON", "INT", "WIS", "CHA") and isinstance(v, (int, float))
+        }
+        atk_src = comp.get("attacks") if isinstance(comp.get("attacks"), list) else gen_rec.get("attacks")
+        attacks_out = [
+            CompanionAttackDTO(
+                name=str(a.get("name") or "Attack"),
+                attack_bonus=int(a.get("attack_bonus", 0) or 0),
+                damage=str(a.get("damage") or ""),
+                damage_type=str(a.get("damage_type") or ""),
+            )
+            for a in (atk_src or []) if isinstance(a, dict)
+        ]
+        secret_txt = str(comp.get("secret") or gen_rec.get("secret") or "").strip()
+        try:
+            comp_level = int(comp.get("level") or gen_rec.get("level") or player.get("level", 1) or 1)
+        except (TypeError, ValueError):
+            comp_level = 1
+
         comp_dtos.append(
             PartyCompanionDTO(
                 id=cid,
                 name=str(comp.get("name") or cid.replace("_", " ").title()),
-                role=str(comp.get("role") or comp.get("class") or ""),
+                role=role_txt,
+                class_name=cls_txt,
+                level=max(1, comp_level),
+                stats=stats_out,
+                attacks=attacks_out,
+                secret=(secret_txt if secret_txt and approval >= 65 else None),
                 hp_current=hp_cur,
                 hp_max=hp_max,
                 ac=int(comp.get("ac", 10) or 10),

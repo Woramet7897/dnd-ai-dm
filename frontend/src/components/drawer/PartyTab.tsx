@@ -53,11 +53,44 @@ export function PartyTab({ party, onTalk, onStateUpdated, onNotice }: PartyTabPr
                   <div>
                     <div className="party-card__name">{comp.name}</div>
                     {comp.role && <div className="party-card__role">{comp.role}</div>}
+                    <div className="party-card__class">
+                      {comp.class_name} · เลเวล {comp.level}
+                    </div>
                   </div>
                   <div className="party-card__stats tabular-nums">
                     <span className="tag-pill">AC {comp.ac}</span>
                   </div>
                 </div>
+
+                {Object.keys(comp.stats || {}).length > 0 && (
+                  <div className="party-abilities tabular-nums">
+                    {['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'].map((k) => {
+                      const v = comp.stats[k];
+                      if (v === undefined) return null;
+                      const mod = Math.floor((v - 10) / 2);
+                      return (
+                        <div key={k} className="party-abilities__cell" title={`${k} ${v}`}>
+                          <span className="party-abilities__k">{k}</span>
+                          <span className="party-abilities__v">{v}</span>
+                          <span className="party-abilities__m">{mod >= 0 ? `+${mod}` : mod}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {(comp.attacks || []).length > 0 && (
+                  <div className="party-attacks">
+                    {comp.attacks.map((a) => (
+                      <div key={a.name} className="party-attacks__row tabular-nums">
+                        <span>{a.name}</span>
+                        <span>
+                          {a.attack_bonus >= 0 ? `+${a.attack_bonus}` : a.attack_bonus} · {a.damage} {a.damage_type}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div className="party-meter-row">
                   <span className="party-meter-row__label">HP</span>
@@ -87,6 +120,17 @@ export function PartyTab({ party, onTalk, onStateUpdated, onNotice }: PartyTabPr
 
                 {comp.persona_seed && (
                   <p className="party-card__persona th-prose">{comp.persona_seed}</p>
+                )}
+
+                {comp.secret ? (
+                  <div className="party-perk-box">
+                    <div className="party-perk-box__title">ความลับที่ปลดล็อกแล้ว</div>
+                    <div className="party-perk-box__desc">{comp.secret}</div>
+                  </div>
+                ) : (
+                  <div className="party-card__persona">
+                    ความลับ: ยังไม่ปลดล็อก (ต้องสนิท {comp.secret_unlock_approval}+)
+                  </div>
                 )}
 
                 {comp.bond_perk && (

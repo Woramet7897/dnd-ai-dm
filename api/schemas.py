@@ -525,10 +525,23 @@ class CompanionBondPerkDTO(BaseModel):
     description: str = ""
 
 
+class CompanionAttackDTO(BaseModel):
+    name: str
+    attack_bonus: int = 0
+    damage: str = ""
+    damage_type: str = ""
+
+
 class PartyCompanionDTO(BaseModel):
     id: str
     name: str
     role: str = ""
+    class_name: str = ""
+    level: int = 1
+    stats: Dict[str, int] = Field(default_factory=dict)
+    attacks: List[CompanionAttackDTO] = Field(default_factory=list)
+    secret: Optional[str] = None
+    secret_unlock_approval: int = 65
     hp_current: int = 10
     hp_max: int = 10
     ac: int = 10

@@ -289,6 +289,28 @@ def validate_generated_monster(m_data: Any, player_level: int = 1) -> Optional[D
     return monster_dict
 
 
+def infer_npc_class(role: Any, name: Any = "") -> str:
+    """Guess a D&D class label from a free-text Thai/English role (used when the LLM omits class)."""
+    text = f"{role or ''} {name or ''}".lower()
+    table = (
+        ("Cleric", ("cleric", "priest", "nun", "แม่ชี", "นักบวช", "บาทหลวง", "หมอ")),
+        ("Wizard", ("wizard", "mage", "scholar", "sorcer", "จอมเวท", "พ่อมด", "นักเวท", "นักวิชาการ")),
+        ("Ranger", ("ranger", "hunter", "scout", "archer", "นายพราน", "นักล่า", "นักสำรวจ", "นักธนู")),
+        ("Rogue", ("rogue", "thief", "assassin", "spy", "โจร", "สายลับ", "นักฆ่า")),
+        ("Bard", ("bard", "minstrel", "กวี", "นักดนตรี")),
+        ("Druid", ("druid", "ดรูอิด")),
+        ("Paladin", ("paladin", "พาลาดิน")),
+        ("Barbarian", ("barbarian", "บาร์บาเรียน")),
+        ("Monk", ("monk", "มองค์")),
+        ("Warlock", ("warlock", "วอร์ล็อค")),
+        ("Fighter", ("fighter", "soldier", "mercenary", "guard", "knight", "warrior", "swordsm", "ทหาร", "นักดาบ", "นักรบ", "อัศวิน", "เวรยาม")),
+    )
+    for label, keys in table:
+        if any(k in text for k in keys):
+            return label
+    return "Fighter"
+
+
 def validate_generated_npc(npc_data: Any, player_level: int = 1) -> Optional[Dict[str, Any]]:
     """Validate a dynamic NPC/companion definition against safety bounds and sanitize text."""
     if not isinstance(npc_data, dict):
@@ -389,9 +411,17 @@ def validate_generated_npc(npc_data: Any, player_level: int = 1) -> Optional[Dic
     approval = _safe_int(raw_approval, 50)
     approval = max(0, min(100, approval))
 
+    raw_class = npc_data.get("class_name") or npc_data.get("class")
+    npc_class = sanitize_text(raw_class, max_len=30) if raw_class else ""
+    if not npc_class:
+        npc_class = infer_npc_class(role, name)
+    npc_level = max(1, min(12, _safe_int(npc_data.get("level"), lvl)))
+
     npc_dict: Dict[str, Any] = {
         "name": name,
         "role": role,
+        "class_name": npc_class,
+        "level": npc_level,
         "persona_seed": persona_seed,
         "hp": {"current": hp_val, "max": hp_val},
         "ac": ac,

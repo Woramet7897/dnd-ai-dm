@@ -505,10 +505,23 @@ export interface CompanionBondPerkDTO {
   description: string;
 }
 
+export interface CompanionAttackDTO {
+  name: string;
+  attack_bonus: number;
+  damage: string;
+  damage_type: string;
+}
+
 export interface PartyCompanionDTO {
   id: string;
   name: string;
   role: string;
+  class_name: string;
+  level: number;
+  stats: Record<string, number>;
+  attacks: CompanionAttackDTO[];
+  secret: string | null;
+  secret_unlock_approval: number;
   hp_current: number;
   hp_max: number;
   ac: number;
