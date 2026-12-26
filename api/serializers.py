@@ -1373,7 +1373,7 @@ def get_check_roller_options(
                 proficiency=m["proficiency"],
                 total_modifier=m["total_modifier"],
                 chance_pct=int(state_manager.calculate_check_success_chance(m["total_modifier"], dc)),
-                note_th="ไม่ใช้ Bardic Inspiration / Guidance กับการทอยของสหาย",
+                note_th="บัพ Guidance (+1d4) หรือ Bardic Inspiration (+1d6) จากตัวคุณให้สหายได้",
             )
         )
     return options if len(options) > 1 else []

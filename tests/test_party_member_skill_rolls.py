@@ -66,7 +66,10 @@ class TestPartyMemberSkillRolls(unittest.TestCase):
         self.assertGreater(opts["elara_vane"]["chance_pct"], opts["player"]["chance_pct"])
 
     def test_begin_check_with_companion_rolls_with_her_stats_and_tags_roller(self):
-        with patch("state_manager._roll_d20", return_value=10):
+        with (
+            patch("state_manager._roll_d20", return_value=10),
+            patch("state_manager._roll_dice", return_value=3),
+        ):
             r = self.client.post(
                 "/api/scene/check/begin",
                 json={
@@ -78,11 +81,35 @@ class TestPartyMemberSkillRolls(unittest.TestCase):
         d = r.json()
         self.assertEqual(d["roller_id"], "elara_vane")
         self.assertEqual((d["modifier"], d["proficiency"]), (2, 2))
-        self.assertEqual(d["guidance_bonus"], 0)  # companion rolls never use the player's buffs
-        self.assertEqual(d["total"], 14)
+        self.assertEqual(d["guidance_bonus"], 3)  # ally Guidance (+1d4) applies to companion rolls
+        self.assertEqual(d["total"], 17)
         self.assertTrue(d["success"])
         tag = state_manager.format_roll_result_tag(self.world["pending_check"]["result"])
         self.assertIn("เอลาร่า", tag)
+
+    def test_companion_bardic_inspiration_buff_deducts_player_charge_and_blocks_self_advantage(self):
+        self.player["bardic_inspiration"] = {"current": 3, "max": 3}
+        self.player["class_resources"] = {"bardic_inspiration": self.player["bardic_inspiration"]}
+        with (
+            patch("state_manager._roll_d20", side_effect=[5, 19]) as mock_d20,
+            patch("state_manager._roll_dice", return_value=4),
+        ):
+            r = self.client.post(
+                "/api/scene/check/begin",
+                json={
+                    "action_text": "[Survival] สืบเสาะหาหลักฐาน", "stat": "WIS", "difficulty": "medium",
+                    "skill": "Survival", "roller_id": "elara_vane", "advantage": True,
+                    "bonus_ids": ["bardic_inspiration"],
+                },
+            )
+        self.assertEqual(r.status_code, 200, r.text)
+        d = r.json()
+        self.assertEqual(d["roller_id"], "elara_vane")
+        self.assertEqual(d["roll"], 5)  # self-only advantage blocked -> single d20 roll
+        self.assertEqual(mock_d20.call_count, 1)
+        self.assertEqual(d["bardic_bonus"], 4)
+        self.assertEqual(d["total"], 13)  # 5 + 2 (WIS) + 2 (prof) + 4 (Bardic)
+        self.assertEqual(self.player["bardic_inspiration"]["current"], 2)
 
     def test_unknown_or_non_party_roller_rejected(self):
         r = self.client.post(

@@ -438,7 +438,7 @@ def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
         roller_state = state_manager.build_companion_check_state(comp_rec, int(player.get("level", 1) or 1))
         roller_id = req.roller_id
         roller_name = str(comp_rec.get("name") or req.roller_id)
-    bonus_ids = [] if roller_state else list(req.bonus_ids or [])
+    bonus_ids = list(req.bonus_ids or [])
     use_bardic = "bardic_inspiration" in bonus_ids
     use_guidance = "guidance" in bonus_ids
     if use_bardic:
@@ -459,7 +459,7 @@ def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
         action_text=req.action_text,
         stat=req.stat,
         difficulty=req.difficulty,
-        advantage=req.advantage,
+        advantage=(False if roller_state else req.advantage),
         bonus_dice=legacy_bonus_dice,
         skill=req.skill,
         use_bardic_inspiration=use_bardic,

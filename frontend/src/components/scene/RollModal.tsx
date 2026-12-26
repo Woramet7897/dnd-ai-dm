@@ -60,6 +60,9 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
   const companionRolling = !!activeRoller && !activeRoller.is_player;
   const shownMod = activeRoller ? activeRoller.total_modifier : chk.total_modifier;
   const shownChance = activeRoller ? activeRoller.chance_pct : chk.chance_pct;
+  const visibleBonusOptions = companionRolling
+    ? prepared.bonus_options.filter((b) => b.kind === 'bonus_dice')
+    : prepared.bonus_options;
 
   const toggleBonus = (id: string) => {
     setSelectedBonusIds((prev) =>
@@ -84,7 +87,7 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
         skill: chk.skill_name,
         advantage: hasAdv,
         bonus_dice: null,
-        bonus_ids: companionRolling ? [] : selectedBonusIds,
+        bonus_ids: selectedBonusIds.filter((id) => visibleBonusOptions.some((b) => b.id === id)),
         roller_id: rollerId,
         dc_adjustment: chk.dc_adjustment ?? 0,
         dc_adjustment_reason: chk.dc_adjustment_reason ?? null,
@@ -236,10 +239,12 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
               </div>
             )}
 
-            {!companionRolling && prepared.bonus_options.length > 0 && (
+            {visibleBonusOptions.length > 0 && (
               <div className="roll-modal__bonuses">
-                <div className="roll-modal__bonus-title">ตัวเลือกเสริม</div>
-                {prepared.bonus_options.map((opt) => (
+                <div className="roll-modal__bonus-title">
+                  {companionRolling ? 'บัพช่วยเพื่อน (จากตัวคุณ)' : 'ตัวเลือกเสริม'}
+                </div>
+                {visibleBonusOptions.map((opt) => (
                   <label key={opt.id} className="roll-bonus-row">
                     <input
                       type="checkbox"

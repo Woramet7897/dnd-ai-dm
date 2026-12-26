@@ -152,6 +152,7 @@ def resolve_check(
     use_guidance: bool = False,
     dc_adjustment: int = 0,
     dc_adjustment_reason: Optional[str] = None,
+    buffer_state: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Resolve a D&D 5e ability check using the difficulty enum.
@@ -192,8 +193,13 @@ def resolve_check(
     other_dice_bonus = 0
 
     if use_bardic_inspiration or use_guidance:
+        buf = buffer_state if isinstance(buffer_state, dict) else state
+        buf_conds = {
+            (c.get("condition") or c.get("name")) if isinstance(c, dict) else str(c)
+            for c in buf.get("active_conditions", [])
+        }
         if use_bardic_inspiration:
-            if "bardic_inspired" in cond_set or _consume_bardic_inspiration(state):
+            if "bardic_inspired" in buf_conds or _consume_bardic_inspiration(buf):
                 bardic_bonus = state_manager._roll_dice("1d6")
         if use_guidance:
             guidance_bonus = state_manager._roll_dice("1d4")
@@ -734,23 +740,25 @@ def begin_pending_check(
     """
     Step 1 of Turn Check Flow (Rule #2):
     Roll d20 -> show result -> open Heroic Inspiration reroll window BEFORE committing pending_narration.
-    When roller_state is given, a party companion rolls instead of the player
-    (no Bardic Inspiration / Guidance / bonus dice are applied to companion rolls).
+    When roller_state is given, a party companion rolls instead of the player.
+    Ally buffs (Guidance / Bardic Inspiration) come from player_state (buffer_state),
+    while self-only advantage stays restricted to the player.
     """
     res = resolve_check(
         stat=stat,
         difficulty=difficulty,
         state=roller_state if isinstance(roller_state, dict) else player_state,
-        advantage=advantage,
+        advantage=False if roller_state else advantage,
         disadvantage=disadvantage,
         proficient=proficient,
-        bonus_dice=None if roller_state else bonus_dice,
+        bonus_dice=bonus_dice,
         skill=skill,
         use_inspiration=False,
-        use_bardic_inspiration=False if roller_state else use_bardic_inspiration,
-        use_guidance=False if roller_state else use_guidance,
+        use_bardic_inspiration=use_bardic_inspiration,
+        use_guidance=use_guidance,
         dc_adjustment=dc_adjustment,
         dc_adjustment_reason=dc_adjustment_reason,
+        buffer_state=player_state if roller_state else None,
     )
     if roller_state:
         res["roller_id"] = roller_id
