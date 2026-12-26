@@ -182,10 +182,12 @@ from llm.prompts import (
 from llm.generator import (
     NarrativeStreamFilter,
     ask_dm_out_of_character,
+    compact_campaign_chapters,
     extract_state_updates,
     generate_camp_dialogue,
     generate_narrative_response,
     generate_notice_board_with_llm,
     is_combat_active,
     stream_narrative_response,
+    summarize_campaign_segment,
 )

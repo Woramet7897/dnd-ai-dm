@@ -1280,6 +1280,13 @@ def ask_dm_out_of_character(
         context_lines.append(f"เวทที่มี: {', '.join(str(s) for s in spells[:12])}")
     if active_quests:
         context_lines.append(f"ภารกิจที่กำลังทำ: {', '.join(active_quests)}")
+    try:
+        from state.chronicle import build_chronicle_prompt_block
+        chron_block = build_chronicle_prompt_block(world_state, max_chars=900)
+        if chron_block:
+            context_lines.append("ความจำระยะยาวของแคมเปญ:\n" + chron_block)
+    except Exception:
+        pass
     if recent_log:
         context_lines.append("เหตุการณ์ล่าสุดในฉาก:\n" + "\n".join(recent_log))
 
@@ -1365,3 +1372,139 @@ def ask_dm_out_of_character(
             last_err = llm_handler._redact(str(exc)) or type(exc).__name__
 
     raise RuntimeError(last_err)
+
+
+def _call_json_failover(
+    prompt: str,
+    model: Optional[str] = None,
+    temperature: float = 0.3,
+) -> Dict[str, Any]:
+    """Call active Cloud-First failover chain expecting a JSON object; raises RuntimeError on failure."""
+    import llm_handler
+
+    active_eng = llm_handler.get_active_engine()
+    chain = llm_handler.get_cloud_failover_chain(active_eng)
+    if not chain:
+        chain = [active_eng]
+    last_err = "ไม่มี AI engine ที่พร้อมใช้งาน"
+
+    for eng in chain:
+        try:
+            raw_text = None
+            metrics: Any = None
+            if eng == "openai_compat" and llm_handler.get_openai_compat_api_key():
+                cfg = llm_handler.load_openai_compat_config()
+                used_model = (model if eng == active_eng and model else None) or cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL
+                raw_text, metrics = llm_handler.call_openai_compat_api(
+                    messages=[{"role": "user", "content": prompt}],
+                    model=used_model,
+                    temperature=temperature,
+                    response_json=True,
+                )
+            elif eng == "groq" and llm_handler.get_groq_api_key():
+                cfg = llm_handler.load_groq_config()
+                used_model = (model if eng == active_eng and model else None) or cfg.get("model") or llm_handler.DEFAULT_GROQ_MODEL
+                raw_text, metrics = llm_handler.call_groq_api(
+                    messages=[{"role": "user", "content": prompt}],
+                    model=used_model,
+                    temperature=temperature,
+                    response_json=True,
+                )
+            elif eng == "gemini" and llm_handler.get_gemini_api_key():
+                raw_text, metrics = llm_handler.call_gemini_api(
+                    contents=[{"role": "user", "parts": [{"text": prompt}]}],
+                    temperature=temperature,
+                    response_mime_type="application/json",
+                )
+            elif eng == "ollama":
+                import ollama  # type: ignore
+                resp = ollama.chat(
+                    model=llm_handler.resolve_model(model),
+                    messages=[{"role": "user", "content": prompt}],
+                    format="json",
+                )
+                raw_text = resp.get("message", {}).get("content", "")
+
+            if not raw_text:
+                if isinstance(metrics, dict) and metrics.get("error"):
+                    last_err = llm_handler._redact(str(metrics["error"]))
+                continue
+
+            cleaned = re.sub(r"<think>[\s\S]*?</think>", "", str(raw_text), flags=re.IGNORECASE).strip()
+            m_fence = re.search(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", cleaned, flags=re.DOTALL)
+            if m_fence:
+                cleaned = m_fence.group(1).strip()
+            data = json.loads(cleaned)
+            if isinstance(data, dict):
+                return data
+            last_err = "AI ส่งรูปแบบ JSON ไม่ถูกต้อง"
+        except Exception as exc:
+            last_err = llm_handler._redact(str(exc)) or type(exc).__name__
+
+    raise RuntimeError(last_err)
+
+
+def summarize_campaign_segment(
+    entries: List[Dict[str, str]],
+    existing_grand_summary: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Summarize a slice of narrative_log into compact Thai summary + key facts JSON."""
+    if not entries:
+        raise RuntimeError("ไม่มีข้อความใหม่ให้สรุป")
+
+    transcript_lines = []
+    for e in entries[-24:]:
+        role = "ผู้เล่น" if e.get("role") == "user" else "DM"
+        txt = str(e.get("content") or "").strip()[:400]
+        if txt:
+            transcript_lines.append(f"{role}: {txt}")
+
+    p_name = str(player_state.get("name") or "นักผจญภัย")
+    prev_block = f"สรุปเหตุการณ์ก่อนหน้า:\n{existing_grand_summary[:500]}\n\n" if existing_grand_summary else ""
+    prompt = (
+        f"สรุปเหตุการณ์ช่วงนี้ของแคมเปญ D&D 5e ตัวละครหลักชื่อ {p_name} เป็นภาษาไทยล้วน (ห้ามหลุดภาษาจีน/เวียดนาม)\n"
+        f"เก็บรายละเอียดสำคัญที่จะต้องจำไว้เล่นต่ออีก 100+ เทิร์น เช่น ข้อตกลง/ส่วนแบ่งกับสหาย ชื่อ NPC เบาะแส ความลับ คำสัญญา ภารกิจ และสถานที่\n\n"
+        f"{prev_block}"
+        f"เหตุการณ์ช่วงนี้:\n" + "\n".join(transcript_lines) + "\n\n"
+        'ตอบเป็น JSON ล้วนเท่านั้น:\n{"summary": "<สรุป 2-4 ประโยค>", "key_facts": ["<ข้อเท็จจริงสั้นๆ ข้อ 1>", "<ข้อ 2>", "...สูงสุด 8 ข้อ"]}'
+    )
+    data = _call_json_failover(prompt, model=model, temperature=0.3)
+    summary = str(data.get("summary") or "").strip()
+    raw_facts = data.get("key_facts") if isinstance(data.get("key_facts"), list) else []
+    key_facts = [str(f).strip() for f in raw_facts if str(f).strip()][:10]
+    if not summary:
+        raise RuntimeError("AI ส่งคำสรุปว่างเปล่า")
+    return {"summary": summary, "key_facts": key_facts}
+
+
+def compact_campaign_chapters(
+    chapters: List[Dict[str, Any]],
+    existing_grand_summary: str,
+    model: Optional[str] = None,
+) -> str:
+    """Compact oldest chronicle chapters into a tighter grand_summary (O(1) memory growth)."""
+    ch_lines = []
+    for ch in chapters:
+        if not isinstance(ch, dict):
+            continue
+        facts = "; ".join(str(f) for f in (ch.get("key_facts") or [])[:6])
+        ch_lines.append(
+            f"- เทิร์น {ch.get('turn_start', 1)}–{ch.get('turn_end', 1)}: {ch.get('summary', '')}"
+            + (f" [{facts}]" if facts else "")
+        )
+    prev_block = f"สรุปหลักเดิม:\n{existing_grand_summary[:600]}\n\n" if existing_grand_summary else ""
+    prompt = (
+        "รวมและย่อบันทึกเหตุการณ์เก่าของแคมเปญ D&D 5e เป็นภาษาไทยล้วนให้กระชับที่สุด (ไม่เกิน 6 ประโยค) "
+        "โดยห้ามทิ้งข้อตกลงสำคัญ ความสัมพันธ์กับ NPC/สหาย เบาะแสหลัก และสถานะเควส:\n\n"
+        f"{prev_block}"
+        "บันทึกที่ต้องรวม:\n" + "\n".join(ch_lines) + "\n\n"
+        'ตอบเป็น JSON ล้วนเท่านั้น:\n{"grand_summary": "<สรุปรวมภาษาไทย>"}'
+    )
+    data = _call_json_failover(prompt, model=model, temperature=0.2)
+    merged = str(data.get("grand_summary") or data.get("summary") or "").strip()
+    if not merged:
+        raise RuntimeError("AI ส่งสรุปรวมว่างเปล่า")
+    return merged

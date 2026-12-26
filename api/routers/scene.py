@@ -75,6 +75,49 @@ def _sse_event(payload: Dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
+def _maybe_auto_summarize_chronicle(
+    player: Dict[str, Any],
+    world: Dict[str, Any],
+    active_model: str,
+) -> None:
+    """Safely auto-summarize older narrative slices every 8 player turns (never breaks live narration)."""
+    try:
+        if not state_manager.should_auto_summarize(world):
+            return
+        entries, start_idx, end_idx = state_manager.get_unsummarized_entries(world)
+        if not entries:
+            return
+        chron = state_manager.ensure_campaign_chronicle(world)
+        res = llm_service.summarize_api_campaign_chapter(
+            entries=entries,
+            existing_grand_summary=str(chron.get("grand_summary") or ""),
+            player_state=player,
+            world_state=world,
+            model=active_model,
+        )
+        turn_start = max(1, (start_idx // 2) + 1)
+        turn_end = max(turn_start, end_idx // 2)
+        state_manager.append_chronicle_chapter(
+            world,
+            res.get("summary", ""),
+            res.get("key_facts", []),
+            turn_start=turn_start,
+            turn_end=turn_end,
+            end_index=end_idx,
+        )
+        if state_manager.should_compact_chapters(world):
+            batch = chron["chapters"][: state_manager.COMPACT_BATCH_SIZE]
+            merged = llm_service.compact_api_campaign_chapters(
+                batch,
+                existing_grand_summary=str(chron.get("grand_summary") or ""),
+                model=active_model,
+            )
+            state_manager.apply_compacted_grand_summary(world, merged, state_manager.COMPACT_BATCH_SIZE)
+    except Exception:
+        # Never block or fail a completed narration turn on background chronicle errors
+        pass
+
+
 def _apply_extracted_updates(
     player: Dict[str, Any],
     world: Dict[str, Any],
@@ -276,6 +319,7 @@ def _stream_turn_events(
                 player_state=player,
             )
             world.pop("pending_state_extraction", None)
+            _maybe_auto_summarize_chronicle(player, world, active_model)
             state_manager.save_character(char_name, player)
             state_manager.save_world(char_name, world)
         else:
@@ -311,6 +355,7 @@ def _stream_turn_events(
                     player_state=player,
                 )
                 world.pop("pending_state_extraction", None)
+                _maybe_auto_summarize_chronicle(player, world, active_model)
                 state_manager.save_character(char_name, player)
                 state_manager.save_world(char_name, world)
             except Exception as exc:
@@ -635,4 +680,52 @@ def undo_scene_turn() -> SceneUndoResponse:
         message=msg,
         restored_action=label or None,
         state=serialize_scene_state(char_name, restored_player, restored_world),
+    )
+
+
+@router.post("/chronicle/summarize", response_model=DrawerActionResponse)
+def summarize_chronicle_now() -> DrawerActionResponse:
+    """Manually summarize all unsummarized narrative turns into the Campaign Chronicle (502 on LLM error)."""
+    char_name, player, world = _require_session()
+    entries, start_idx, end_idx = state_manager.get_unsummarized_entries(world, keep_recent=0)
+    if not entries:
+        raise HTTPException(status_code=400, detail="ยังไม่มีข้อความใหม่ที่ต้องสรุปในบันทึก")
+
+    chron = state_manager.ensure_campaign_chronicle(world)
+    active_model = _get_active_model()
+    try:
+        res = llm_service.summarize_api_campaign_chapter(
+            entries=entries,
+            existing_grand_summary=str(chron.get("grand_summary") or ""),
+            player_state=player,
+            world_state=world,
+            model=active_model,
+        )
+        turn_start = max(1, (start_idx // 2) + 1)
+        turn_end = max(turn_start, end_idx // 2)
+        state_manager.append_chronicle_chapter(
+            world,
+            res.get("summary", ""),
+            res.get("key_facts", []),
+            turn_start=turn_start,
+            turn_end=turn_end,
+            end_index=end_idx,
+        )
+        if state_manager.should_compact_chapters(world):
+            batch = chron["chapters"][: state_manager.COMPACT_BATCH_SIZE]
+            merged = llm_service.compact_api_campaign_chapters(
+                batch,
+                existing_grand_summary=str(chron.get("grand_summary") or ""),
+                model=active_model,
+            )
+            state_manager.apply_compacted_grand_summary(world, merged, state_manager.COMPACT_BATCH_SIZE)
+    except Exception as exc:
+        err_msg = llm_handler._redact(str(exc))
+        raise HTTPException(status_code=502, detail=err_msg or "สรุปเนื้อเรื่องไม่สำเร็จ") from exc
+
+    state_manager.save_world(char_name, world)
+    return DrawerActionResponse(
+        ok=True,
+        message=f"สรุปบันทึกเทิร์น {turn_start}–{turn_end} เรียบร้อยแล้ว",
+        state=serialize_scene_state(char_name, player, world),
     )

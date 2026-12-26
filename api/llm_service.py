@@ -139,3 +139,33 @@ def ask_api_dm_ooc(
         ooc_history=ooc_history,
         model=model,
     )
+
+
+def summarize_api_campaign_chapter(
+    entries: List[Dict[str, str]],
+    existing_grand_summary: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Central gateway for rolling campaign chronicle summarization (no silent fallback)."""
+    return llm_handler.summarize_campaign_segment(
+        entries=entries,
+        existing_grand_summary=existing_grand_summary,
+        player_state=player_state,
+        world_state=world_state,
+        model=model,
+    )
+
+
+def compact_api_campaign_chapters(
+    chapters: List[Dict[str, Any]],
+    existing_grand_summary: str,
+    model: Optional[str] = None,
+) -> str:
+    """Central gateway for compacting oldest chronicle chapters into grand_summary."""
+    return llm_handler.compact_campaign_chapters(
+        chapters=chapters,
+        existing_grand_summary=existing_grand_summary,
+        model=model,
+    )

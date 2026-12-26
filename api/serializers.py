@@ -33,7 +33,10 @@ from api.schemas import (
     CheckBonusOptionDTO,
     CheckRollerOptionDTO,
     ChoiceCheckPreviewDTO,
+    ChronicleChapterDTO,
     ClassOptionDTO,
+    CodexClueDTO,
+    CodexNpcDTO,
     CombatAllyDTO,
     CombatAttackModifiersDTO,
     CombatClassAbilityDTO,
@@ -55,6 +58,7 @@ from api.schemas import (
     DrawerAbilityDTO,
     DrawerCharacterDTO,
     DrawerClassResourceDTO,
+    DrawerCodexDTO,
     DrawerInventoryDTO,
     DrawerItemDTO,
     DrawerPartyDTO,
@@ -2094,6 +2098,88 @@ def _serialize_room_npcs(room: Dict[str, Any], world: Dict[str, Any]) -> List[Sc
     return present
 
 
+def serialize_drawer_codex(world: Dict[str, Any]) -> DrawerCodexDTO:
+    chron = state_manager.ensure_campaign_chronicle(world)
+    log = [e for e in (world.get("narrative_log") or []) if isinstance(e, dict)]
+    total_turns = max(0, sum(1 for e in log if e.get("role") == "user"))
+    unsummarized_msgs = max(0, len(log) - int(chron.get("last_summarized_log_index", 0) or 0))
+    unsummarized_turns = (unsummarized_msgs + 1) // 2
+
+    chapters_dto = [
+        ChronicleChapterDTO(
+            id=str(ch.get("id") or f"ch_{idx}"),
+            turn_start=int(ch.get("turn_start", 1) or 1),
+            turn_end=int(ch.get("turn_end", 1) or 1),
+            summary=str(ch.get("summary") or ""),
+            key_facts=[str(f) for f in (ch.get("key_facts") or []) if str(f).strip()],
+        )
+        for idx, ch in enumerate(chron.get("chapters") or [], start=1)
+        if isinstance(ch, dict)
+    ]
+
+    npc_cat = _load_npc_catalog()
+    gen_npcs = world.get("generated_npcs") if isinstance(world.get("generated_npcs"), dict) else {}
+    rels = world.get("npc_relationships") if isinstance(world.get("npc_relationships"), dict) else {}
+    companions = (world.get("party") or {}).get("companions") or []
+    comp_ids = {str(c.get("id") or "") for c in companions if isinstance(c, dict) and c.get("id")}
+    comp_apps = world.get("companions_approval") if isinstance(world.get("companions_approval"), dict) else {}
+
+    known_npcs: List[CodexNpcDTO] = []
+    seen_npc: set = set()
+    for nid, ndata in list(gen_npcs.items()) + [
+        (k, v) for k, v in npc_cat.items() if k in rels or k in comp_ids
+    ]:
+        snid = str(nid)
+        if snid in seen_npc or not isinstance(ndata, dict):
+            continue
+        seen_npc.add(snid)
+        is_comp = snid in comp_ids
+        att = int(rels.get(snid, 0) or 0)
+        app_val = int((comp_apps.get(snid) or {}).get("approval", ndata.get("approval", 50)) or 50)
+        sec_unlocked = (app_val >= 65) if is_comp else (att >= 15)
+        raw_sec = str(ndata.get("secret") or "").strip()
+        known_npcs.append(
+            CodexNpcDTO(
+                id=snid,
+                name=str(ndata.get("name") or snid),
+                role=str(ndata.get("role") or ""),
+                attitude=att,
+                is_companion=is_comp,
+                secret_unlocked=bool(raw_sec and sec_unlocked),
+                secret=(raw_sec if (raw_sec and sec_unlocked) else None),
+            )
+        )
+
+    clues: List[CodexClueDTO] = []
+    dyn_events = world.get("dynamic_world_events") if isinstance(world.get("dynamic_world_events"), dict) else {}
+    for eid, ev in dyn_events.items():
+        if not isinstance(ev, dict):
+            continue
+        txt = str(ev.get("rumor_text") or ev.get("context_line") or "").strip()
+        if txt:
+            clues.append(CodexClueDTO(id=str(eid), title=str(ev.get("title") or eid), text=txt, source="event"))
+    nb_entries = (world.get("notice_board") or {}).get("entries") if isinstance(world.get("notice_board"), dict) else []
+    for entry in (nb_entries or []):
+        if isinstance(entry, dict) and entry.get("type") == "rumor":
+            clues.append(
+                CodexClueDTO(
+                    id=str(entry.get("id") or "rumor"),
+                    title=str(entry.get("title") or "ข่าวลือ"),
+                    text=str(entry.get("description") or ""),
+                    source="rumor",
+                )
+            )
+
+    return DrawerCodexDTO(
+        grand_summary=str(chron.get("grand_summary") or ""),
+        chapters=chapters_dto,
+        total_turns=total_turns,
+        unsummarized_turns=unsummarized_turns,
+        known_npcs=known_npcs,
+        world_clues=clues,
+    )
+
+
 def serialize_scene_state(
     character_name: str,
     player: Dict[str, Any],
@@ -2180,6 +2266,7 @@ def serialize_scene_state(
         drawer_inventory=serialize_drawer_inventory(player, world, room, combat_active),
         drawer_quests=serialize_drawer_quests(world, room, combat_active),
         drawer_spells=serialize_drawer_spells(player, world),
+        drawer_codex=serialize_drawer_codex(world),
         undo_available=(undo_depth > 0),
         undo_depth=undo_depth,
         undo_last_action=undo_last_action,

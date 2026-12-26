@@ -594,6 +594,40 @@ class PartyUnequipRequest(BaseModel):
     slot: str
 
 
+class ChronicleChapterDTO(BaseModel):
+    id: str
+    turn_start: int = 1
+    turn_end: int = 1
+    summary: str = ""
+    key_facts: List[str] = Field(default_factory=list)
+
+
+class CodexNpcDTO(BaseModel):
+    id: str
+    name: str
+    role: str = ""
+    attitude: int = 0
+    is_companion: bool = False
+    secret_unlocked: bool = False
+    secret: Optional[str] = None
+
+
+class CodexClueDTO(BaseModel):
+    id: str
+    title: str
+    text: str
+    source: str = "event"
+
+
+class DrawerCodexDTO(BaseModel):
+    grand_summary: str = ""
+    chapters: List[ChronicleChapterDTO] = Field(default_factory=list)
+    total_turns: int = 0
+    unsummarized_turns: int = 0
+    known_npcs: List[CodexNpcDTO] = Field(default_factory=list)
+    world_clues: List[CodexClueDTO] = Field(default_factory=list)
+
+
 class SceneStateDTO(BaseModel):
     session: GameSessionDTO
     is_safe_location: bool = True
@@ -614,6 +648,7 @@ class SceneStateDTO(BaseModel):
     drawer_inventory: Optional[DrawerInventoryDTO] = None
     drawer_quests: Optional[DrawerQuestsDTO] = None
     drawer_spells: Optional[DrawerSpellsDTO] = None
+    drawer_codex: Optional[DrawerCodexDTO] = None
     undo_available: bool = False
     undo_depth: int = 0
     undo_last_action: Optional[str] = None

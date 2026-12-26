@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { DrawerTabId, useGame } from '../../context/GameContext';
 import { CharacterTab } from './CharacterTab';
+import { CodexTab } from './CodexTab';
 import { InventoryTab } from './InventoryTab';
 import { PartyTab } from './PartyTab';
 import { QuestsTab } from './QuestsTab';
@@ -13,6 +14,7 @@ const ALL_TABS: { id: DrawerTabId; label: string }[] = [
   { id: 'inventory', label: 'สัมภาระ' },
   { id: 'quests', label: 'ภารกิจ' },
   { id: 'spells', label: 'เวทมนตร์' },
+  { id: 'codex', label: 'บันทึก' },
 ];
 
 export function Drawer() {
@@ -143,6 +145,17 @@ export function Drawer() {
                   spells={sceneState.drawer_spells}
                   onStateUpdated={handleStateUpdated}
                   onNotice={setToast}
+                />
+              )}
+              {drawerTab === 'codex' && sceneState.drawer_codex && (
+                <CodexTab
+                  codex={sceneState.drawer_codex}
+                  onStateUpdated={handleStateUpdated}
+                  onNotice={setToast}
+                  onTalkNpc={(npcId) => {
+                    closeDrawer();
+                    navigate(`/npc/${encodeURIComponent(npcId)}`);
+                  }}
                 />
               )}
             </>

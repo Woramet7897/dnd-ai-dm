@@ -186,6 +186,20 @@ from state.crime import (
     serve_prison_time,
 )
 
+from state.chronicle import (
+    AUTO_SUMMARIZE_MESSAGE_INTERVAL,
+    COMPACT_BATCH_SIZE,
+    KEEP_RECENT_MESSAGES,
+    MAX_UNCOMPACTED_CHAPTERS,
+    append_chronicle_chapter,
+    apply_compacted_grand_summary,
+    build_chronicle_prompt_block,
+    ensure_campaign_chronicle,
+    get_unsummarized_entries,
+    should_auto_summarize,
+    should_compact_chapters,
+)
+
 from state.companions import (
     CLASS_SKILL_PROFICIENCIES,
     COMPANION_EQUIP_SLOTS,

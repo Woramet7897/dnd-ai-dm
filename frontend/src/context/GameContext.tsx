@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiClient, GameSessionDTO, SceneStateDTO } from '../api/client';
 
-export type DrawerTabId = 'character' | 'party' | 'inventory' | 'quests' | 'spells';
+export type DrawerTabId = 'character' | 'party' | 'inventory' | 'quests' | 'spells' | 'codex';
 
 interface GameContextValue {
   session: GameSessionDTO | null;

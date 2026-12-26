@@ -560,6 +560,40 @@ export interface DrawerPartyDTO {
   giveable_gear?: CompanionGiveableItemDTO[];
 }
 
+export interface ChronicleChapterDTO {
+  id: string;
+  turn_start: number;
+  turn_end: number;
+  summary: string;
+  key_facts: string[];
+}
+
+export interface CodexNpcDTO {
+  id: string;
+  name: string;
+  role: string;
+  attitude: number;
+  is_companion: boolean;
+  secret_unlocked: boolean;
+  secret: string | null;
+}
+
+export interface CodexClueDTO {
+  id: string;
+  title: string;
+  text: string;
+  source: string;
+}
+
+export interface DrawerCodexDTO {
+  grand_summary: string;
+  chapters: ChronicleChapterDTO[];
+  total_turns: number;
+  unsummarized_turns: number;
+  known_npcs: CodexNpcDTO[];
+  world_clues: CodexClueDTO[];
+}
+
 export interface SceneStateDTO {
   session: GameSessionDTO;
   is_safe_location: boolean;
@@ -580,6 +614,7 @@ export interface SceneStateDTO {
   drawer_inventory: DrawerInventoryDTO | null;
   drawer_quests: DrawerQuestsDTO | null;
   drawer_spells: DrawerSpellsDTO | null;
+  drawer_codex?: DrawerCodexDTO | null;
   undo_available?: boolean;
   undo_depth?: number;
   undo_last_action?: string | null;
@@ -1597,6 +1632,8 @@ export const apiClient = {
     }),
   undoSceneTurn: () =>
     requestJson<SceneUndoResponse>('/api/scene/undo', { method: 'POST' }),
+  summarizeChronicleNow: () =>
+    requestJson<DrawerActionResponse>('/api/chronicle/summarize', { method: 'POST' }),
   equipItem: (item_id: string) =>
     requestJson<DrawerActionResponse>('/api/inventory/equip', {
       method: 'POST',

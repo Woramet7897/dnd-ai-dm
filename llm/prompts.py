@@ -301,6 +301,14 @@ def build_system_prompt_tiers(
     tier_2 = "Active Companions & Scene NPCs:\n" + "\n".join(tier_2_parts) if tier_2_parts else ""
 
     tier_3_parts = []
+    if isinstance(world_state, dict):
+        try:
+            from state.chronicle import build_chronicle_prompt_block
+            chron_block = build_chronicle_prompt_block(world_state)
+            if chron_block:
+                tier_3_parts.append(chron_block)
+        except Exception:
+            pass
     cur_loc = world_state.get("current_location")
     event_flags = world_state.get("world_event_flags")
     if cur_loc and isinstance(event_flags, dict) and cur_loc in event_flags:
