@@ -120,26 +120,33 @@ def compute_ac(
     stats: Dict[str, int],
     equipped_items: list = None,
     fighting_style: Optional[str] = None,
+    subclass: Optional[str] = None,
 ) -> int:
     """
     Compute base AC from class armor proficiency + equipped items.
-    Supports Barbarian Unarmored Defense (10 + DEX mod + CON mod) and Fighting Style: Defence (+1 AC when wearing armor).
+    Supports Barbarian Unarmored Defense, Monk Unarmored Defense, Draconic Resilience,
+    Bladesinging (+INT), Oath of the Crown (+1), Drunken Master (+1), and Defence (+1).
     """
     dex_mod = get_modifier(stats.get("DEX", 10))
     con_mod = get_modifier(stats.get("CON", 10))
+    int_mod = get_modifier(stats.get("INT", 10))
     classes = _load_catalog("classes_catalog.json")
     cls = classes.get(class_id, {})
+    sub_id = str(subclass or "").strip().lower()
 
     starting_gear = equipped_items if equipped_items is not None else cls.get("starting_equipment", [])
 
     has_armor = False
+    has_heavy_or_medium = False
     ac_base = 10 + dex_mod
     if "chain_mail" in starting_gear:
         ac_base = 16
         has_armor = True
+        has_heavy_or_medium = True
     elif "scale_mail" in starting_gear:
         ac_base = 14
         has_armor = True
+        has_heavy_or_medium = True
     elif "studded_leather" in starting_gear:
         ac_base = 12 + dex_mod
         has_armor = True
@@ -161,6 +168,14 @@ def compute_ac(
         ac_base += 2
 
     if fighting_style == "defence" and has_armor:
+        ac_base += 1
+
+    # Subclass AC bonuses
+    if class_id == "wizard" and sub_id == "bladesinging" and not has_heavy_or_medium:
+        ac_base += max(0, int_mod)
+    if class_id == "paladin" and sub_id == "oath_of_the_crown":
+        ac_base += 1
+    if class_id == "monk" and sub_id == "way_of_the_drunken_master":
         ac_base += 1
 
     return ac_base
@@ -470,7 +485,7 @@ def derive_stats(
     # 3. Derived values
     con_score = final_stats.get("CON", 10)
     hp_max = compute_max_hp(class_id, con_score, level=1)
-    ac = compute_ac(class_id, final_stats, fighting_style=resolved_fighting_style)
+    ac = compute_ac(class_id, final_stats, fighting_style=resolved_fighting_style, subclass=resolved_subclass)
     prof_bonus = PROFICIENCY_BY_LEVEL[1]
 
     # 4. Proficient skills: user-chosen or non-overlapping class defaults + background
@@ -596,6 +611,9 @@ def derive_stats(
         "class_features": unlocked_features,
         "feats": [],
         "pending_level_up_choices": 0,
+        "pending_spell_picks": 0,
+        "pending_cantrip_picks": 0,
+        "pending_spell_swaps": 0,
         "concentration": None,
         "death_saves": {"success": 0, "fail": 0},
         "status": "normal",

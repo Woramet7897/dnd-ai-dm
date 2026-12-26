@@ -2,12 +2,17 @@
   "vicious_mockery": {
     "name": "Vicious Mockery",
     "level": 0,
-    "class": ["Bard"],
+    "class": [
+      "Bard"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "single_enemy",
     "save_stat": "WIS",
-    "effect": {"damage": "1d4", "damage_type": "psychic"},
+    "effect": {
+      "damage": "1d4",
+      "damage_type": "psychic"
+    },
     "on_fail_extra": "disadvantage_next_attack",
     "slot_cost": 0,
     "description": "You unleash a string of insults laced with subtle enchantments. Target takes 1d4 psychic damage and has disadvantage on its next attack."
@@ -15,60 +20,85 @@
   "eldritch_blast": {
     "name": "Eldritch Blast",
     "level": 0,
-    "class": ["Warlock"],
+    "class": [
+      "Warlock"
+    ],
     "type": "attack_roll",
     "action_cost": "action",
     "target_type": "single_enemy",
     "projectiles_at_5": 2,
-    "effect": {"damage": "1d10", "damage_type": "force"},
+    "effect": {
+      "damage": "1d10",
+      "damage_type": "force"
+    },
     "slot_cost": 0,
     "description": "A beam of crackling eldritch energy streaks toward a creature within range (1d10 force damage; fires 2 beams at Level 5)."
   },
   "fire_bolt": {
     "name": "Fire Bolt",
     "level": 0,
-    "class": ["Wizard"],
+    "class": [
+      "Wizard"
+    ],
     "type": "attack_roll",
     "action_cost": "action",
     "target_type": "single_enemy",
     "surface": "fire",
-    "effect": {"damage": "1d10", "damage_type": "fire"},
+    "effect": {
+      "damage": "1d10",
+      "damage_type": "fire"
+    },
     "slot_cost": 0,
     "description": "You hurl a mote of fire at a creature. Make a ranged spell attack. On a hit, 1d10 fire damage (ignites grease surfaces)."
   },
   "ray_of_frost": {
     "name": "Ray of Frost",
     "level": 0,
-    "class": ["Wizard"],
+    "class": [
+      "Wizard"
+    ],
     "type": "attack_roll",
     "action_cost": "action",
     "target_type": "single_enemy",
     "on_hit_condition": "slowed",
-    "effect": {"damage": "1d8", "damage_type": "cold"},
+    "effect": {
+      "damage": "1d8",
+      "damage_type": "cold"
+    },
     "slot_cost": 0,
     "description": "A frigid beam of blue-white light streaks toward a creature, dealing 1d8 cold damage and slowing its movement."
   },
   "shocking_grasp": {
     "name": "Shocking Grasp",
     "level": 0,
-    "class": ["Wizard"],
+    "class": [
+      "Wizard"
+    ],
     "type": "attack_roll",
     "action_cost": "action",
     "target_type": "single_enemy",
     "on_hit_condition": "dazed",
-    "effect": {"damage": "1d8", "damage_type": "lightning"},
+    "effect": {
+      "damage": "1d8",
+      "damage_type": "lightning"
+    },
     "slot_cost": 0,
     "description": "Lightning springs from your hand to deliver a shock (1d8 lightning damage, dazes target and electrifies water surfaces)."
   },
   "sacred_flame": {
     "name": "Sacred Flame",
     "level": 0,
-    "class": ["Cleric"],
+    "class": [
+      "Cleric"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "single_enemy",
     "save_stat": "DEX",
-    "effect": {"damage": "1d8", "damage_type": "radiant"},
+    "effect": {
+      "damage": "1d8",
+      "damage_type": "radiant"
+    },
     "on_fail_extra": null,
     "slot_cost": 0,
     "description": "Flame-like radiance descends on a creature, which must succeed on a DEX save or take 1d8 radiant damage."
@@ -76,92 +106,144 @@
   "mage_hand": {
     "name": "Mage Hand",
     "level": 0,
-    "class": ["Bard", "Wizard", "Warlock", "Rogue"],
+    "class": [
+      "Bard",
+      "Wizard",
+      "Warlock",
+      "Rogue"
+    ],
     "type": "utility",
     "action_cost": "action",
     "target_type": "self",
-    "effect": {"utility": "manipulate_distant_object"},
+    "effect": {
+      "utility": "manipulate_distant_object"
+    },
     "slot_cost": 0,
     "description": "A spectral, floating hand appears to manipulate distant objects and open doors."
   },
   "light": {
     "name": "Light",
     "level": 0,
-    "class": ["Cleric", "Wizard", "Bard"],
+    "class": [
+      "Cleric",
+      "Wizard",
+      "Bard"
+    ],
     "type": "utility",
     "action_cost": "action",
     "target_type": "self",
-    "effect": {"light_radius": 20},
+    "effect": {
+      "light_radius": 20
+    },
     "slot_cost": 0,
     "description": "You touch an object, causing it to shed bright light in a 20-foot radius."
   },
   "healing_word": {
     "name": "Healing Word",
     "level": 1,
-    "class": ["Bard", "Cleric"],
+    "class": [
+      "Bard",
+      "Cleric"
+    ],
     "type": "heal",
     "action_cost": "bonus_action",
     "target_type": "single_ally",
     "upcast_die": "1d4",
-    "effect": {"heal": "1d4+3"},
+    "effect": {
+      "heal": "1d4+3"
+    },
     "slot_cost": 1,
     "description": "[Bonus Action] A creature of your choice that you can see regains HP equal to 1d4 + spellcasting modifier."
   },
   "cure_wounds": {
     "name": "Cure Wounds",
     "level": 1,
-    "class": ["Bard", "Cleric", "Paladin"],
+    "class": [
+      "Bard",
+      "Cleric",
+      "Paladin"
+    ],
     "type": "heal",
     "action_cost": "action",
     "target_type": "single_ally",
     "upcast_die": "1d8",
-    "effect": {"heal": "1d8+3"},
+    "effect": {
+      "heal": "1d8+3"
+    },
     "slot_cost": 1,
     "description": "A creature you touch regains 1d8 + spellcasting modifier HP."
   },
   "magic_missile": {
     "name": "Magic Missile",
     "level": 1,
-    "class": ["Wizard"],
+    "class": [
+      "Wizard"
+    ],
     "type": "attack_roll",
     "action_cost": "action",
     "target_type": "single_enemy",
     "projectiles": 3,
     "upcast_projectiles": 1,
-    "effect": {"damage": "1d4+1", "damage_type": "force", "auto_hit": true},
+    "effect": {
+      "damage": "1d4+1",
+      "damage_type": "force",
+      "auto_hit": true
+    },
     "slot_cost": 1,
     "description": "Three glowing darts of magical force automatically strike your foe (3 x 1d4+1 force damage; +1 dart per upcast slot level)."
   },
   "shield_spell": {
     "name": "Shield",
     "level": 1,
-    "class": ["Wizard"],
+    "class": [
+      "Wizard"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "self",
-    "effect": {"condition": "shielded", "ac_bonus": 5, "duration_rounds": 2},
+    "effect": {
+      "condition": "shielded",
+      "ac_bonus": 5,
+      "duration_rounds": 2
+    },
     "slot_cost": 1,
     "description": "[Bonus Action / Reaction] An invisible barrier of magical force appears to deflect attacks (+5 AC for 2 rounds)."
   },
   "detect_magic": {
     "name": "Detect Magic",
     "level": 1,
-    "class": ["Wizard", "Cleric", "Bard", "Paladin"],
+    "class": [
+      "Wizard",
+      "Cleric",
+      "Bard",
+      "Paladin"
+    ],
     "type": "utility",
     "action_cost": "action",
     "target_type": "self",
-    "effect": {"flag": "detect_magic_active", "duration_rounds": 10},
+    "effect": {
+      "flag": "detect_magic_active",
+      "duration_rounds": 10
+    },
     "slot_cost": 1,
     "description": "For the duration, you sense the presence of magic within 30 feet of you."
   },
   "bless": {
     "name": "Bless",
     "level": 1,
-    "class": ["Cleric", "Paladin"],
+    "class": [
+      "Cleric",
+      "Paladin"
+    ],
     "type": "buff",
     "action_cost": "action",
     "target_type": "all_allies",
-    "effect": {"condition": "blessed", "bonus_die": "1d4", "applies_to": "attacks_and_saves", "duration_rounds": 5},
+    "effect": {
+      "condition": "blessed",
+      "bonus_die": "1d4",
+      "applies_to": "attacks_and_saves",
+      "duration_rounds": 5
+    },
     "slot_cost": 1,
     "concentration": true,
     "description": "[Concentration] Blesses your party, adding +1d4 to all attack rolls and saving throws for 5 rounds."
@@ -169,11 +251,18 @@
   "divine_favor": {
     "name": "Divine Favor",
     "level": 1,
-    "class": ["Paladin"],
+    "class": [
+      "Paladin"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "self",
-    "effect": {"condition": "divine_favor", "extra_damage_dice": "1d4", "damage_type": "radiant", "duration_rounds": 5},
+    "effect": {
+      "condition": "divine_favor",
+      "extra_damage_dice": "1d4",
+      "damage_type": "radiant",
+      "duration_rounds": 5
+    },
     "slot_cost": 1,
     "concentration": true,
     "description": "[Bonus Action, Concentration] Your prayer empowers you with divine radiance. Weapon attacks deal an extra 1d4 radiant damage."
@@ -181,12 +270,17 @@
   "thunderous_smite": {
     "name": "Thunderous Smite",
     "level": 1,
-    "class": ["Paladin"],
+    "class": [
+      "Paladin"
+    ],
     "type": "attack_save",
     "action_cost": "bonus_action",
     "target_type": "single_enemy",
     "save_stat": "STR",
-    "effect": {"damage": "2d6", "damage_type": "thunder"},
+    "effect": {
+      "damage": "2d6",
+      "damage_type": "thunder"
+    },
     "on_fail_extra": "prone",
     "slot_cost": 1,
     "description": "[Bonus Action] Your weapon rings with thunder! Deals 2d6 thunder damage and knocks the target prone on a failed STR save."
@@ -194,13 +288,20 @@
   "hex": {
     "name": "Hex",
     "level": 1,
-    "class": ["Warlock"],
+    "class": [
+      "Warlock"
+    ],
     "type": "attack_save",
     "action_cost": "bonus_action",
     "target_type": "single_enemy",
     "save_stat": "WIS",
     "auto_apply_condition": "hexed",
-    "effect": {"damage": "1d6", "damage_type": "necrotic", "condition": "hexed", "duration_rounds": 5},
+    "effect": {
+      "damage": "1d6",
+      "damage_type": "necrotic",
+      "condition": "hexed",
+      "duration_rounds": 5
+    },
     "slot_cost": 1,
     "concentration": true,
     "description": "[Bonus Action, Concentration] Place a dark curse on an enemy, dealing 1d6 necrotic damage and causing your attacks against it to deal +1d6 necrotic damage!"
@@ -208,7 +309,9 @@
   "hellish_rebuke": {
     "name": "Hellish Rebuke",
     "level": 1,
-    "class": ["Warlock"],
+    "class": [
+      "Warlock"
+    ],
     "type": "attack_save",
     "action_cost": "bonus_action",
     "target_type": "single_enemy",
@@ -216,31 +319,46 @@
     "half_on_save": true,
     "surface": "fire",
     "upcast_die": "1d10",
-    "effect": {"damage": "2d10", "damage_type": "fire"},
+    "effect": {
+      "damage": "2d10",
+      "damage_type": "fire"
+    },
     "slot_cost": 1,
     "description": "[Bonus Action / Reaction] Point your finger and surround the foe in hellish flames (2d10 fire damage, DEX save for half)."
   },
   "armor_of_agathys": {
     "name": "Armor of Agathys",
     "level": 1,
-    "class": ["Warlock"],
+    "class": [
+      "Warlock"
+    ],
     "type": "buff",
     "action_cost": "action",
     "target_type": "self",
-    "effect": {"condition": "armor_of_agathys", "temp_hp": 5, "ac_bonus": 1, "duration_rounds": 5},
+    "effect": {
+      "condition": "armor_of_agathys",
+      "temp_hp": 5,
+      "ac_bonus": 1,
+      "duration_rounds": 5
+    },
     "slot_cost": 1,
     "description": "A protective magical frost surrounds you, granting +5 Temporary HP (scales +5 per upcast level), +1 AC, and 5 cold retaliation."
   },
   "arms_of_hadar": {
     "name": "Arms of Hadar",
     "level": 1,
-    "class": ["Warlock"],
+    "class": [
+      "Warlock"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "aoe_enemies",
     "save_stat": "STR",
     "half_on_save": true,
-    "effect": {"damage": "2d6", "damage_type": "necrotic"},
+    "effect": {
+      "damage": "2d6",
+      "damage_type": "necrotic"
+    },
     "on_fail_extra": "dazed",
     "slot_cost": 1,
     "description": "[AoE] Tendrils of dark energy erupt from you and batter all nearby enemies for 2d6 necrotic damage and daze them."
@@ -248,7 +366,10 @@
   "burning_hands": {
     "name": "Burning Hands",
     "level": 1,
-    "class": ["Wizard", "Cleric"],
+    "class": [
+      "Wizard",
+      "Cleric"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "aoe_enemies",
@@ -256,31 +377,45 @@
     "half_on_save": true,
     "surface": "fire",
     "upcast_die": "1d6",
-    "effect": {"damage": "3d6", "damage_type": "fire"},
+    "effect": {
+      "damage": "3d6",
+      "damage_type": "fire"
+    },
     "slot_cost": 1,
     "description": "[AoE] A thin sheet of flames shoots forth from your outstretched fingertips, burning all enemies for 3d6 fire damage."
   },
   "inflict_wounds": {
     "name": "Inflict Wounds",
     "level": 1,
-    "class": ["Cleric"],
+    "class": [
+      "Cleric"
+    ],
     "type": "attack_roll",
     "action_cost": "action",
     "target_type": "single_enemy",
     "upcast_die": "1d10",
-    "effect": {"damage": "3d10", "damage_type": "necrotic"},
+    "effect": {
+      "damage": "3d10",
+      "damage_type": "necrotic"
+    },
     "slot_cost": 1,
     "description": "Make a melee spell attack against a creature you can reach. On a hit, the target takes a devastating 3d10 necrotic damage."
   },
   "sleep": {
     "name": "Sleep",
     "level": 1,
-    "class": ["Wizard", "Bard"],
+    "class": [
+      "Wizard",
+      "Bard"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "single_enemy",
     "save_stat": "WIS",
-    "effect": {"condition": "sleeping", "duration_rounds": 2},
+    "effect": {
+      "condition": "sleeping",
+      "duration_rounds": 2
+    },
     "on_fail_extra": "sleeping",
     "slot_cost": 1,
     "description": "Sends a creature into magical slumber for 2 rounds. Sleeping creatures skip their turn and melee hits against them are automatic critical hits!"
@@ -288,14 +423,21 @@
   "thunderwave": {
     "name": "Thunderwave",
     "level": 1,
-    "class": ["Wizard", "Bard", "Cleric"],
+    "class": [
+      "Wizard",
+      "Bard",
+      "Cleric"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "aoe_enemies",
     "save_stat": "CON",
     "half_on_save": true,
     "upcast_die": "1d8",
-    "effect": {"damage": "2d8", "damage_type": "thunder"},
+    "effect": {
+      "damage": "2d8",
+      "damage_type": "thunder"
+    },
     "on_fail_extra": "prone",
     "slot_cost": 1,
     "description": "[AoE] A wave of thunderous force sweeps out from you. Enemies must CON save or take 2d8 thunder damage and be knocked prone."
@@ -303,13 +445,19 @@
   "guiding_bolt": {
     "name": "Guiding Bolt",
     "level": 1,
-    "class": ["Cleric"],
+    "class": [
+      "Cleric"
+    ],
     "type": "attack_roll",
     "action_cost": "action",
     "target_type": "single_enemy",
     "upcast_die": "1d6",
     "on_hit_condition": "guiding_bolt_marked",
-    "effect": {"damage": "4d6", "damage_type": "radiant", "condition": "guiding_bolt_marked"},
+    "effect": {
+      "damage": "4d6",
+      "damage_type": "radiant",
+      "condition": "guiding_bolt_marked"
+    },
     "on_hit_extra": "guiding_bolt_marked",
     "slot_cost": 1,
     "description": "A flash of light streaks toward a creature. On a hit, deals 4d6 radiant damage and grants Advantage on the next attack against it!"
@@ -317,12 +465,19 @@
   "charm_person": {
     "name": "Charm Person",
     "level": 1,
-    "class": ["Bard", "Wizard", "Warlock"],
+    "class": [
+      "Bard",
+      "Wizard",
+      "Warlock"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "single_enemy",
     "save_stat": "WIS",
-    "effect": {"condition": "charmed", "duration_rounds": 3},
+    "effect": {
+      "condition": "charmed",
+      "duration_rounds": 3
+    },
     "on_fail_extra": "charmed",
     "slot_cost": 1,
     "concentration": true,
@@ -331,51 +486,85 @@
   "scorching_ray": {
     "name": "Scorching Ray",
     "level": 2,
-    "class": ["Wizard", "Cleric", "Warlock"],
+    "class": [
+      "Wizard",
+      "Cleric",
+      "Warlock"
+    ],
     "type": "attack_roll",
     "action_cost": "action",
     "target_type": "single_enemy",
     "projectiles": 3,
     "upcast_projectiles": 1,
     "surface": "fire",
-    "effect": {"damage": "2d6", "damage_type": "fire"},
+    "effect": {
+      "damage": "2d6",
+      "damage_type": "fire"
+    },
     "slot_cost": 2,
     "description": "You create three rays of fire and hurl them at your foes (3 separate ranged spell attacks dealing 2d6 fire damage each!)."
   },
   "misty_step": {
     "name": "Misty Step",
     "level": 2,
-    "class": ["Wizard", "Warlock", "Paladin"],
+    "class": [
+      "Wizard",
+      "Warlock",
+      "Paladin"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "self",
-    "effect": {"mobility": "teleport_30ft", "high_ground": true, "grant_high_ground": true, "ac_bonus": 2, "duration_rounds": 2},
+    "effect": {
+      "mobility": "teleport_30ft",
+      "high_ground": true,
+      "grant_high_ground": true,
+      "ac_bonus": 2,
+      "duration_rounds": 2
+    },
     "slot_cost": 2,
     "description": "[Bonus Action] Surrounded by silvery mist, you teleport to high ground! Grants High Ground (+2 ranged attack) and +2 AC."
   },
   "shatter": {
     "name": "Shatter",
     "level": 2,
-    "class": ["Wizard", "Bard", "Warlock", "Cleric"],
+    "class": [
+      "Wizard",
+      "Bard",
+      "Warlock",
+      "Cleric"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "aoe_enemies",
     "save_stat": "CON",
     "half_on_save": true,
     "upcast_die": "1d8",
-    "effect": {"damage": "3d8", "damage_type": "thunder"},
+    "effect": {
+      "damage": "3d8",
+      "damage_type": "thunder"
+    },
     "slot_cost": 2,
     "description": "[AoE] A sudden loud ringing noise erupts, hitting all enemies for 3d8 thunder damage (CON save for half)."
   },
   "hold_person": {
     "name": "Hold Person",
     "level": 2,
-    "class": ["Bard", "Cleric", "Wizard", "Warlock", "Paladin"],
+    "class": [
+      "Bard",
+      "Cleric",
+      "Wizard",
+      "Warlock",
+      "Paladin"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "single_enemy",
     "save_stat": "WIS",
-    "effect": {"condition": "held", "duration_rounds": 3},
+    "effect": {
+      "condition": "held",
+      "duration_rounds": 3
+    },
     "on_fail_extra": "held",
     "slot_cost": 2,
     "concentration": true,
@@ -384,23 +573,35 @@
   "spiritual_weapon": {
     "name": "Spiritual Weapon",
     "level": 2,
-    "class": ["Cleric"],
+    "class": [
+      "Cleric"
+    ],
     "type": "attack_roll",
     "action_cost": "bonus_action",
     "target_type": "single_enemy",
     "upcast_die": "1d8",
-    "effect": {"damage": "1d8+3", "damage_type": "force"},
+    "effect": {
+      "damage": "1d8+3",
+      "damage_type": "force"
+    },
     "slot_cost": 2,
     "description": "[Bonus Action] You create a floating spectral weapon that strikes a foe for 1d8+3 force damage as a bonus action!"
   },
   "invisibility": {
     "name": "Invisibility",
     "level": 2,
-    "class": ["Bard", "Wizard", "Warlock"],
+    "class": [
+      "Bard",
+      "Wizard",
+      "Warlock"
+    ],
     "type": "buff",
     "action_cost": "action",
     "target_type": "self",
-    "effect": {"condition": "invisible", "duration_rounds": 3},
+    "effect": {
+      "condition": "invisible",
+      "duration_rounds": 3
+    },
     "slot_cost": 2,
     "concentration": true,
     "description": "[Concentration] You become invisible! Grants Advantage on your next attack and enemies have Disadvantage attacking you."
@@ -408,30 +609,47 @@
   "mirror_image": {
     "name": "Mirror Image",
     "level": 2,
-    "class": ["Wizard", "Warlock", "Bard"],
+    "class": [
+      "Wizard",
+      "Warlock",
+      "Bard"
+    ],
     "type": "buff",
     "action_cost": "action",
     "target_type": "self",
-    "effect": {"condition": "mirror_image", "ac_bonus": 3, "duration_rounds": 3},
+    "effect": {
+      "condition": "mirror_image",
+      "ac_bonus": 3,
+      "duration_rounds": 3
+    },
     "slot_cost": 2,
     "description": "Three illusory duplicates of yourself appear, confounding attackers (+3 AC for 3 rounds, no concentration required)."
   },
   "prayer_of_healing": {
     "name": "Prayer of Healing",
     "level": 2,
-    "class": ["Cleric", "Paladin"],
+    "class": [
+      "Cleric",
+      "Paladin"
+    ],
     "type": "heal",
     "action_cost": "action",
     "target_type": "all_allies",
     "upcast_die": "1d8",
-    "effect": {"heal": "2d8+3"},
+    "effect": {
+      "heal": "2d8+3"
+    },
     "slot_cost": 2,
     "description": "[Party Heal] Up to six creatures of your choice regain 2d8 + modifier hit points."
   },
   "fireball": {
     "name": "Fireball",
     "level": 3,
-    "class": ["Wizard", "Warlock", "Cleric"],
+    "class": [
+      "Wizard",
+      "Warlock",
+      "Cleric"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "aoe_enemies",
@@ -439,34 +657,47 @@
     "half_on_save": true,
     "surface": "fire",
     "upcast_die": "1d6",
-    "effect": {"damage": "8d6", "damage_type": "fire"},
+    "effect": {
+      "damage": "8d6",
+      "damage_type": "fire"
+    },
     "slot_cost": 3,
     "description": "[AoE Level 3] A bright streak flashes from your pointing finger and blossoms into an explosion of flame, dealing 8d6 fire damage to ALL enemies!"
   },
   "lightning_bolt": {
     "name": "Lightning Bolt",
     "level": 3,
-    "class": ["Wizard"],
+    "class": [
+      "Wizard"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "aoe_enemies",
     "save_stat": "DEX",
     "half_on_save": true,
     "upcast_die": "1d6",
-    "effect": {"damage": "8d6", "damage_type": "lightning"},
+    "effect": {
+      "damage": "8d6",
+      "damage_type": "lightning"
+    },
     "slot_cost": 3,
     "description": "[AoE Level 3] A stroke of lightning forming a 100-foot line blasts all enemies for 8d6 lightning damage (electrifies water)."
   },
   "spirit_guardians": {
     "name": "Spirit Guardians",
     "level": 3,
-    "class": ["Cleric"],
+    "class": [
+      "Cleric"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "aoe_enemies",
     "save_stat": "WIS",
     "half_on_save": true,
-    "effect": {"damage": "3d8", "damage_type": "radiant"},
+    "effect": {
+      "damage": "3d8",
+      "damage_type": "radiant"
+    },
     "on_fail_extra": "slowed",
     "slot_cost": 3,
     "concentration": true,
@@ -475,11 +706,19 @@
   "haste": {
     "name": "Haste",
     "level": 3,
-    "class": ["Wizard", "Paladin"],
+    "class": [
+      "Wizard",
+      "Paladin"
+    ],
     "type": "buff",
     "action_cost": "action",
     "target_type": "self",
-    "effect": {"condition": "hasted", "ac_bonus": 2, "extra_action": 1, "duration_rounds": 3},
+    "effect": {
+      "condition": "hasted",
+      "ac_bonus": 2,
+      "extra_action": 1,
+      "duration_rounds": 3
+    },
     "slot_cost": 3,
     "concentration": true,
     "description": "[Level 3, Concentration] Grants +2 AC and an immediate extra Action! (Best combat buff in Baldur's Gate 3)."
@@ -487,58 +726,91 @@
   "mass_healing_word": {
     "name": "Mass Healing Word",
     "level": 3,
-    "class": ["Cleric", "Bard"],
+    "class": [
+      "Cleric",
+      "Bard"
+    ],
     "type": "heal",
     "action_cost": "bonus_action",
     "target_type": "all_allies",
     "upcast_die": "1d4",
-    "effect": {"heal": "1d4+4"},
+    "effect": {
+      "heal": "1d4+4"
+    },
     "slot_cost": 3,
     "description": "[Bonus Action, Party Heal] A wave of healing energy restores 1d4+4 HP to you and all companions at once!"
   },
   "remove_curse": {
     "name": "Remove Curse",
     "level": 3,
-    "class": ["Cleric", "Wizard", "Paladin", "Warlock"],
+    "class": [
+      "Cleric",
+      "Wizard",
+      "Paladin",
+      "Warlock"
+    ],
     "type": "utility",
     "action_cost": "action",
     "target_type": "self",
-    "effect": {"remove_curse": true},
+    "effect": {
+      "remove_curse": true
+    },
     "slot_cost": 3,
     "description": "At your touch, all curses affecting one creature or object end."
   },
   "shield": {
     "name": "Shield",
     "level": 1,
-    "class": ["Wizard", "Fighter", "Rogue"],
+    "class": [
+      "Wizard",
+      "Fighter",
+      "Rogue"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "self",
-    "effect": {"condition": "shielded", "ac_bonus": 5, "duration_rounds": 2},
+    "effect": {
+      "condition": "shielded",
+      "ac_bonus": 5,
+      "duration_rounds": 2
+    },
     "slot_cost": 1,
     "description": "[Bonus Action / Reaction] An invisible barrier of magical force appears to deflect attacks (+5 AC for 2 rounds)."
   },
   "shield_of_faith": {
     "name": "Shield of Faith",
     "level": 1,
-    "class": ["Cleric", "Paladin"],
+    "class": [
+      "Cleric",
+      "Paladin"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "single_ally",
     "concentration": true,
-    "effect": {"condition": "shielded", "ac_bonus": 2, "duration_rounds": 5},
+    "effect": {
+      "condition": "shielded",
+      "ac_bonus": 2,
+      "duration_rounds": 5
+    },
     "slot_cost": 1,
     "description": "[Bonus Action, Concentration] A shimmering field surrounds a creature of your choice, granting +2 AC."
   },
   "command": {
     "name": "Command",
     "level": 1,
-    "class": ["Cleric", "Paladin"],
+    "class": [
+      "Cleric",
+      "Paladin"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "single_enemy",
     "save_stat": "WIS",
-    "effect": {"condition": "prone", "duration_rounds": 2},
+    "effect": {
+      "condition": "prone",
+      "duration_rounds": 2
+    },
     "on_fail_extra": "prone",
     "slot_cost": 1,
     "description": "You speak a one-word command ('Halt' or 'Grovel') to a creature, forcing it prone on a failed WIS save."
@@ -546,24 +818,44 @@
   "lesser_restoration": {
     "name": "Lesser Restoration",
     "level": 2,
-    "class": ["Bard", "Cleric", "Paladin"],
+    "class": [
+      "Bard",
+      "Cleric",
+      "Paladin"
+    ],
     "type": "heal",
     "action_cost": "bonus_action",
     "target_type": "single_ally",
-    "effect": {"heal": "1d6+3", "cure_conditions": ["poisoned", "paralyzed", "blinded", "dazed"]},
+    "effect": {
+      "heal": "1d6+3",
+      "cure_conditions": [
+        "poisoned",
+        "paralyzed",
+        "blinded",
+        "dazed"
+      ]
+    },
     "slot_cost": 2,
     "description": "You touch a creature and restore 1d6+3 HP while curing poison or debilitating conditions."
   },
   "silence": {
     "name": "Silence",
     "level": 2,
-    "class": ["Bard", "Cleric"],
+    "class": [
+      "Bard",
+      "Cleric"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "aoe_enemies",
     "save_stat": "WIS",
     "concentration": true,
-    "effect": {"damage": "2d4", "damage_type": "thunder", "condition": "dazed", "duration_rounds": 3},
+    "effect": {
+      "damage": "2d4",
+      "damage_type": "thunder",
+      "condition": "dazed",
+      "duration_rounds": 3
+    },
     "on_fail_extra": "dazed",
     "slot_cost": 2,
     "description": "[AoE, Concentration] Creates a sphere of absolute silence, dazing enemy spellcasters."
@@ -571,47 +863,74 @@
   "magic_weapon": {
     "name": "Magic Weapon",
     "level": 2,
-    "class": ["Paladin", "Wizard"],
+    "class": [
+      "Paladin",
+      "Wizard"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "self",
     "concentration": true,
-    "effect": {"condition": "divine_favor", "ac_bonus": 1, "duration_rounds": 5},
+    "effect": {
+      "condition": "divine_favor",
+      "ac_bonus": 1,
+      "duration_rounds": 5
+    },
     "slot_cost": 2,
     "description": "[Bonus Action, Concentration] Imbues your weapon with arcane power (+1d4 damage and +1 AC)."
   },
   "minor_illusion": {
     "name": "Minor Illusion",
     "level": 0,
-    "class": ["Bard", "Wizard", "Warlock", "Rogue"],
+    "class": [
+      "Bard",
+      "Wizard",
+      "Warlock",
+      "Rogue"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "self",
-    "effect": {"condition": "hidden", "duration_rounds": 2},
+    "effect": {
+      "condition": "hidden",
+      "duration_rounds": 2
+    },
     "slot_cost": 0,
     "description": "Create an illusory distraction that grants you Hidden (Advantage on your next attack)."
   },
   "revivify": {
     "name": "Revivify",
     "level": 3,
-    "class": ["Cleric", "Paladin"],
+    "class": [
+      "Cleric",
+      "Paladin"
+    ],
     "type": "heal",
     "action_cost": "action",
     "target_type": "single_ally",
-    "effect": {"heal": "3d8+4"},
+    "effect": {
+      "heal": "3d8+4"
+    },
     "slot_cost": 3,
     "description": "Restores a fallen or gravely wounded ally with a surge of divine life (3d8+4 HP)."
   },
   "hypnotic_pattern": {
     "name": "Hypnotic Pattern",
     "level": 3,
-    "class": ["Bard", "Wizard", "Warlock"],
+    "class": [
+      "Bard",
+      "Wizard",
+      "Warlock"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "aoe_enemies",
     "save_stat": "WIS",
     "concentration": true,
-    "effect": {"condition": "stunned", "duration_rounds": 2},
+    "effect": {
+      "condition": "stunned",
+      "duration_rounds": 2
+    },
     "on_fail_extra": "stunned",
     "slot_cost": 3,
     "description": "[AoE Level 3, Concentration] A twisting pattern of colors incapacitates enemies on a failed WIS save."
@@ -619,14 +938,21 @@
   "hunger_of_hadar": {
     "name": "Hunger of Hadar",
     "level": 3,
-    "class": ["Warlock"],
+    "class": [
+      "Warlock"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "aoe_enemies",
     "save_stat": "DEX",
     "half_on_save": true,
     "concentration": true,
-    "effect": {"damage": "4d6", "damage_type": "cold", "condition": "slowed", "duration_rounds": 3},
+    "effect": {
+      "damage": "4d6",
+      "damage_type": "cold",
+      "condition": "slowed",
+      "duration_rounds": 3
+    },
     "on_fail_extra": "slowed",
     "slot_cost": 3,
     "description": "[AoE Level 3, Concentration] Opens a gateway to the dark void between stars, dealing 4d6 cold/acid damage and slowing all enemies."
@@ -634,120 +960,525 @@
   "counterspell": {
     "name": "Counterspell",
     "level": 3,
-    "class": ["Wizard", "Warlock", "Sorcerer"],
+    "class": [
+      "Wizard",
+      "Warlock",
+      "Sorcerer"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "self",
-    "effect": {"condition": "shielded", "ac_bonus": 4, "duration_rounds": 2},
+    "effect": {
+      "condition": "shielded",
+      "ac_bonus": 4,
+      "duration_rounds": 2
+    },
     "slot_cost": 3,
     "description": "[Reaction / Bonus Action] Disrupts enemy magic and wards you with an arcane barrier (+4 AC for 2 rounds)."
   },
   "guidance": {
     "name": "Guidance",
     "level": 0,
-    "class": ["Cleric", "Druid", "Bard"],
+    "class": [
+      "Cleric",
+      "Druid",
+      "Bard"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "single_ally",
     "concentration": true,
-    "effect": {"condition": "guidance", "bonus_die": "1d4", "duration_rounds": 10},
+    "effect": {
+      "condition": "guidance",
+      "bonus_die": "1d4",
+      "duration_rounds": 10
+    },
     "slot_cost": 0,
     "description": "[Cantrip, Social & Skill Assist] Touch a willing creature to grant +1d4 bonus to their ability and dialogue checks."
   },
   "friends": {
     "name": "Friends",
     "level": 0,
-    "class": ["Bard", "Wizard", "Warlock", "Sorcerer"],
+    "class": [
+      "Bard",
+      "Wizard",
+      "Warlock",
+      "Sorcerer"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "self",
     "concentration": true,
-    "effect": {"condition": "friends_advantage", "social_advantage": true, "duration_rounds": 10},
+    "effect": {
+      "condition": "friends_advantage",
+      "social_advantage": true,
+      "duration_rounds": 10
+    },
     "slot_cost": 0,
     "description": "[Cantrip, Social Charm] Grants Advantage (roll 2d20 take highest) on all Charisma dialogue checks (Persuasion, Deception, Intimidation, Performance)."
   },
   "thaumaturgy": {
     "name": "Thaumaturgy",
     "level": 0,
-    "class": ["Cleric", "Paladin"],
+    "class": [
+      "Cleric",
+      "Paladin"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "self",
-    "effect": {"condition": "thaumaturgy", "social_advantage": true, "duration_rounds": 10},
+    "effect": {
+      "condition": "thaumaturgy",
+      "social_advantage": true,
+      "duration_rounds": 10
+    },
     "slot_cost": 0,
     "description": "[Cantrip, Divine Presence] Booming voice and glowing eyes grant Advantage on Intimidation and Performance checks."
   },
   "speak_with_animals": {
     "name": "Speak with Animals",
     "level": 1,
-    "class": ["Bard", "Druid", "Ranger"],
+    "class": [
+      "Bard",
+      "Druid",
+      "Ranger"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "self",
-    "effect": {"condition": "speak_with_animals", "duration_rounds": 20},
+    "effect": {
+      "condition": "speak_with_animals",
+      "duration_rounds": 20
+    },
     "slot_cost": 1,
     "description": "[BG3 Social Ritual] Comprehend and verbally converse with beasts and animals in any scene to uncover hidden secrets."
   },
   "speak_with_dead": {
     "name": "Speak with Dead",
     "level": 2,
-    "class": ["Bard", "Cleric", "Wizard", "Warlock"],
+    "class": [
+      "Bard",
+      "Cleric",
+      "Wizard",
+      "Warlock"
+    ],
     "type": "buff",
     "action_cost": "action",
     "target_type": "self",
-    "effect": {"condition": "speak_with_dead", "duration_rounds": 10},
+    "effect": {
+      "condition": "speak_with_dead",
+      "duration_rounds": 10
+    },
     "slot_cost": 2,
     "description": "[BG3 Social Ritual] Call forth the spirit of a corpse or ancient skeleton to answer questions about its life, killer, or hidden treasures."
   },
   "detect_thoughts": {
     "name": "Detect Thoughts",
     "level": 2,
-    "class": ["Bard", "Wizard", "Sorcerer", "Warlock"],
+    "class": [
+      "Bard",
+      "Wizard",
+      "Sorcerer",
+      "Warlock"
+    ],
     "type": "buff",
     "action_cost": "bonus_action",
     "target_type": "self",
     "concentration": true,
-    "effect": {"condition": "detect_thoughts", "social_advantage": true, "duration_rounds": 10},
+    "effect": {
+      "condition": "detect_thoughts",
+      "social_advantage": true,
+      "duration_rounds": 10
+    },
     "slot_cost": 2,
     "description": "[BG3 Mind-Reading] Read the surface thoughts and hidden secrets of NPCs during conversation, granting Advantage on Insight and social checks."
   },
   "disguise_self": {
     "name": "Disguise Self",
     "level": 1,
-    "class": ["Bard", "Wizard", "Rogue", "Sorcerer", "Warlock"],
+    "class": [
+      "Bard",
+      "Wizard",
+      "Rogue",
+      "Sorcerer",
+      "Warlock"
+    ],
     "type": "buff",
     "action_cost": "action",
     "target_type": "self",
-    "effect": {"condition": "disguised", "social_advantage": true, "duration_rounds": 20},
+    "effect": {
+      "condition": "disguised",
+      "social_advantage": true,
+      "duration_rounds": 20
+    },
     "slot_cost": 1,
     "description": "[BG3 Social Illusion] Magically alter your appearance, voice, and attire to infiltrate hostile factions or gain Advantage on Deception checks."
   },
   "hunters_mark": {
     "name": "Hunter's Mark",
     "level": 1,
-    "class": ["Ranger"],
+    "class": [
+      "Ranger"
+    ],
     "type": "attack_save",
     "action_cost": "bonus_action",
     "target_type": "single_enemy",
     "save_stat": "WIS",
     "auto_apply_condition": "hexed",
     "concentration": true,
-    "effect": {"damage": "1d6", "damage_type": "piercing", "condition": "hexed", "duration_rounds": 5},
+    "effect": {
+      "damage": "1d6",
+      "damage_type": "piercing",
+      "condition": "hexed",
+      "duration_rounds": 5
+    },
     "slot_cost": 1,
     "description": "[Bonus Action, Concentration] Mark a quarry as your prey, dealing +1d6 extra weapon damage on every hit."
   },
   "entangle": {
     "name": "Entangle",
     "level": 1,
-    "class": ["Druid", "Ranger"],
+    "class": [
+      "Druid",
+      "Ranger"
+    ],
     "type": "attack_save",
     "action_cost": "action",
     "target_type": "aoe_enemies",
     "save_stat": "STR",
     "concentration": true,
-    "effect": {"damage": "1d6", "damage_type": "bludgeoning", "condition": "restrained", "duration_rounds": 3},
+    "effect": {
+      "damage": "1d6",
+      "damage_type": "bludgeoning",
+      "condition": "restrained",
+      "duration_rounds": 3
+    },
     "on_fail_extra": "restrained",
     "slot_cost": 1,
     "description": "[AoE, Concentration] Grasping weeds and vines sprout from the ground, restraining enemies and granting Advantage on attacks against them."
+  },
+  "ice_storm": {
+    "name": "Ice Storm",
+    "level": 4,
+    "class": [
+      "Wizard",
+      "Druid",
+      "Sorcerer"
+    ],
+    "type": "attack_save",
+    "action_cost": "action",
+    "target_type": "aoe_enemies",
+    "save_stat": "DEX",
+    "half_on_save": true,
+    "surface": "ice",
+    "effect": {
+      "damage": "2d8+4d6",
+      "damage_type": "cold"
+    },
+    "slot_cost": 4,
+    "description": "Hail pounds down in a freezing tempest (2d8 bludgeoning + 4d6 cold, half on DEX save) and leaves an icy surface."
+  },
+  "wall_of_fire": {
+    "name": "Wall of Fire",
+    "level": 4,
+    "class": [
+      "Wizard",
+      "Sorcerer",
+      "Druid",
+      "Cleric"
+    ],
+    "type": "attack_save",
+    "action_cost": "action",
+    "target_type": "aoe_enemies",
+    "save_stat": "DEX",
+    "half_on_save": true,
+    "surface": "fire",
+    "concentration": true,
+    "effect": {
+      "damage": "5d8",
+      "damage_type": "fire"
+    },
+    "slot_cost": 4,
+    "description": "A blazing curtain of flame sears enemies for 5d8 fire damage (half on DEX save) and leaves a burning surface."
+  },
+  "blight": {
+    "name": "Blight",
+    "level": 4,
+    "class": [
+      "Wizard",
+      "Warlock",
+      "Sorcerer",
+      "Druid",
+      "Cleric"
+    ],
+    "type": "attack_save",
+    "action_cost": "action",
+    "target_type": "single_enemy",
+    "save_stat": "CON",
+    "half_on_save": true,
+    "effect": {
+      "damage": "8d8",
+      "damage_type": "necrotic"
+    },
+    "slot_cost": 4,
+    "description": "Necromantic energy drains moisture and vitality from a target for 8d8 necrotic damage (half on CON save)."
+  },
+  "greater_invisibility": {
+    "name": "Greater Invisibility",
+    "level": 4,
+    "class": [
+      "Wizard",
+      "Bard",
+      "Sorcerer"
+    ],
+    "type": "buff",
+    "action_cost": "action",
+    "target_type": "self",
+    "concentration": true,
+    "effect": {
+      "condition": "invisible",
+      "duration": 3
+    },
+    "slot_cost": 4,
+    "description": "Become shrouded in powerful invisibility, granting Advantage on attacks and Disadvantage to attackers."
+  },
+  "banishment": {
+    "name": "Banishment",
+    "level": 4,
+    "class": [
+      "Cleric",
+      "Wizard",
+      "Sorcerer",
+      "Warlock",
+      "Paladin"
+    ],
+    "type": "attack_save",
+    "action_cost": "action",
+    "target_type": "single_enemy",
+    "save_stat": "CHA",
+    "concentration": true,
+    "on_fail_extra": "stunned",
+    "effect": {
+      "damage": "3d8",
+      "damage_type": "force"
+    },
+    "slot_cost": 4,
+    "description": "Tear a foe away to another plane (3d8 force and incapacitated/stunned on failed CHA save)."
+  },
+  "dimension_door": {
+    "name": "Dimension Door",
+    "level": 4,
+    "class": [
+      "Wizard",
+      "Bard",
+      "Sorcerer",
+      "Warlock"
+    ],
+    "type": "buff",
+    "action_cost": "action",
+    "target_type": "self",
+    "effect": {
+      "condition": "hidden",
+      "grant_high_ground": true,
+      "duration": 1
+    },
+    "slot_cost": 4,
+    "description": "Teleport instantaneously to an elevated vantage point, gaining High Ground and concealment."
+  },
+  "cone_of_cold": {
+    "name": "Cone of Cold",
+    "level": 5,
+    "class": [
+      "Wizard",
+      "Sorcerer",
+      "Druid"
+    ],
+    "type": "attack_save",
+    "action_cost": "action",
+    "target_type": "aoe_enemies",
+    "save_stat": "CON",
+    "half_on_save": true,
+    "surface": "ice",
+    "effect": {
+      "damage": "8d8",
+      "damage_type": "cold"
+    },
+    "slot_cost": 5,
+    "description": "A blast of glacial air deals 8d8 cold damage to all enemies in a cone (half on CON save)."
+  },
+  "flame_strike": {
+    "name": "Flame Strike",
+    "level": 5,
+    "class": [
+      "Cleric",
+      "Paladin"
+    ],
+    "type": "attack_save",
+    "action_cost": "action",
+    "target_type": "aoe_enemies",
+    "save_stat": "DEX",
+    "half_on_save": true,
+    "surface": "fire",
+    "effect": {
+      "damage": "8d6",
+      "damage_type": "radiant"
+    },
+    "slot_cost": 5,
+    "description": "A vertical column of divine fire roars down for 8d6 radiant/fire damage (half on DEX save)."
+  },
+  "hold_monster": {
+    "name": "Hold Monster",
+    "level": 5,
+    "class": [
+      "Wizard",
+      "Bard",
+      "Sorcerer",
+      "Warlock"
+    ],
+    "type": "attack_save",
+    "action_cost": "action",
+    "target_type": "single_enemy",
+    "save_stat": "WIS",
+    "concentration": true,
+    "on_fail_extra": "held",
+    "effect": {
+      "damage": "1d4",
+      "damage_type": "psychic"
+    },
+    "slot_cost": 5,
+    "description": "Paralyze any creature type with overwhelming mental chains (held/auto-crit on melee hit on failed WIS save)."
+  },
+  "mass_cure_wounds": {
+    "name": "Mass Cure Wounds",
+    "level": 5,
+    "class": [
+      "Bard",
+      "Cleric",
+      "Druid"
+    ],
+    "type": "heal",
+    "action_cost": "action",
+    "target_type": "all_allies",
+    "effect": {
+      "heal": "3d8+5"
+    },
+    "slot_cost": 5,
+    "description": "A wave of healing energy restores 3d8+5 HP to you and your allies."
+  },
+  "destructive_wave": {
+    "name": "Destructive Wave",
+    "level": 5,
+    "class": [
+      "Paladin",
+      "Cleric"
+    ],
+    "type": "attack_save",
+    "action_cost": "action",
+    "target_type": "aoe_enemies",
+    "save_stat": "CON",
+    "half_on_save": true,
+    "on_fail_extra": "prone",
+    "effect": {
+      "damage": "10d6",
+      "damage_type": "thunder"
+    },
+    "slot_cost": 5,
+    "description": "Strike the ground to unleash a 10d6 thunderous/radiant shockwave that knocks enemies prone."
+  },
+  "chain_lightning": {
+    "name": "Chain Lightning",
+    "level": 6,
+    "class": [
+      "Wizard",
+      "Sorcerer"
+    ],
+    "type": "attack_save",
+    "action_cost": "action",
+    "target_type": "aoe_enemies",
+    "save_stat": "DEX",
+    "half_on_save": true,
+    "effect": {
+      "damage": "10d8",
+      "damage_type": "lightning"
+    },
+    "slot_cost": 6,
+    "description": "Bolts of lightning arc between foes, dealing 10d8 lightning damage (half on DEX save)."
+  },
+  "disintegrate": {
+    "name": "Disintegrate",
+    "level": 6,
+    "class": [
+      "Wizard",
+      "Sorcerer"
+    ],
+    "type": "attack_save",
+    "action_cost": "action",
+    "target_type": "single_enemy",
+    "save_stat": "DEX",
+    "effect": {
+      "damage": "10d6+40",
+      "damage_type": "force"
+    },
+    "slot_cost": 6,
+    "description": "A thin green ray of pure annihilation deals 10d6+40 force damage on a failed DEX save."
+  },
+  "heal": {
+    "name": "Heal",
+    "level": 6,
+    "class": [
+      "Cleric",
+      "Druid"
+    ],
+    "type": "heal",
+    "action_cost": "action",
+    "target_type": "self",
+    "effect": {
+      "heal": "70"
+    },
+    "slot_cost": 6,
+    "description": "A surge of positive energy washes through you, restoring 70 HP instantaneously."
+  },
+  "sunbeam": {
+    "name": "Sunbeam",
+    "level": 6,
+    "class": [
+      "Wizard",
+      "Druid",
+      "Sorcerer",
+      "Cleric"
+    ],
+    "type": "attack_save",
+    "action_cost": "action",
+    "target_type": "aoe_enemies",
+    "save_stat": "CON",
+    "half_on_save": true,
+    "concentration": true,
+    "on_fail_extra": "dazed",
+    "effect": {
+      "damage": "6d8",
+      "damage_type": "radiant"
+    },
+    "slot_cost": 6,
+    "description": "A searing beam of brilliant sunlight deals 6d8 radiant damage and blinds/dazes foes."
+  },
+  "globe_of_invulnerability": {
+    "name": "Globe of Invulnerability",
+    "level": 6,
+    "class": [
+      "Wizard",
+      "Sorcerer"
+    ],
+    "type": "buff",
+    "action_cost": "action",
+    "target_type": "self",
+    "concentration": true,
+    "effect": {
+      "condition": "shielded",
+      "ac_bonus": 5,
+      "temp_hp": 25,
+      "duration": 3
+    },
+    "slot_cost": 6,
+    "description": "An immobile shimmering barrier grants +5 AC and 25 Temp HP for 3 rounds."
   }
 }

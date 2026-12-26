@@ -10,7 +10,13 @@ from fastapi import APIRouter, HTTPException
 
 import state_manager
 from api.routers.scene import _require_session
-from api.schemas import LevelUpChoiceRequest, LevelUpChoiceResponse, LevelUpStatusDTO
+from api.schemas import (
+    LearnSpellRequest,
+    LevelUpChoiceRequest,
+    LevelUpChoiceResponse,
+    LevelUpStatusDTO,
+    SwapSpellRequest,
+)
 from api.serializers import serialize_levelup_status, serialize_scene_state
 
 router = APIRouter(prefix="/api/levelup", tags=["levelup"])
@@ -85,4 +91,42 @@ def apply_levelup_choice(req: LevelUpChoiceRequest) -> LevelUpChoiceResponse:
         message_th=msg,
         levelup=levelup_dto,
         state=scene_dto,
+    )
+
+
+@router.post("/learn-spell", response_model=LevelUpChoiceResponse)
+def learn_levelup_spell(req: LearnSpellRequest) -> LevelUpChoiceResponse:
+    char_name, player, world = _require_session()
+    ok, msg = state_manager.pick_levelup_spell(
+        player,
+        spell_id=req.spell_id,
+        is_cantrip=bool(req.is_cantrip),
+    )
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    _persist(char_name, player, world)
+    return LevelUpChoiceResponse(
+        ok=True,
+        message_th=msg,
+        levelup=serialize_levelup_status(char_name, player, world),
+        state=serialize_scene_state(char_name, player, world),
+    )
+
+
+@router.post("/swap-spell", response_model=LevelUpChoiceResponse)
+def swap_levelup_spell(req: SwapSpellRequest) -> LevelUpChoiceResponse:
+    char_name, player, world = _require_session()
+    ok, msg = state_manager.swap_levelup_spell(
+        player,
+        forget_spell_id=req.forget_spell_id,
+        learn_spell_id=req.learn_spell_id,
+    )
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    _persist(char_name, player, world)
+    return LevelUpChoiceResponse(
+        ok=True,
+        message_th=msg,
+        levelup=serialize_levelup_status(char_name, player, world),
+        state=serialize_scene_state(char_name, player, world),
     )

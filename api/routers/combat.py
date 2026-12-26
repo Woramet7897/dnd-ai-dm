@@ -287,25 +287,35 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
         )
         results_to_queue.append(res)
 
-        # BG3 Level 5 Extra Attack for Fighter, Paladin, Barbarian, Swords Bard
+        # BG3 Extra Attack scaling (Lv.5 Fighter/Paladin/Barbarian/Ranger/Monk/Swords/Hexblade, Lv.6 Valour, Lv.11 Fighter 3rd!)
         p_cls = str(player.get("class") or "").strip().lower()
         p_sub = str(player.get("subclass") or "").strip().lower()
         p_lvl = int(player.get("level", 1) or 1)
-        has_extra = p_lvl >= 5 and (
-            p_cls in ("fighter", "paladin", "barbarian") or (p_cls == "bard" and p_sub == "college_of_swords")
-        )
-        if has_extra:
+        extra_count = 0
+        if p_cls == "fighter" and p_lvl >= 11:
+            extra_count = 2
+        elif (
+            (p_lvl >= 5 and (
+                p_cls in ("fighter", "paladin", "barbarian", "ranger", "monk")
+                or (p_cls == "bard" and p_sub == "college_of_swords")
+                or (p_cls == "warlock" and p_sub == "the_hexblade")
+            ))
+            or (p_lvl >= 6 and p_cls == "bard" and p_sub == "college_of_valour")
+        ):
+            extra_count = 1
+        for _ea in range(extra_count):
             second_target = target if int((target.get("hp") or {}).get("current", 0) or 0) > 0 else _find_enemy(cs, None, require_alive=True)
-            if second_target:
-                extra_res = combat_manager.resolve_attack(
-                    player_c,
-                    second_target,
-                    chosen_atk,
-                    combat_state=cs,
-                    use_reckless_attack=req.use_reckless_attack,
-                )
-                extra_res["attack_name"] = f"{chosen_atk.get('name', 'Attack')} (Extra Attack)"
-                results_to_queue.append(extra_res)
+            if not second_target:
+                break
+            extra_res = combat_manager.resolve_attack(
+                player_c,
+                second_target,
+                chosen_atk,
+                combat_state=cs,
+                use_reckless_attack=req.use_reckless_attack,
+            )
+            extra_res["attack_name"] = f"{chosen_atk.get('name', 'Attack')} (Extra Attack)"
+            results_to_queue.append(extra_res)
 
         cs["actions_used"] = int(cs.get("actions_used", 0) or 0) + 1
 

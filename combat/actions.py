@@ -93,14 +93,20 @@ def resolve_attack(
     if is_ranged and target_high_ground:
         has_disadvantage = True
 
-    # Rogue Sneak Attack eligibility check (before advantage/disadvantage cancellation if ally present)
+    # Rogue Sneak Attack eligibility check (Swashbuckler can Sneak Attack solo in melee!)
     has_active_ally = False
     if combat_state and attacker.get("side") == "player":
         has_active_ally = any(c.get("hp", {}).get("current", 0) > 0 for c in combat_state.get("companions", []))
+    is_swashbuckler_solo = (a_class == "rogue" and a_subclass == "swashbuckler" and not is_ranged)
     sneak_attack_eligible = (
         a_class == "rogue"
         and not has_disadvantage
-        and (has_advantage or has_active_ally or any(c in target_conditions for c in ("prone", "restrained", "stunned", "held", "paralyzed", "sleeping", "dazed")))
+        and (
+            is_swashbuckler_solo
+            or has_advantage
+            or has_active_ally
+            or any(c in target_conditions for c in ("prone", "restrained", "stunned", "held", "paralyzed", "sleeping", "dazed"))
+        )
     )
 
     if has_advantage and has_disadvantage:
@@ -117,9 +123,11 @@ def resolve_attack(
     if is_ranged and attacker_high_ground:
         attack_bonus += 2
 
-    # Fighting Style: Archery (+2 to ranged attack rolls)
+    # Fighting Style: Archery (+2 to ranged attack rolls) & Sentinel Feat (+2 melee attack roll)
     fighting_style = attacker.get("fighting_style", real_attacker.get("fighting_style"))
     if is_ranged and fighting_style == "archery":
+        attack_bonus += 2
+    if not is_ranged and "sentinel" in a_feats:
         attack_bonus += 2
 
     # Bless (+1d4) & Bardic Inspiration (+1d6) & Precision Attack (+1d8)
@@ -159,8 +167,12 @@ def resolve_attack(
     if "mirror_image" in target_conditions:
         target_ac += 3
 
-    # Champion Fighter (Lv3+) or Assassin Rogue vs Surprised/Sleeping/Paralyzed
-    crit_threshold = 19 if (a_class == "fighter" and a_subclass == "champion" and a_level >= 3) else 20
+    # Champion Fighter (Lv3+) or Hexblade Warlock (Hexblade's Curse) crit on 19-20
+    has_expanded_crit = (
+        (a_class == "fighter" and a_subclass == "champion" and a_level >= 3)
+        or (a_class == "warlock" and a_subclass == "the_hexblade")
+    )
+    crit_threshold = 19 if has_expanded_crit else 20
     crit = (raw_roll >= crit_threshold) or (
         raw_roll > 1 and ("held" in target_conditions or "paralyzed" in target_conditions or "sleeping" in target_conditions)
     )
@@ -202,28 +214,38 @@ def resolve_attack(
             except ValueError:
                 damage += 1
 
-        # Barbarian Rage bonus (+2 melee damage)
+        # Barbarian Rage bonus (+2 melee damage, +4 for Path of the Giant)
         if not is_ranged and "raging" in attacker_conditions:
-            damage += 2
+            damage += 4 if (a_class == "barbarian" and a_subclass == "path_of_the_giant") else 2
 
-        # Feats: Great Weapon Master (+5 melee) / Sharpshooter (+5 ranged)
+        # Feats: Great Weapon Master (+5 melee) / Sharpshooter (+5 ranged) / Tavern Brawler (+STR melee)
         if not is_ranged and "great_weapon_master" in a_feats:
             damage += 5
         if is_ranged and "sharpshooter" in a_feats:
             damage += 5
+        if not is_ranged and "tavern_brawler" in a_feats:
+            damage += max(1, _get_stat_mod(real_attacker, "STR"))
 
-        # Rogue Sneak Attack (+1d6 at Lv1-2, +2d6 at Lv3-4, +3d6 at Lv5)
+        # Subclass bonus weapon damage hooks
+        if is_ranged and a_class == "fighter" and a_subclass == "arcane_archer":
+            damage += combat_manager.roll_dice("1d6")
+        if a_class == "ranger" and a_subclass in ("swarmkeeper", "beast_master"):
+            damage += combat_manager.roll_dice("1d6")
+        if not is_ranged and a_class == "paladin" and a_subclass == "oathbreaker" and a_level >= 7:
+            damage += max(1, _get_stat_mod(real_attacker, "CHA"))
+
+        # Rogue Sneak Attack (+1d6 per 2 levels up to +6d6 at Lv11+)
         if sneak_attack_eligible:
             sa_dice = (a_level + 1) // 2
             sa_expr = f"{sa_dice * (2 if crit else 1)}d6"
             sneak_attack_damage = combat_manager.roll_dice(sa_expr)
             damage += sneak_attack_damage
 
-        # Paladin Divine Smite (+2d8 radiant damage using a spell slot)
+        # Paladin Divine Smite (+(1+slot)d8 radiant damage using a spell slot 1-6)
         if use_divine_smite and not is_ranged:
             slots = real_attacker.get("spell_slots", attacker.get("spell_slots", {}))
             used_slot_lvl = None
-            for s_lvl in ("1", "2", "3"):
+            for s_lvl in ("1", "2", "3", "4", "5", "6"):
                 if slots.get(s_lvl, {}).get("current", 0) > 0:
                     slots[s_lvl]["current"] -= 1
                     used_slot_lvl = int(s_lvl)
@@ -259,10 +281,14 @@ def resolve_attack(
         if "hexed" in target_conditions:
             damage += combat_manager.roll_dice("1d6")
 
-        # Target physical damage resistance if Raging
+        # Target physical damage resistance if Raging, and Heavy Armor Master (-3 physical)
         dtype = str(attack.get("damage_type", "")).lower()
         if "raging" in target_conditions and dtype in ("slashing", "piercing", "bludgeoning"):
             damage = max(1, damage // 2)
+        real_target = target.get("_player_state", target)
+        t_feats = target.get("feats", real_target.get("feats", []))
+        if not is_ranged and "heavy_armor_master" in t_feats and dtype in ("slashing", "piercing", "bludgeoning"):
+            damage = max(1, damage - 3)
 
         target_hp = target.setdefault("hp", {"current": 1, "max": 1})
         temp_hp = target_hp.get("temp", target.get("temp_hp", 0))

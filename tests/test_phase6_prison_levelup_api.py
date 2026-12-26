@@ -223,7 +223,7 @@ class TestPhase6PrisonLevelUpAPI(unittest.TestCase):
         self.assertEqual(rg.status_code, 200)
         g = rg.json()
         self.assertEqual(len(g["stats"]), 6)
-        self.assertEqual(len(g["feats"]), 6)
+        self.assertEqual(len(g["feats"]), 12)
         self.assertEqual(g["pending_choices"], 2)
 
         # Reject ASI +2 on STR=19 (would exceed 20)

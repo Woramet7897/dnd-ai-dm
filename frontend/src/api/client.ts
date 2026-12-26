@@ -1330,6 +1330,15 @@ export interface FeatOptionDTO {
   already_owned: boolean;
 }
 
+export interface LevelUpSpellOptionDTO {
+  id: string;
+  name: string;
+  level: number;
+  spell_type: string;
+  action_cost: string;
+  description: string;
+}
+
 export interface LevelUpStatusDTO {
   level: number;
   hp_current: number;
@@ -1339,6 +1348,13 @@ export interface LevelUpStatusDTO {
   class_features: string[];
   known_spells: string[];
   pending_choices: number;
+  pending_spell_picks?: number;
+  pending_cantrip_picks?: number;
+  pending_spell_swaps?: number;
+  max_spell_level?: number;
+  available_cantrips?: LevelUpSpellOptionDTO[];
+  available_spells?: LevelUpSpellOptionDTO[];
+  swappable_known_spells?: LevelUpSpellOptionDTO[];
   stats: LevelUpStatOptionDTO[];
   feats: FeatOptionDTO[];
   owned_feats: string[];
@@ -1656,5 +1672,15 @@ export const apiClient = {
     requestJson<LevelUpChoiceResponse>('/api/levelup/apply', {
       method: 'POST',
       body: JSON.stringify(req),
+    }),
+  learnLevelUpSpell: (spell_id: string, is_cantrip = false) =>
+    requestJson<LevelUpChoiceResponse>('/api/levelup/learn-spell', {
+      method: 'POST',
+      body: JSON.stringify({ spell_id, is_cantrip }),
+    }),
+  swapLevelUpSpell: (forget_spell_id: string, learn_spell_id: string) =>
+    requestJson<LevelUpChoiceResponse>('/api/levelup/swap-spell', {
+      method: 'POST',
+      body: JSON.stringify({ forget_spell_id, learn_spell_id }),
     }),
 };

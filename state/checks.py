@@ -386,7 +386,11 @@ def resolve_concentration_check(damage_taken: int, state: Dict[str, Any]) -> Dic
     prof_bonus = state.get("proficiency_bonus", 2)
     prof_contribution = prof_bonus if proficient else 0
 
-    if "war_caster" in state.get("feats", []):
+    is_bladesinger = (
+        str(state.get("class", "")).strip().lower() == "wizard"
+        and str(state.get("subclass", "")).strip().lower() == "bladesinging"
+    )
+    if "war_caster" in state.get("feats", []) or is_bladesinger:
         roll = max(state_manager._roll_d20(), state_manager._roll_d20())
     else:
         roll = state_manager._roll_d20()

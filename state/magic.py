@@ -169,6 +169,16 @@ def resolve_spell_save(
             if extra_dice:
                 for d_expr in extra_dice:
                     damage += state_manager._roll_dice(d_expr)
+            real_c = caster.get("_player_state", caster)
+            c_feats = caster.get("feats", real_c.get("feats", []))
+            c_cls = str(caster.get("class", real_c.get("class", ""))).strip().lower()
+            c_sub = str(caster.get("subclass", real_c.get("subclass", ""))).strip().lower()
+            if "elemental_adept" in c_feats and dtype in ("fire", "cold", "lightning", "thunder", "acid"):
+                damage += 3
+            if c_cls == "sorcerer" and c_sub == "storm_sorcery" and dtype in ("lightning", "thunder"):
+                damage += 2
+            if c_cls == "cleric" and c_sub == "death_domain" and dtype == "necrotic":
+                damage += 2
             _apply_damage_to_target(target, damage, dtype)
 
             if damage > 0 and dtype == "lightning" and combat_state:
@@ -281,12 +291,21 @@ def resolve_spell_attack(
 
     real_p = caster.get("_player_state", caster)
     c_class = str(caster.get("class", real_p.get("class", ""))).strip().lower()
+    c_subclass = str(caster.get("subclass", real_p.get("subclass", ""))).strip().lower()
     c_level = caster.get("level", real_p.get("level", 1))
+    c_feats = caster.get("feats", real_p.get("feats", []))
 
-    # Determine projectile count (Magic Missile = 3, Scorching Ray = 3, Eldritch Blast at Lv5 = 2)
+    if "spell_sniper" in c_feats:
+        to_hit_bonus += 1
+    spell_crit_threshold = 19 if "spell_sniper" in c_feats else 20
+
+    # Determine projectile count (Magic Missile = 3, Scorching Ray = 3, Eldritch Blast: 2 at Lv5, 3 at Lv11)
     proj_count = num_projectiles if num_projectiles is not None else spell.get("projectiles", 1)
-    if spell.get("name") == "Eldritch Blast" and c_level >= 5 and num_projectiles is None:
-        proj_count = 2
+    if spell.get("name") == "Eldritch Blast" and num_projectiles is None:
+        if c_level >= 11:
+            proj_count = 3
+        elif c_level >= 5:
+            proj_count = 2
 
     # Agonizing Blast bonus for Warlocks Lv2+ casting Eldritch Blast
     agonizing_bonus = cast_mod if (spell.get("name") == "Eldritch Blast" and c_class == "warlock" and c_level >= 2) else 0
@@ -317,7 +336,7 @@ def resolve_spell_attack(
                 raw_roll = state_manager._roll_d20()
 
             bless_bonus = state_manager._roll_dice("1d4") if "blessed" in caster_conds else 0
-            crit = (raw_roll == 20) or ("held" in target_conds) or ("paralyzed" in target_conds) or ("sleeping" in target_conds)
+            crit = (raw_roll >= spell_crit_threshold) or ("held" in target_conds) or ("paralyzed" in target_conds) or ("sleeping" in target_conds)
             fumble = (raw_roll == 1)
             total_to_hit = raw_roll + to_hit_bonus + bless_bonus
             if crit:
@@ -340,6 +359,12 @@ def resolve_spell_attack(
             proj_dmg = state_manager._roll_dice(dmg_expr) + agonizing_bonus
             if p_idx == 0 and evocation_bonus > 0:
                 proj_dmg += evocation_bonus
+            if p_idx == 0 and "elemental_adept" in c_feats and dtype in ("fire", "cold", "lightning", "thunder", "acid"):
+                proj_dmg += 3
+            if p_idx == 0 and c_class == "sorcerer" and c_subclass == "storm_sorcery" and dtype in ("lightning", "thunder"):
+                proj_dmg += 2
+            if p_idx == 0 and c_class == "cleric" and c_subclass == "death_domain" and dtype == "necrotic":
+                proj_dmg += 2
             if p_idx == 0 and extra_dice:
                 for d_expr in extra_dice:
                     proj_dmg += state_manager._roll_dice(d_expr)

@@ -16,7 +16,20 @@ from state.currency import SP_PER_GP, _ensure_currency, subtract_currency
 
 logger = logging.getLogger("state_manager")
 
-LEVEL_THRESHOLDS: Dict[int, int] = {1: 0, 2: 300, 3: 900, 4: 2700, 5: 6500}
+LEVEL_THRESHOLDS: Dict[int, int] = {
+    1: 0,
+    2: 300,
+    3: 900,
+    4: 2700,
+    5: 6500,
+    6: 14000,
+    7: 23000,
+    8: 34000,
+    9: 48000,
+    10: 64000,
+    11: 85000,
+    12: 100000,
+}
 
 BG3_FEATS: Dict[str, Dict[str, str]] = {
     "alert": {
@@ -43,6 +56,98 @@ BG3_FEATS: Dict[str, Dict[str, str]] = {
         "name": "Lucky (ดวงมหาโชค)",
         "description": "เพิ่มแต้ม Inspiration สูงสุด +1 และรับ 1 Inspiration ทันที",
     },
+    "tavern_brawler": {
+        "name": "Tavern Brawler (นักสู้ข้างถนน)",
+        "description": "+1 STR (เพดาน 20) และบวก STR mod ซ้ำเข้าดาเมจโจมตีระยะประชิดด้วยมือเปล่า/อาวุธเบาหรือพื้นฐาน",
+    },
+    "sentinel": {
+        "name": "Sentinel (ผู้พิทักษ์ป้อม)",
+        "description": "+2 โบนัสความแม่นยำเมื่อโจมตีระยะประชิด และตรึงศัตรูไม่ให้หนีพ้นง่ายๆ",
+    },
+    "mobile": {
+        "name": "Mobile (คล่องแคล่วว่องไว)",
+        "description": "+10 ft ความเร็วเคลื่อนที่บนแผนที่สนามรบทุกเทิร์น (30 → 40 ft)",
+    },
+    "spell_sniper": {
+        "name": "Spell Sniper (จอมซุ่มยิงเวท)",
+        "description": "+1 โบนัสโจมตีเวท (Spell Attack Roll) และเวทโจมตีติด Critical Hit ที่ 19–20",
+    },
+    "elemental_adept": {
+        "name": "Elemental Adept (จ้าวธาตุ)",
+        "description": "+3 ดาเมจเสริมเมื่อร่ายเวทธาตุไฟ น้ำแข็ง สายฟ้า เสียง หรือกรด (Fire/Cold/Lightning/Thunder/Acid)",
+    },
+    "heavy_armor_master": {
+        "name": "Heavy Armor Master (ปรมาจารย์เกราะหนัก)",
+        "description": "+1 STR (เพดาน 20) และลดความเสียหายกายภาพประชิดที่ได้รับลง 3 แต้ม (ขั้นต่ำ 1)",
+    },
+}
+
+_SUBCLASS_BONUS_SPELLS: Dict[str, List[str]] = {
+    "the_hexblade": ["shield_spell"],
+    "the_archfey": ["charm_person"],
+    "oathbreaker": ["hellish_rebuke", "inflict_wounds", "blight"],
+    "oath_of_the_crown": ["command", "spirit_guardians"],
+    "college_of_glamour": ["command"],
+    "light_domain": ["burning_hands", "fireball", "wall_of_fire"],
+    "death_domain": ["inflict_wounds", "blight"],
+    "tempest_domain": ["thunderwave", "shatter", "ice_storm", "destructive_wave"],
+}
+
+_FULL_CASTER_SLOTS: Dict[int, Dict[str, int]] = {
+    1: {"1": 2},
+    2: {"1": 3},
+    3: {"1": 4, "2": 2},
+    4: {"1": 4, "2": 3},
+    5: {"1": 4, "2": 3, "3": 2},
+    6: {"1": 4, "2": 3, "3": 3},
+    7: {"1": 4, "2": 3, "3": 3, "4": 1},
+    8: {"1": 4, "2": 3, "3": 3, "4": 2},
+    9: {"1": 4, "2": 3, "3": 3, "4": 3, "5": 1},
+    10: {"1": 4, "2": 3, "3": 3, "4": 3, "5": 2},
+    11: {"1": 4, "2": 3, "3": 3, "4": 3, "5": 2, "6": 1},
+    12: {"1": 4, "2": 3, "3": 3, "4": 3, "5": 2, "6": 1},
+}
+
+_HALF_CASTER_SLOTS: Dict[int, Dict[str, int]] = {
+    2: {"1": 2},
+    3: {"1": 3},
+    4: {"1": 3},
+    5: {"1": 4, "2": 2},
+    6: {"1": 4, "2": 2},
+    7: {"1": 4, "2": 3},
+    8: {"1": 4, "2": 3},
+    9: {"1": 4, "2": 3, "3": 2},
+    10: {"1": 4, "2": 3, "3": 2},
+    11: {"1": 4, "2": 3, "3": 3},
+    12: {"1": 4, "2": 3, "3": 3},
+}
+
+_WARLOCK_SLOTS: Dict[int, Dict[str, int]] = {
+    1: {"1": 1},
+    2: {"1": 2},
+    3: {"1": 2, "2": 2},
+    4: {"1": 2, "2": 2},
+    5: {"1": 2, "2": 2, "3": 2},
+    6: {"1": 2, "2": 2, "3": 2},
+    7: {"1": 2, "2": 2, "3": 2, "4": 2},
+    8: {"1": 2, "2": 2, "3": 2, "4": 2},
+    9: {"1": 2, "2": 2, "3": 2, "4": 2, "5": 2},
+    10: {"1": 2, "2": 2, "3": 2, "4": 2, "5": 2},
+    11: {"1": 2, "2": 2, "3": 2, "4": 2, "5": 3},
+    12: {"1": 2, "2": 2, "3": 2, "4": 2, "5": 3},
+}
+
+_THIRD_CASTER_SLOTS: Dict[int, Dict[str, int]] = {
+    3: {"1": 2},
+    4: {"1": 3},
+    5: {"1": 3},
+    6: {"1": 3},
+    7: {"1": 4, "2": 2},
+    8: {"1": 4, "2": 2},
+    9: {"1": 4, "2": 2},
+    10: {"1": 4, "2": 3},
+    11: {"1": 4, "2": 3},
+    12: {"1": 4, "2": 3},
 }
 
 SIGNATURE_LEVEL_UP_SPELLS: Dict[str, Dict[int, List[str]]] = {
@@ -110,16 +215,16 @@ def award_xp(amount: int, state: Dict[str, Any]) -> int:
 
 
 def check_level_up(state: Dict[str, Any]) -> bool:
-    """Check if state["xp_current"] crosses threshold for level + 1 (capped at level 5)."""
+    """Check if state["xp_current"] crosses threshold for level + 1 (capped at level 12)."""
     lvl = state.get("level", 1)
-    if lvl >= 5:
+    if lvl >= 12:
         return False
     threshold = LEVEL_THRESHOLDS.get(lvl + 1, 999999)
     return state.get("xp_current", 0) >= threshold
 
 
 def _sync_class_resources_on_level_up(state: Dict[str, Any], new_lvl: int) -> None:
-    """Update class resources and unlocked features when leveling up."""
+    """Update class resources and unlocked features when leveling up (Lv. 1-12)."""
     cls_id = str(state.get("class", state.get("class_name", "Fighter"))).strip().lower()
     resources = state.setdefault("class_resources", {})
 
@@ -128,14 +233,16 @@ def _sync_class_resources_on_level_up(state: Dict[str, Any], new_lvl: int) -> No
         if new_lvl >= 2:
             resources["action_surge"] = {"current": 1, "max": 1}
         if new_lvl >= 3:
-            resources["superiority_dice"] = {"current": 4, "max": 4}
+            sup_max = 5 if new_lvl >= 7 else 4
+            resources["superiority_dice"] = {"current": sup_max, "max": sup_max}
     elif cls_id == "rogue":
         resources["sneak_attack_dice"] = (new_lvl + 1) // 2
         resources["cunning_action"] = True
     elif cls_id == "wizard":
         resources.setdefault("arcane_recovery", {"current": 1, "max": 1})
     elif cls_id == "cleric":
-        resources.setdefault("channel_divinity", {"current": 1, "max": 1})
+        cd_max = 2 if new_lvl >= 6 else 1
+        resources["channel_divinity"] = {"current": cd_max, "max": cd_max}
     elif cls_id == "bard":
         cha_mod = max(1, get_modifier(state.get("stats", {}).get("CHA", 10)))
         bi = state.setdefault("bardic_inspiration", {"current": cha_mod, "max": cha_mod})
@@ -146,7 +253,7 @@ def _sync_class_resources_on_level_up(state: Dict[str, Any], new_lvl: int) -> No
         resources["lay_on_hands"] = {"current": new_lvl * 5, "max": new_lvl * 5}
         resources.setdefault("channel_oath", {"current": 1, "max": 1})
     elif cls_id == "barbarian":
-        rage_max = 3 if new_lvl >= 3 else 2
+        rage_max = 5 if new_lvl >= 12 else (4 if new_lvl >= 6 else (3 if new_lvl >= 3 else 2))
         resources["rage_charges"] = {"current": rage_max, "max": rage_max}
     elif cls_id == "warlock":
         resources["pact_magic"] = True
@@ -174,23 +281,161 @@ def _sync_class_resources_on_level_up(state: Dict[str, Any], new_lvl: int) -> No
         pass
 
 
+def get_max_unlocked_spell_level(player_state: Dict[str, Any]) -> int:
+    """Return highest spell tier (0-6) the character's class/level can learn."""
+    cls_id = str(player_state.get("class", player_state.get("class_name", ""))).strip().lower()
+    sub_id = str(player_state.get("subclass", "")).strip().lower()
+    lvl = max(1, min(12, int(player_state.get("level", 1) or 1)))
+    if cls_id in ("wizard", "cleric", "bard", "druid", "sorcerer"):
+        cfg = _FULL_CASTER_SLOTS.get(lvl, {})
+        return max((int(k) for k in cfg.keys()), default=1)
+    if cls_id == "warlock":
+        cfg = _WARLOCK_SLOTS.get(lvl, {})
+        return max((int(k) for k in cfg.keys()), default=1)
+    if cls_id in ("paladin", "ranger"):
+        cfg = _HALF_CASTER_SLOTS.get(lvl, {})
+        return max((int(k) for k in cfg.keys()), default=0)
+    if (cls_id == "fighter" and sub_id == "eldritch_knight") or (cls_id == "rogue" and sub_id == "arcane_trickster"):
+        cfg = _THIRD_CASTER_SLOTS.get(lvl, {})
+        return max((int(k) for k in cfg.keys()), default=0)
+    return 0
+
+
+def _load_spell_catalog_safe() -> Dict[str, Any]:
+    try:
+        cat_path = os.path.join(paths.CATALOG_DIR, "spell_catalog.json")
+        with open(cat_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def get_eligible_levelup_spells(
+    player_state: Dict[str, Any],
+    spell_catalog: Optional[Dict[str, Any]] = None,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Return eligible unknown cantrips and leveled spells for manual picking/swapping."""
+    cat = spell_catalog if isinstance(spell_catalog, dict) else _load_spell_catalog_safe()
+    cls_id = str(player_state.get("class", player_state.get("class_name", ""))).strip().lower()
+    sub_id = str(player_state.get("subclass", "")).strip().lower()
+    known = {str(s) for s in (player_state.get("known_spells") or [])}
+    max_lvl = get_max_unlocked_spell_level(player_state)
+
+    # Third-casters learn from the Wizard list
+    match_class = "wizard" if (
+        (cls_id == "fighter" and sub_id == "eldritch_knight")
+        or (cls_id == "rogue" and sub_id == "arcane_trickster")
+    ) else cls_id
+    sub_bonus = set(_SUBCLASS_BONUS_SPELLS.get(sub_id, []))
+
+    cantrips: List[Dict[str, Any]] = []
+    spells: List[Dict[str, Any]] = []
+
+    for sid, entry in cat.items():
+        if not isinstance(entry, dict) or sid in known:
+            continue
+        sp_lvl = int(entry.get("level", 0) or 0)
+        sp_classes = [str(c).strip().lower() for c in (entry.get("class") or [])]
+        is_allowed = (match_class in sp_classes) or (sid in sub_bonus)
+        if not is_allowed:
+            continue
+        item = {
+            "id": sid,
+            "name": str(entry.get("name") or sid.replace("_", " ").title()),
+            "level": sp_lvl,
+            "spell_type": str(entry.get("type") or ""),
+            "action_cost": str(entry.get("action_cost") or "action"),
+            "description": str(entry.get("description") or ""),
+        }
+        if sp_lvl == 0:
+            cantrips.append(item)
+        elif 1 <= sp_lvl <= max_lvl:
+            spells.append(item)
+
+    cantrips.sort(key=lambda x: x["name"])
+    spells.sort(key=lambda x: (x["level"], x["name"]))
+    return {"cantrips": cantrips, "spells": spells}
+
+
+def pick_levelup_spell(
+    player_state: Dict[str, Any],
+    spell_id: str,
+    is_cantrip: bool = False,
+) -> Tuple[bool, str]:
+    """Manually learn one eligible cantrip or leveled spell during level-up."""
+    sid = str(spell_id or "").strip()
+    if not sid:
+        return False, "กรุณาเลือกเวทมนตร์ที่ต้องการเรียนรู้"
+    known = player_state.setdefault("known_spells", [])
+    if sid in known:
+        return False, "ตัวละครเรียนรู้เวทนี้แล้ว"
+
+    eligible = get_eligible_levelup_spells(player_state)
+    pool_key = "cantrips" if is_cantrip else "spells"
+    counter_key = "pending_cantrip_picks" if is_cantrip else "pending_spell_picks"
+    if int(player_state.get(counter_key, 0) or 0) <= 0:
+        label = "Cantrip" if is_cantrip else "เวทมนตร์"
+        return False, f"ไม่มีโควตาเลือก{label}ที่เหลือในขณะนี้"
+
+    match = next((s for s in eligible[pool_key] if s["id"] == sid), None)
+    if not match:
+        return False, "เวทมนตร์นี้ยังไม่พร้อมให้คลาสหรือเลเวลปัจจุบันเรียนรู้"
+
+    known.append(sid)
+    player_state[counter_key] = max(0, int(player_state.get(counter_key, 0) or 0) - 1)
+    return True, f"เรียนรู้เวท {match['name']} เรียบร้อยแล้ว!"
+
+
+def swap_levelup_spell(
+    player_state: Dict[str, Any],
+    forget_spell_id: str,
+    learn_spell_id: str,
+) -> Tuple[bool, str]:
+    """Swap one known leveled spell for another eligible leveled spell (1 swap per level-up)."""
+    if int(player_state.get("pending_spell_swaps", 0) or 0) <= 0:
+        return False, "ไม่มีสิทธิ์เปลี่ยนเวทที่เหลือในเลเวลนี้"
+    old_id = str(forget_spell_id or "").strip()
+    new_id = str(learn_spell_id or "").strip()
+    known = player_state.setdefault("known_spells", [])
+    if not old_id or old_id not in known:
+        return False, "ไม่พบเวทเดิมที่ต้องการเปลี่ยน"
+    if not new_id or new_id in known:
+        return False, "ไม่สามารถเปลี่ยนเป็นเวทที่มีอยู่แล้วได้"
+
+    cat = _load_spell_catalog_safe()
+    old_entry = cat.get(old_id, {})
+    if int(old_entry.get("level", 0) or 0) <= 0:
+        return False, "ไม่สามารถสลับ Cantrip ได้ (เลือกได้เฉพาะเวทระดับ 1 ขึ้นไป)"
+
+    eligible = get_eligible_levelup_spells(player_state, spell_catalog=cat)
+    new_match = next((s for s in eligible["spells"] if s["id"] == new_id), None)
+    if not new_match:
+        return False, "เวทใหม่ไม่อยู่ในรายการที่คลาสหรือเลเวลนี้ใช้ได้"
+
+    idx = known.index(old_id)
+    known[idx] = new_id
+    player_state["pending_spell_swaps"] = max(0, int(player_state.get("pending_spell_swaps", 0) or 0) - 1)
+    old_name = str(old_entry.get("name") or old_id)
+    return True, f"เปลี่ยนเวทจาก {old_name} เป็น {new_match['name']} เรียบร้อยแล้ว!"
+
+
 def apply_level_up(state: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Increments level, updates proficiency_bonus, hit points (max and current),
-    class features/resources, signature spells, and spell slots for spellcasting classes.
-    At Level 4, grants a pending Feat / ASI choice (`pending_level_up_choices`).
+    Increments level (up to Lv.12), updates proficiency_bonus, hit points (max and current),
+    class features/resources, spell slots, and grants manual spell-pick / swap / Feat-ASI quotas.
     """
     if not check_level_up(state):
         return {"leveled_up": False, "level": state.get("level", 1)}
 
     old_lvl = state.get("level", 1)
-    new_lvl = min(5, old_lvl + 1)
+    new_lvl = min(12, old_lvl + 1)
     state["level"] = new_lvl
 
-    state["proficiency_bonus"] = 3 if new_lvl == 5 else 2
+    state["proficiency_bonus"] = 4 if new_lvl >= 9 else (3 if new_lvl >= 5 else 2)
 
     cls_name = state.get("class", state.get("class_name", "Fighter"))
     cls_id = str(cls_name).strip().lower()
+    sub_id = str(state.get("subclass", "")).strip().lower()
     if cls_name in ("Fighter", "Paladin", "Ranger") or cls_id in ("fighter", "paladin", "ranger"):
         hit_die_avg = 6
     elif cls_name == "Barbarian" or cls_id == "barbarian":
@@ -202,59 +447,26 @@ def apply_level_up(state: Dict[str, Any]) -> Dict[str, Any]:
 
     con_mod = get_modifier(state.get("stats", {}).get("CON", 10))
     tough_bonus = 2 if "tough" in state.get("feats", []) else 0
-    draconic_bonus = 1 if (cls_id == "sorcerer" and state.get("subclass") == "draconic_bloodline") else 0
+    draconic_bonus = 1 if (cls_id == "sorcerer" and sub_id == "draconic_bloodline") else 0
     hp_gain = max(1, hit_die_avg + con_mod + tough_bonus + draconic_bonus)
 
     hp = state.setdefault("hp", {"current": 10, "max": 10})
     hp["max"] = hp.get("max", 10) + hp_gain
     hp["current"] = hp.get("current", 10) + hp_gain
 
-    # Full casters: Bard, Cleric, Wizard, Druid, Sorcerer
-    if cls_name in ("Bard", "Cleric", "Wizard", "Druid", "Sorcerer") or cls_id in ("bard", "cleric", "wizard", "druid", "sorcerer"):
-        slots = state.setdefault("spell_slots", {})
-        target_slots_table = {
-            1: {"1": 2},
-            2: {"1": 3},
-            3: {"1": 4, "2": 2},
-            4: {"1": 4, "2": 3},
-            5: {"1": 4, "2": 3, "3": 2},
-        }
-        target_cfg = target_slots_table.get(new_lvl, {"1": 2})
-        for tier_str, target_max in target_cfg.items():
-            curr_info = slots.setdefault(tier_str, {"max": 0, "current": 0})
-            old_max = curr_info.get("max", 0)
-            delta = max(0, target_max - old_max)
-            curr_info["max"] = target_max
-            curr_info["current"] = curr_info.get("current", 0) + delta
-
-    # Half-casters: Paladin, Ranger (unlock/upgrade spell slots at Level 2+)
+    # Spell slot tables Lv.1-12
+    target_cfg: Dict[str, int] = {}
+    if cls_id in ("bard", "cleric", "wizard", "druid", "sorcerer"):
+        target_cfg = _FULL_CASTER_SLOTS.get(new_lvl, {"1": 2})
     elif cls_id in ("paladin", "ranger"):
-        slots = state.setdefault("spell_slots", {})
-        paladin_slots_table = {
-            2: {"1": 2},
-            3: {"1": 3},
-            4: {"1": 3},
-            5: {"1": 4, "2": 2},
-        }
-        target_cfg = paladin_slots_table.get(new_lvl, {})
-        for tier_str, target_max in target_cfg.items():
-            curr_info = slots.setdefault(tier_str, {"max": 0, "current": 0})
-            old_max = curr_info.get("max", 0)
-            delta = max(0, target_max - old_max)
-            curr_info["max"] = target_max
-            curr_info["current"] = curr_info.get("current", 0) + delta
-
-    # Pact Magic: Warlock (recharges on Short Rest; upgrades slot tiers at Lv3 and Lv5)
+        target_cfg = _HALF_CASTER_SLOTS.get(new_lvl, {})
     elif cls_id == "warlock":
+        target_cfg = _WARLOCK_SLOTS.get(new_lvl, {"1": 2})
+    elif (cls_id == "fighter" and sub_id == "eldritch_knight") or (cls_id == "rogue" and sub_id == "arcane_trickster"):
+        target_cfg = _THIRD_CASTER_SLOTS.get(new_lvl, {})
+
+    if target_cfg:
         slots = state.setdefault("spell_slots", {})
-        warlock_slots_table = {
-            1: {"1": 1},
-            2: {"1": 2},
-            3: {"1": 2, "2": 2},
-            4: {"1": 2, "2": 2},
-            5: {"1": 2, "2": 2, "3": 2},
-        }
-        target_cfg = warlock_slots_table.get(new_lvl, {"1": 2})
         for tier_str, target_max in target_cfg.items():
             curr_info = slots.setdefault(tier_str, {"max": 0, "current": 0})
             old_max = curr_info.get("max", 0)
@@ -262,35 +474,34 @@ def apply_level_up(state: Dict[str, Any]) -> Dict[str, Any]:
             curr_info["max"] = target_max
             curr_info["current"] = curr_info.get("current", 0) + delta
 
-    # Eldritch Knight / Arcane Trickster (Lv3+)
-    elif (cls_id == "fighter" and state.get("subclass") == "eldritch_knight" and new_lvl >= 3) or (
-        cls_id == "rogue" and state.get("subclass") == "arcane_trickster" and new_lvl >= 3
-    ):
-        slots = state.setdefault("spell_slots", {})
-        curr_info = slots.setdefault("1", {"max": 0, "current": 0})
-        target_max = 3 if new_lvl >= 4 else 2
-        delta = max(0, target_max - curr_info.get("max", 0))
-        curr_info["max"] = target_max
-        curr_info["current"] = curr_info.get("current", 0) + delta
+    # Manual BG3-style spell picking & swapping (no longer auto-appends signature spells)
+    state.setdefault("known_spells", [])
+    spells_granted = 0
+    cantrips_granted = 0
+    is_third = (cls_id == "fighter" and sub_id == "eldritch_knight") or (cls_id == "rogue" and sub_id == "arcane_trickster")
+    if cls_id in ("wizard", "cleric", "bard", "druid", "sorcerer"):
+        spells_granted = 2
+    elif cls_id == "warlock":
+        spells_granted = 1
+    elif cls_id in ("paladin", "ranger") and new_lvl >= 2:
+        spells_granted = 1
+    elif is_third and new_lvl >= 3:
+        spells_granted = 1
 
-    # Auto-learn signature spells for this level if applicable
-    known = state.setdefault("known_spells", [])
-    sig_for_cls = SIGNATURE_LEVEL_UP_SPELLS.get(cls_id, {}).get(new_lvl, [])
-    learned_now = []
-    if cls_id in ("wizard", "cleric", "bard", "paladin", "warlock", "druid", "sorcerer", "ranger") or (
-        cls_id == "fighter" and state.get("subclass") == "eldritch_knight"
-    ) or (
-        cls_id == "rogue" and state.get("subclass") == "arcane_trickster"
-    ):
-        for sp_id in sig_for_cls:
-            if sp_id not in known:
-                known.append(sp_id)
-                learned_now.append(sp_id)
+    if new_lvl in (4, 10) and (cls_id in ("wizard", "cleric", "bard", "druid", "sorcerer", "warlock") or is_third):
+        cantrips_granted = 1
+
+    if spells_granted > 0:
+        state["pending_spell_picks"] = int(state.get("pending_spell_picks", 0) or 0) + spells_granted
+    if cantrips_granted > 0:
+        state["pending_cantrip_picks"] = int(state.get("pending_cantrip_picks", 0) or 0) + cantrips_granted
+    if get_max_unlocked_spell_level(state) >= 1:
+        state["pending_spell_swaps"] = max(int(state.get("pending_spell_swaps", 0) or 0), 1)
 
     _sync_class_resources_on_level_up(state, new_lvl)
 
-    # At Level 4, grant a Feat / Ability Score Improvement choice
-    if new_lvl == 4:
+    # Grant Feat / Ability Score Improvement at Lv.4, Lv.8, Lv.12 (+ Lv.6 for Fighter!)
+    if new_lvl in (4, 8, 12) or (cls_id == "fighter" and new_lvl == 6):
         state["pending_level_up_choices"] = state.get("pending_level_up_choices", 0) + 1
 
     logger.info(f"apply_level_up: {state.get('name')} reached Level {new_lvl}! HP +{hp_gain} (max={hp['max']}).")
@@ -301,7 +512,9 @@ def apply_level_up(state: Dict[str, Any]) -> Dict[str, Any]:
         "hp_gain":           hp_gain,
         "hp_max":            hp["max"],
         "proficiency_bonus": state["proficiency_bonus"],
-        "spells_learned":    learned_now,
+        "spells_learned":    [],
+        "pending_spell_picks": int(state.get("pending_spell_picks", 0) or 0),
+        "pending_cantrip_picks": int(state.get("pending_cantrip_picks", 0) or 0),
     }
 
 
@@ -357,6 +570,11 @@ def apply_feat_or_asi(
         elif feat_id == "lucky":
             player_state["max_inspiration"] = player_state.get("max_inspiration", 4) + 1
             player_state["inspiration"] = min(player_state["max_inspiration"], player_state.get("inspiration", 0) + 1)
+        elif feat_id in ("tavern_brawler", "heavy_armor_master"):
+            stats = player_state.setdefault("stats", {})
+            stats["STR"] = min(20, int(stats.get("STR", 10) or 10) + 1)
+            import state_manager
+            player_state["ac"] = state_manager._compute_ac(player_state)
 
         if player_state.get("pending_level_up_choices", 0) > 0:
             player_state["pending_level_up_choices"] -= 1

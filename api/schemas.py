@@ -1403,6 +1403,15 @@ class FeatOptionDTO(BaseModel):
     already_owned: bool = False
 
 
+class LevelUpSpellOptionDTO(BaseModel):
+    id: str
+    name: str
+    level: int
+    spell_type: str = ""
+    action_cost: str = "action"
+    description: str = ""
+
+
 class LevelUpStatusDTO(BaseModel):
     level: int
     hp_current: int
@@ -1412,6 +1421,13 @@ class LevelUpStatusDTO(BaseModel):
     class_features: List[str] = Field(default_factory=list)
     known_spells: List[str] = Field(default_factory=list)
     pending_choices: int = 0
+    pending_spell_picks: int = 0
+    pending_cantrip_picks: int = 0
+    pending_spell_swaps: int = 0
+    max_spell_level: int = 0
+    available_cantrips: List[LevelUpSpellOptionDTO] = Field(default_factory=list)
+    available_spells: List[LevelUpSpellOptionDTO] = Field(default_factory=list)
+    swappable_known_spells: List[LevelUpSpellOptionDTO] = Field(default_factory=list)
     stats: List[LevelUpStatOptionDTO] = Field(default_factory=list)
     feats: List[FeatOptionDTO] = Field(default_factory=list)
     owned_feats: List[str] = Field(default_factory=list)
@@ -1423,6 +1439,16 @@ class LevelUpChoiceRequest(BaseModel):
     feat_id: Optional[str] = None
     stat_1: Optional[str] = None
     stat_2: Optional[str] = None
+
+
+class LearnSpellRequest(BaseModel):
+    spell_id: str
+    is_cantrip: bool = False
+
+
+class SwapSpellRequest(BaseModel):
+    forget_spell_id: str
+    learn_spell_id: str
 
 
 class LevelUpChoiceResponse(BaseModel):

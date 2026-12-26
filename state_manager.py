@@ -153,11 +153,15 @@ from state.progression import (
     apply_level_up,
     award_xp,
     check_level_up,
+    get_eligible_levelup_spells,
+    get_max_unlocked_spell_level,
     handle_period_change,
     long_rest,
     perform_short_rest,
+    pick_levelup_spell,
     preview_rest_time,
     resolve_downed_outcome,
+    swap_levelup_spell,
 )
 
 from state.magic import (

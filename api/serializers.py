@@ -64,6 +64,7 @@ from api.schemas import (
     FeatOptionDTO,
     FightingStyleOptionDTO,
     GameSessionDTO,
+    LevelUpSpellOptionDTO,
     LevelUpStatOptionDTO,
     LevelUpStatusDTO,
     NarrativeEntryDTO,
@@ -328,7 +329,11 @@ def serialize_game_session(
 
     bounty = max(0, int(player.get("bounty", 0) or 0))
     is_wanted = bool(player.get("is_wanted", False)) and not is_captive
-    pending_lvl = max(0, int(player.get("pending_level_up_choices", 0) or 0))
+    pending_lvl = (
+        max(0, int(player.get("pending_level_up_choices", 0) or 0))
+        + max(0, int(player.get("pending_spell_picks", 0) or 0))
+        + max(0, int(player.get("pending_cantrip_picks", 0) or 0))
+    )
 
     pending = world.get("pending_narration")
     has_pending = isinstance(pending, dict) and bool(
@@ -1187,13 +1192,14 @@ def build_nat_badge(critical: bool, fumble: bool) -> Optional[str]:
 
 
 def _resolve_race_speed(player: Dict[str, Any]) -> int:
-    """D5: Read movement speed strictly from races_catalog.json (Dwarf/Halfling = 25)."""
+    """D5: Read movement speed strictly from races_catalog.json (Dwarf/Halfling = 25) + Mobile feat (+10 ft)."""
     races_cat = character_creator._load_catalog("races_catalog.json")
     race_key = _norm_key(player.get("race"))
     r_data = races_cat.get(race_key)
-    if isinstance(r_data, dict):
-        return int(r_data.get("speed", 30) or 30)
-    return 30
+    base_spd = int(r_data.get("speed", 30) or 30) if isinstance(r_data, dict) else 30
+    if "mobile" in (player.get("feats") or []):
+        base_spd += 10
+    return base_spd
 
 
 def _build_check_preview_dto(
@@ -2944,7 +2950,7 @@ def serialize_combat_state(
     slots = player.get("spell_slots") if isinstance(player.get("spell_slots"), dict) else {}
     has_smite_slot = any(
         isinstance(slots.get(k), dict) and int(slots[k].get("current", 0) or 0) > 0
-        for k in ("1", "2", "3")
+        for k in ("1", "2", "3", "4", "5", "6")
     )
     sup_pool = (player.get("class_resources") or {}).get("superiority_dice") or {}
     sup_cur = int(sup_pool.get("current", 0) or 0) if isinstance(sup_pool, dict) else 0
@@ -2961,11 +2967,12 @@ def serialize_combat_state(
         can_divine_smite=(cls_id == "paladin" and has_smite_slot),
         can_reckless_attack=(cls_id == "barbarian" and lvl >= 2),
         has_extra_attack=(
-            lvl >= 5
-            and (
-                cls_id in ("fighter", "paladin", "barbarian")
+            (lvl >= 5 and (
+                cls_id in ("fighter", "paladin", "barbarian", "ranger", "monk")
                 or (cls_id == "bard" and sub_id == "college_of_swords")
-            )
+                or (cls_id == "warlock" and sub_id == "the_hexblade")
+            ))
+            or (lvl >= 6 and cls_id == "bard" and sub_id == "college_of_valour")
         ),
         superiority_dice_current=sup_cur,
         superiority_dice_max=sup_max,
@@ -3850,9 +3857,29 @@ def serialize_levelup_status(
     hp_dict = player.get("hp") if isinstance(player.get("hp"), dict) else {}
     spell_cat = character_creator._load_catalog("spell_catalog.json")
     known_spells: List[str] = []
+    swappable_known: List[LevelUpSpellOptionDTO] = []
     for sp_id in (player.get("known_spells") or []):
-        entry = spell_cat.get(str(sp_id), {}) if isinstance(spell_cat, dict) else {}
-        known_spells.append(str(entry.get("name") or str(sp_id).replace("_", " ").title()))
+        sid = str(sp_id)
+        entry = spell_cat.get(sid, {}) if isinstance(spell_cat, dict) else {}
+        sp_name = str(entry.get("name") or sid.replace("_", " ").title())
+        known_spells.append(sp_name)
+        sp_lvl = int(entry.get("level", 0) or 0)
+        if sp_lvl >= 1:
+            swappable_known.append(
+                LevelUpSpellOptionDTO(
+                    id=sid,
+                    name=sp_name,
+                    level=sp_lvl,
+                    spell_type=str(entry.get("type") or ""),
+                    action_cost=str(entry.get("action_cost") or "action"),
+                    description=str(entry.get("description") or ""),
+                )
+            )
+    swappable_known.sort(key=lambda x: (x.level, x.name))
+
+    eligible = state_manager.get_eligible_levelup_spells(player, spell_catalog=spell_cat)
+    avail_cantrips = [LevelUpSpellOptionDTO(**c) for c in eligible["cantrips"]]
+    avail_spells = [LevelUpSpellOptionDTO(**s) for s in eligible["spells"]]
 
     return LevelUpStatusDTO(
         level=int(player.get("level", 1) or 1),
@@ -3863,6 +3890,13 @@ def serialize_levelup_status(
         class_features=[str(f) for f in (player.get("class_features") or [])],
         known_spells=known_spells,
         pending_choices=max(0, int(player.get("pending_level_up_choices", 0) or 0)),
+        pending_spell_picks=max(0, int(player.get("pending_spell_picks", 0) or 0)),
+        pending_cantrip_picks=max(0, int(player.get("pending_cantrip_picks", 0) or 0)),
+        pending_spell_swaps=max(0, int(player.get("pending_spell_swaps", 0) or 0)),
+        max_spell_level=state_manager.get_max_unlocked_spell_level(player),
+        available_cantrips=avail_cantrips,
+        available_spells=avail_spells,
+        swappable_known_spells=swappable_known,
         stats=stat_options,
         feats=feat_options,
         owned_feats=owned_feats,

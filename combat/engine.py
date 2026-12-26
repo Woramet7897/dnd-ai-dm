@@ -35,9 +35,16 @@ def roll_initiative(combatants: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         real_p = c.get("_player_state", c)
         feats = c.get("feats", real_p.get("feats", []))
         feat_bonus = 5 if "alert" in feats else 0
-        c["initiative"] = roll + dex_m + feat_bonus
+        c_cls = str(c.get("class", real_p.get("class", ""))).strip().lower()
+        c_sub = str(c.get("subclass", real_p.get("subclass", ""))).strip().lower()
+        sub_init_bonus = 0
+        if c_cls == "rogue" and c_sub == "swashbuckler":
+            sub_init_bonus += get_modifier(c.get("stats", real_p.get("stats", {})).get("CHA", 10))
+        elif c_cls == "ranger" and c_sub == "gloom_stalker":
+            sub_init_bonus += 3
+        c["initiative"] = roll + dex_m + feat_bonus + sub_init_bonus
         c["_initiative_tiebreak"] = random.random()
-        logger.debug(f"Initiative: {c.get('name')} rolled {roll}+{dex_m}+{feat_bonus}={c['initiative']}")
+        logger.debug(f"Initiative: {c.get('name')} rolled {roll}+{dex_m}+{feat_bonus}+{sub_init_bonus}={c['initiative']}")
 
     combatants.sort(
         key=lambda c: (c["initiative"], _get_dex_mod(c), c["_initiative_tiebreak"]),
@@ -83,6 +90,10 @@ def _player_attacks(player_state: Dict[str, Any]) -> List[Dict[str, Any]]:
     prof = player_state.get("proficiency_bonus", 2)
     str_mod = get_modifier(stats.get("STR", 10))
     dex_mod = get_modifier(stats.get("DEX", 10))
+    cha_mod = get_modifier(stats.get("CHA", 10))
+    p_cls = str(player_state.get("class", "")).strip().lower()
+    p_sub = str(player_state.get("subclass", "")).strip().lower()
+    is_hexblade = (p_cls == "warlock" and p_sub == "the_hexblade")
     fighting_style = player_state.get("fighting_style")
 
     equipped_weapons = []
@@ -95,7 +106,12 @@ def _player_attacks(player_state: Dict[str, Any]) -> List[Dict[str, Any]]:
                 is_finesse = info.get("finesse", False)
                 is_ranged = info.get("ranged", False) or effects.get("ranged", False)
                 is_two_handed = info.get("two_handed", False)
-                stat_mod = dex_mod if is_ranged else (max(str_mod, dex_mod) if is_finesse else str_mod)
+                if is_ranged:
+                    stat_mod = dex_mod
+                elif is_hexblade:
+                    stat_mod = max(str_mod, cha_mod, dex_mod if is_finesse else str_mod)
+                else:
+                    stat_mod = max(str_mod, dex_mod) if is_finesse else str_mod
                 magic_bonus = effects.get("attack_bonus", 0)
                 total_attack_bonus = prof + stat_mod + magic_bonus
 

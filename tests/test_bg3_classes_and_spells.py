@@ -259,6 +259,11 @@ class TestBG3ClassesAndSpells(unittest.TestCase):
         while sm.check_level_up(wizard):
             sm.apply_level_up(wizard)
         self.assertEqual(wizard["level"], 5)
+        self.assertGreater(wizard.get("pending_spell_picks", 0), 0)
+        ok_fb, _ = sm.pick_levelup_spell(wizard, "fireball")
+        ok_hp, _ = sm.pick_levelup_spell(wizard, "hold_person")
+        self.assertTrue(ok_fb)
+        self.assertTrue(ok_hp)
         self.assertIn("fireball", wizard["known_spells"])
         self.assertIn("hold_person", wizard["known_spells"])
 

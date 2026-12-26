@@ -6056,6 +6056,81 @@ button.tag-pill:hover:not(:disabled),
   margin-bottom: 6px;
 }
 
+/* ── Level-Up Spell Picker, Swap & 12-Feat Scroll Grid ──────────────────── */
+
+.levelup-modal--wide {
+  max-width: 820px;
+}
+
+.levelup-scroll-grid {
+  max-height: 310px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.levelup-spells-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.levelup-spell-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.levelup-spell-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.levelup-spell-section__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-gold, #c9a96a);
+}
+
+.levelup-spell-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  background: var(--bg-base);
+}
+
+.levelup-swap-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.levelup-swap-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.levelup-swap-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary, #c9c3b8);
+}
+
+@media (max-width: 640px) {
+  .levelup-swap-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .scene-tool-btn:hover:not(:disabled) {
   border-color: var(--border-gold-muted);
   color: var(--text-heading);
