@@ -4,20 +4,27 @@ import {
   CombatSpellOptionDTO,
   CombatStateDTO,
 } from '../../api/client';
+import { ActionChips } from './ActionChips';
 
 interface CombatActionPanelProps {
   combat: CombatStateDTO;
   selectedTargetId: string | null;
+  selectedActorId?: string;
+  onSelectActor?: (actorId: string) => void;
   busy: boolean;
   onAction: (req: CombatActionRequest) => void;
+  onCompanionAction?: (actionType: 'attack' | 'heal' | 'defend' | 'class_skill') => void;
   onEndTurnClick: () => void;
 }
 
 export function CombatActionPanel({
   combat,
   selectedTargetId,
+  selectedActorId = 'player',
+  onSelectActor,
   busy,
   onAction,
+  onCompanionAction,
   onEndTurnClick,
 }: CombatActionPanelProps) {
   const [weaponIdx, setWeaponIdx] = useState(0);
@@ -32,10 +39,22 @@ export function CombatActionPanel({
   const safeWeaponIdx = Math.min(weaponIdx, Math.max(0, combat.weapons.length - 1));
   const weapon = combat.weapons[safeWeaponIdx];
   const livingEnemies = combat.enemies.filter((e) => !e.downed);
-  const hasLivingTarget = Boolean(selectedTargetId && livingEnemies.some((e) => e.id === selectedTargetId));
+  const selectedEnemy = selectedTargetId
+    ? livingEnemies.find((e) => e.id === selectedTargetId) ?? null
+    : null;
+  const hasLivingTarget = Boolean(selectedEnemy);
   const canAttack = !busy && econ.actions_remaining > 0 && hasLivingTarget;
   const canWeaponAction = canAttack && combat.weapon_actions_available;
   const canShove = !busy && econ.bonus_remaining > 0 && hasLivingTarget;
+
+  const ctrlAlly =
+    selectedActorId !== 'player'
+      ? combat.allies.find((a) => a.id === selectedActorId && !a.downed) ?? null
+      : null;
+
+  const readyAllies = combat.allies.filter((a) => !a.downed && (a.actions_remaining ?? 0) > 0);
+  const allAlliesSpent = combat.allies.every((a) => a.downed || (a.actions_remaining ?? 0) <= 0);
+  const allTeamSpent = econ.actions_remaining <= 0 && allAlliesSpent;
 
   const mods = combat.attack_modifiers;
   const hasModifiers =
@@ -64,331 +83,580 @@ export function CombatActionPanel({
     });
   };
 
+  let guideText = '';
+  if (ctrlAlly) {
+    const actRem = ctrlAlly.actions_remaining ?? 0;
+    if (actRem <= 0) {
+      guideText =
+        econ.actions_remaining > 0
+          ? `${ctrlAlly.name} ใช้ Action แล้ว · สลับกลับไปที่ ${combat.player_name} หรือกด "จบเทิร์น"`
+          : readyAllies.length > 0
+            ? `${ctrlAlly.name} ใช้ Action แล้ว · เลือกสหายที่ยังพร้อม หรือกด "จบเทิร์น"`
+            : `${ctrlAlly.name} ใช้ Action แล้ว · ทุกคนใช้ครบแล้ว กด "จบเทิร์น" ได้เลย`;
+    } else if (!hasLivingTarget) {
+      guideText = `กำลังบังคับ ${ctrlAlly.name} · คลิกเลือกศัตรูด้านบนก่อนโจมตี`;
+    } else {
+      guideText = `กำลังบังคับ ${ctrlAlly.name} · เป้าหมาย: ${selectedEnemy?.name} · เลือกโจมตี สกิลคลาส หรือตั้งรับ`;
+    }
+  } else if (econ.actions_remaining <= 0) {
+    guideText =
+      readyAllies.length > 0
+        ? `${combat.player_name} ใช้ Action แล้ว · สลับไปสั่ง ${readyAllies[0].name} หรือกด "จบเทิร์น" เพื่อให้สหายโจมตีอัตโนมัติ`
+        : `${combat.player_name} ใช้ Action แล้ว · กด "จบเทิร์น" เพื่อเริ่มรอบศัตรู`;
+  } else if (!hasLivingTarget) {
+    guideText = `กำลังบังคับ ${combat.player_name} · คลิกเลือกศัตรูด้านบนก่อนโจมตี`;
+  } else {
+    guideText = `กำลังบังคับ ${combat.player_name} · เป้าหมาย: ${selectedEnemy?.name} · เลือกโจมตี ท่าอาวุธ หรือเวท/ไอเทม`;
+  }
+
   return (
     <section className="combat-panel" aria-label="แผงคำสั่งต่อสู้">
-      {/* Weapon selector if character has multiple weapons */}
-      {combat.weapons.length > 1 && (
-        <div className="combat-weapon-tabs" role="tablist" aria-label="เลือกอาวุธ">
-          {combat.weapons.map((w) => (
+      {/* Unified BG3-style Party Switcher */}
+      {combat.allies.length > 0 && (
+        <div className="combat-party-switcher" role="tablist" aria-label="เลือกตัวละครที่จะบังคับ">
+          <div className="combat-party-switcher__label">เลือกตัวละครที่จะบังคับ:</div>
+          <div className="combat-party-switcher__tabs">
             <button
-              key={w.index}
               type="button"
               role="tab"
-              aria-selected={safeWeaponIdx === w.index}
-              className={`combat-weapon-tab ${safeWeaponIdx === w.index ? 'combat-weapon-tab--active' : ''}`}
-              onClick={() => setWeaponIdx(w.index)}
+              aria-selected={!ctrlAlly}
+              className={`combat-actor-tab ${!ctrlAlly ? 'combat-actor-tab--active' : ''} ${
+                econ.actions_remaining <= 0 ? 'combat-actor-tab--spent' : ''
+              }`}
+              onClick={() => onSelectActor?.('player')}
             >
-              <span>{w.name}</span>
-              <span className="tabular-nums">+{w.attack_bonus} · {w.damage}</span>
+              <span className="combat-actor-tab__top">
+                <span>{combat.player_name} (คุณ)</span>
+                <span
+                  className={`combat-actor-tab__badge ${
+                    econ.actions_remaining <= 0 ? 'combat-actor-tab__badge--spent' : ''
+                  }`}
+                >
+                  {econ.actions_remaining > 0 ? 'Action พร้อม' : 'ใช้ Action แล้ว'}
+                </span>
+              </span>
+              <span className="combat-actor-tab__meta tabular-nums">
+                <span>
+                  HP {combat.player_hp_current}/{combat.player_hp_max} · AC {combat.player_ac}
+                </span>
+                <span>เดิน {econ.movement_ft}ft</span>
+              </span>
             </button>
-          ))}
+
+            {combat.allies.map((ally) => {
+              const isActive = ctrlAlly?.id === ally.id;
+              const actRem = ally.actions_remaining ?? 0;
+              return (
+                <button
+                  key={ally.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  disabled={ally.downed}
+                  className={`combat-actor-tab ${isActive ? 'combat-actor-tab--active' : ''} ${
+                    ally.downed ? 'combat-actor-tab--downed' : actRem <= 0 ? 'combat-actor-tab--spent' : ''
+                  }`}
+                  onClick={() => {
+                    if (!ally.downed) onSelectActor?.(ally.id);
+                  }}
+                >
+                  <span className="combat-actor-tab__top">
+                    <span>{ally.name}</span>
+                    <span
+                      className={`combat-actor-tab__badge ${
+                        ally.downed
+                          ? 'combat-actor-tab__badge--downed'
+                          : actRem <= 0
+                            ? 'combat-actor-tab__badge--spent'
+                            : ''
+                      }`}
+                    >
+                      {ally.downed ? 'ล้มลง' : actRem > 0 ? 'Action พร้อม' : 'ใช้ Action แล้ว'}
+                    </span>
+                  </span>
+                  <span className="combat-actor-tab__meta tabular-nums">
+                    <span>
+                      {ally.class_name || 'สหาย'} Lv.{ally.level ?? 1} · HP {ally.hp_current}/{ally.hp_max}
+                    </span>
+                    <span>AC {ally.ac}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* Real attack modifiers ONLY if character actually possesses them */}
-      {hasModifiers && (
-        <div className="combat-mods-row">
-          {mods.can_divine_smite && !weapon?.ranged && (
-            <label className="combat-mod-check">
-              <input
-                type="checkbox"
-                checked={useDivineSmite}
-                onChange={(e) => setUseDivineSmite(e.target.checked)}
-              />
-              <span>Divine Smite (+2d8 Radiant · 1 Slot)</span>
-            </label>
-          )}
-          {mods.can_reckless_attack && !weapon?.ranged && (
-            <label className="combat-mod-check">
-              <input
-                type="checkbox"
-                checked={useRecklessAttack}
-                onChange={(e) => setUseRecklessAttack(e.target.checked)}
-              />
-              <span>Reckless Attack (ได้เปรียบ Advantage)</span>
-            </label>
-          )}
-          {mods.can_defensive_flourish && (
-            <label className="combat-mod-check">
-              <input
-                type="checkbox"
-                checked={useFlourish}
-                onChange={(e) => setUseFlourish(e.target.checked)}
-              />
-              <span>Defensive Flourish (+1d6 ดาเมจ &amp; +3 AC · เหลือ {mods.bardic_inspiration_current})</span>
-            </label>
-          )}
-          {mods.maneuvers.length > 0 && (
-            <div className="combat-maneuver-group">
-              <span className="combat-maneuver-label">
-                Maneuver ({mods.superiority_dice_current}/{mods.superiority_dice_max}):
-              </span>
-              <select
-                className="slot-select"
-                value={selectedManeuver}
-                onChange={(e) => setSelectedManeuver(e.target.value)}
-                aria-label="เลือก Battle Master Maneuver"
+      {/* Next-Step Guide Bar + Active Economy Chips */}
+      <div className="combat-guide-bar" role="status">
+        <span className="combat-guide-bar__text">{guideText}</span>
+        {!ctrlAlly ? (
+          <ActionChips economy={econ} />
+        ) : (
+          <div className="action-chips" aria-label="ทรัพยากรของสหาย">
+            <span
+              className={`action-chip ${
+                (ctrlAlly.actions_remaining ?? 0) > 0 ? 'action-chip--ready' : 'action-chip--spent'
+              }`}
+            >
+              <span>Action</span>
+              <strong className="tabular-nums">
+                {(ctrlAlly.actions_remaining ?? 0) > 0 ? '✓ พร้อม' : 'ใช้แล้ว'}
+              </strong>
+            </span>
+            <span className="action-chip action-chip--move">
+              <span>เดิน</span>
+              <strong className="tabular-nums">{ctrlAlly.movement_ft ?? 30}ft</strong>
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* ── Companion Controls View ────────────────────────────────────────── */}
+      {ctrlAlly ? (
+        (() => {
+          const actRem = ctrlAlly.actions_remaining ?? 0;
+          const skRem = ctrlAlly.class_skill_remaining ?? 0;
+          const skMax = ctrlAlly.class_skill_max ?? 0;
+          const skNeedsEnemy = ctrlAlly.class_skill_needs_enemy ?? true;
+          const atkDisabled = busy || actRem <= 0 || !hasLivingTarget;
+          const skillDisabled = busy || actRem <= 0 || skRem <= 0 || (skNeedsEnemy && !hasLivingTarget);
+          const healDisabled = busy || actRem <= 0 || (ctrlAlly.heals_remaining ?? 0) <= 0;
+          const defendDisabled = busy || actRem <= 0;
+
+          return (
+            <div className="combat-ally-actions-grid" aria-label={`คำสั่งบังคับ ${ctrlAlly.name}`}>
+              <button
+                type="button"
+                className="btn-gold combat-ally-card-btn"
+                disabled={atkDisabled}
+                aria-disabled={atkDisabled}
+                onClick={() => onCompanionAction?.('attack')}
               >
-                <option value="">ไม่ใช้ (โจมตีปกติ)</option>
-                {mods.maneuvers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.desc})
-                  </option>
-                ))}
-              </select>
+                <span className="combat-ally-card-btn__head">
+                  <span>โจมตี ({ctrlAlly.primary_attack_label || 'อาวุธหลัก'})</span>
+                  <span className="combat-btn-hint">
+                    {actRem <= 0 ? 'Action ใช้แล้ว' : !hasLivingTarget ? 'เลือกศัตรูก่อน' : 'Action'}
+                  </span>
+                </span>
+                <span className="combat-btn-desc">โจมตีศัตรูเป้าหมายด้วยอาวุธที่สวมใส่อยู่</span>
+              </button>
+
+              {skMax > 0 && ctrlAlly.class_skill_name && (
+                <button
+                  type="button"
+                  className="btn-ghost combat-ally-card-btn"
+                  disabled={skillDisabled}
+                  aria-disabled={skillDisabled}
+                  onClick={() => onCompanionAction?.('class_skill')}
+                >
+                  <span className="combat-ally-card-btn__head">
+                    <span>
+                      {ctrlAlly.class_skill_name} ({skRem}/{skMax})
+                    </span>
+                    <span className="combat-btn-hint">
+                      {actRem <= 0
+                        ? 'Action ใช้แล้ว'
+                        : skRem <= 0
+                          ? 'ใช้ครบแล้ว'
+                          : skNeedsEnemy && !hasLivingTarget
+                            ? 'เลือกศัตรูก่อน'
+                            : 'Action'}
+                    </span>
+                  </span>
+                  <span className="combat-btn-desc">{ctrlAlly.class_skill_desc_th}</span>
+                </button>
+              )}
+
+              {ctrlAlly.can_heal && (
+                <button
+                  type="button"
+                  className="btn-ghost combat-ally-card-btn"
+                  disabled={healDisabled}
+                  aria-disabled={healDisabled}
+                  onClick={() => onCompanionAction?.('heal')}
+                >
+                  <span className="combat-ally-card-btn__head">
+                    <span>รักษาพันธมิตร (เหลือ {ctrlAlly.heals_remaining ?? 0})</span>
+                    <span className="combat-btn-hint">
+                      {actRem <= 0
+                        ? 'Action ใช้แล้ว'
+                        : (ctrlAlly.heals_remaining ?? 0) <= 0
+                          ? 'หมดโควตา'
+                          : 'Action'}
+                    </span>
+                  </span>
+                  <span className="combat-btn-desc">ฟื้นฟู HP ให้พันธมิตรที่บาดเจ็บมากที่สุด</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="btn-ghost combat-ally-card-btn"
+                disabled={defendDisabled}
+                aria-disabled={defendDisabled}
+                onClick={() => onCompanionAction?.('defend')}
+              >
+                <span className="combat-ally-card-btn__head">
+                  <span>ตั้งรับ (Dodge)</span>
+                  <span className="combat-btn-hint">{actRem <= 0 ? 'Action ใช้แล้ว' : 'Action'}</span>
+                </span>
+                <span className="combat-btn-desc">ศัตรูโจมตีใส่ {ctrlAlly.name} เสียเปรียบ 1 รอบ</span>
+              </button>
+            </div>
+          );
+        })()
+      ) : (
+        /* ── Player Controls View ──────────────────────────────────────────── */
+        <>
+          {/* Weapon selector if character has multiple weapons */}
+          {combat.weapons.length > 1 && (
+            <div className="combat-weapon-tabs" role="tablist" aria-label="เลือกอาวุธ">
+              {combat.weapons.map((w) => (
+                <button
+                  key={w.index}
+                  type="button"
+                  role="tab"
+                  aria-selected={safeWeaponIdx === w.index}
+                  className={`combat-weapon-tab ${safeWeaponIdx === w.index ? 'combat-weapon-tab--active' : ''}`}
+                  onClick={() => setWeaponIdx(w.index)}
+                >
+                  <span>{w.name}</span>
+                  <span className="tabular-nums">+{w.attack_bonus} · {w.damage}</span>
+                </button>
+              ))}
             </div>
           )}
-        </div>
-      )}
 
-      {/* Primary Attack CTA */}
-      <div className="combat-primary-row">
-        <button
-          type="button"
-          className="btn-gold combat-attack-btn"
-          disabled={!canAttack}
-          aria-disabled={!canAttack}
-          title={
-            econ.actions_remaining <= 0
-              ? 'Action ในเทิร์นนี้ใช้ไปแล้ว'
-              : !hasLivingTarget
-                ? 'เลือกเป้าหมายศัตรูที่ยังมีชีวิตอยู่'
-                : undefined
-          }
-          onClick={handlePrimaryAttack}
-        >
-          <span>โจมตี ({weapon?.name ?? 'Attack'})</span>
-          {weapon && (
-            <span className="combat-attack-btn__meta tabular-nums">
-              +{weapon.attack_bonus} · {weapon.damage}
-              {mods.has_extra_attack ? ' · Extra Attack ×2' : ''}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          className="btn-ghost combat-sec-btn"
-          disabled={!canWeaponAction}
-          aria-disabled={!canWeaponAction}
-          title={
-            !combat.weapon_actions_available
-              ? 'ติดคูลดาวน์ (รีชาร์จเมื่อพักสั้น)'
-              : econ.actions_remaining <= 0
-                ? 'Action ใช้ไปแล้ว'
-                : weapon?.weapon_action_desc
-          }
-          onClick={() =>
-            onAction({
-              action_type: 'weapon_action',
-              target_id: selectedTargetId,
-              weapon_index: safeWeaponIdx,
-            })
-          }
-        >
-          <span>{weapon?.weapon_action_name || 'ท่าไม้ตายอาวุธ'}</span>
-          <span className="combat-btn-hint">
-            {combat.weapon_actions_available ? 'Action' : 'คูลดาวน์'}
-          </span>
-        </button>
-      </div>
-
-      {/* Tactical Bonus Actions + Real Class Abilities */}
-      <div className="combat-secondary-row">
-        <button
-          type="button"
-          className="btn-ghost combat-chip-btn"
-          disabled={!canShove}
-          aria-disabled={!canShove}
-          title={econ.bonus_remaining <= 0 ? 'Bonus Action ใช้ไปแล้ว' : 'ผลักศัตรูถอยหลัง 5 ฟุต (Athletics)'}
-          onClick={() =>
-            onAction({ action_type: 'shove', target_id: selectedTargetId, shove_type: 'push' })
-          }
-        >
-          <span>ผลัก 5 ฟุต</span>
-          <span className="combat-btn-hint">Bonus</span>
-        </button>
-
-        <button
-          type="button"
-          className="btn-ghost combat-chip-btn"
-          disabled={!canShove}
-          aria-disabled={!canShove}
-          title={econ.bonus_remaining <= 0 ? 'Bonus Action ใช้ไปแล้ว' : 'ผลักศัตรูล้มคว่ำ (Prone)'}
-          onClick={() =>
-            onAction({ action_type: 'shove', target_id: selectedTargetId, shove_type: 'prone' })
-          }
-        >
-          <span>ผลักล้มคว่ำ</span>
-          <span className="combat-btn-hint">Bonus</span>
-        </button>
-
-        {combat.class_abilities.map((ab) => {
-          const disabled = busy || !ab.available || (ab.needs_enemy_target && !hasLivingTarget);
-          const costLabel =
-            ab.action_cost === 'free' ? 'Free' : ab.action_cost === 'action' ? 'Action' : 'Bonus';
-          return (
-            <button
-              key={ab.id}
-              type="button"
-              className="btn-ghost combat-chip-btn"
-              disabled={disabled}
-              aria-disabled={disabled}
-              title={disabled ? ab.disabled_reason || ab.description_th : ab.description_th}
-              onClick={() =>
-                onAction({
-                  action_type: 'class_ability',
-                  class_action_id: ab.id,
-                  target_id: ab.needs_enemy_target ? selectedTargetId : undefined,
-                })
-              }
-            >
-              <span>
-                {ab.name}
-                {ab.charges_max !== null && ab.charges_current !== null
-                  ? ` (${ab.charges_current}/${ab.charges_max})`
-                  : ''}
-              </span>
-              <span className="combat-btn-hint">
-                {disabled && ab.disabled_reason ? ab.disabled_reason : costLabel}
-              </span>
-            </button>
-          );
-        })}
-
-        <button
-          type="button"
-          className={`btn-ghost combat-chip-btn ${menuOpen ? 'combat-chip-btn--active' : ''}`}
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((v) => !v)}
-        >
-          <span>{menuLabel}</span>
-          <span className="combat-btn-hint tabular-nums">
-            {combat.has_spells ? combat.spells.length + combat.consumables.length : combat.consumables.length} รายการ
-          </span>
-        </button>
-      </div>
-
-      {/* Expandable Spells / Items Menu */}
-      {menuOpen && (
-        <div className="combat-drawer-menu">
-          <div className="combat-menu-group">
-            <div className="combat-menu-group__title">ไอเทมที่ใช้ในการต่อสู้</div>
-            {combat.consumables.length === 0 ? (
-              <div className="combat-menu-empty">ไม่มีไอเทมที่ใช้ในการต่อสู้</div>
-            ) : (
-              combat.consumables.map((item) => (
-                <div key={item.item_id} className="combat-menu-row">
-                  <div className="combat-menu-row__info">
-                    <div className="combat-menu-row__title">
-                      <span>{item.name} ×{item.quantity}</span>
-                      <span className="tag-pill combat-bonus-pill">Bonus Action</span>
-                    </div>
-                    {item.description_th && (
-                      <div className="combat-menu-row__desc">{item.description_th}</div>
-                    )}
-                    {!item.available && item.disabled_reason && (
-                      <div className="combat-menu-row__reason">{item.disabled_reason}</div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-ghost btn-sm"
-                    disabled={busy || !item.available}
-                    aria-disabled={busy || !item.available}
-                    title={item.disabled_reason || undefined}
-                    onClick={() => onAction({ action_type: 'item', item_id: item.item_id })}
+          {/* Real attack modifiers ONLY if character actually possesses them */}
+          {hasModifiers && (
+            <div className="combat-mods-row">
+              {mods.can_divine_smite && !weapon?.ranged && (
+                <label className="combat-mod-check">
+                  <input
+                    type="checkbox"
+                    checked={useDivineSmite}
+                    onChange={(e) => setUseDivineSmite(e.target.checked)}
+                  />
+                  <span>Divine Smite (+2d8 Radiant · 1 Slot)</span>
+                </label>
+              )}
+              {mods.can_reckless_attack && !weapon?.ranged && (
+                <label className="combat-mod-check">
+                  <input
+                    type="checkbox"
+                    checked={useRecklessAttack}
+                    onChange={(e) => setUseRecklessAttack(e.target.checked)}
+                  />
+                  <span>Reckless Attack (ได้เปรียบ Advantage)</span>
+                </label>
+              )}
+              {mods.can_defensive_flourish && (
+                <label className="combat-mod-check">
+                  <input
+                    type="checkbox"
+                    checked={useFlourish}
+                    onChange={(e) => setUseFlourish(e.target.checked)}
+                  />
+                  <span>Defensive Flourish (+1d6 ดาเมจ &amp; +3 AC · เหลือ {mods.bardic_inspiration_current})</span>
+                </label>
+              )}
+              {mods.maneuvers.length > 0 && (
+                <div className="combat-maneuver-group">
+                  <span className="combat-maneuver-label">
+                    Maneuver ({mods.superiority_dice_current}/{mods.superiority_dice_max}):
+                  </span>
+                  <select
+                    className="slot-select"
+                    value={selectedManeuver}
+                    onChange={(e) => setSelectedManeuver(e.target.value)}
+                    aria-label="เลือก Battle Master Maneuver"
                   >
-                    ใช้
-                  </button>
+                    <option value="">ไม่ใช้ (โจมตีปกติ)</option>
+                    {mods.maneuvers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.desc})
+                      </option>
+                    ))}
+                  </select>
                 </div>
-              ))
-            )}
-          </div>
-
-          {combat.has_spells && (
-            <div className="combat-menu-group">
-              <div className="combat-menu-group__title">เวทมนตร์</div>
-              {combat.spells.length === 0 ? (
-                <div className="combat-menu-empty">ไม่มีเวทมนตร์ที่พร้อมใช้</div>
-              ) : (
-                combat.spells.map((sp) => {
-                  const needsEnemy = sp.target_mode === 'single_enemy' && !hasLivingTarget;
-                  const disabled = busy || !sp.available || needsEnemy;
-                  return (
-                    <div key={sp.spell_id} className="combat-menu-row">
-                      <div className="combat-menu-row__info">
-                        <div className="combat-menu-row__title">
-                          <span>{sp.name}</span>
-                          <span className="tag-pill">
-                            {sp.level === 0 ? 'Cantrip' : `Lv.${sp.level}`}
-                          </span>
-                          <span className="tag-pill combat-bonus-pill">
-                            {sp.action_cost === 'bonus_action' ? 'Bonus Action' : 'Action'}
-                          </span>
-                          {sp.concentration && <span className="tag-pill">สมาธิ</span>}
-                        </div>
-                        {sp.summary && <div className="combat-menu-row__desc">{sp.summary}</div>}
-                        {sp.description_th && (
-                          <div className="combat-menu-row__desc">{sp.description_th}</div>
-                        )}
-                        {!sp.available && sp.disabled_reason && (
-                          <div className="combat-menu-row__reason">{sp.disabled_reason}</div>
-                        )}
-                      </div>
-
-                      <div className="combat-menu-row__actions">
-                        {sp.level > 0 && sp.available_slot_levels.length > 1 && (
-                          <select
-                            className="slot-select"
-                            value={getSlotChoice(sp)}
-                            onChange={(e) =>
-                              setSpellSlotChoice((prev) => ({
-                                ...prev,
-                                [sp.spell_id]: Number(e.target.value),
-                              }))
-                            }
-                            aria-label={`เลือกระดับสล็อตสำหรับ ${sp.name}`}
-                          >
-                            {sp.available_slot_levels.map((lvl) => (
-                              <option key={lvl} value={lvl}>
-                                Slot Lv.{lvl}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        <button
-                          type="button"
-                          className="btn-ghost btn-sm"
-                          disabled={disabled}
-                          aria-disabled={disabled}
-                          title={disabled ? sp.disabled_reason || 'เลือกเป้าหมายศัตรู' : undefined}
-                          onClick={() =>
-                            onAction({
-                              action_type: 'spell',
-                              spell_id: sp.spell_id,
-                              target_id: sp.target_mode === 'self_or_ally' ? undefined : selectedTargetId,
-                              upcast_level: sp.level > 0 ? getSlotChoice(sp) : undefined,
-                            })
-                          }
-                        >
-                          ร่าย
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
               )}
             </div>
           )}
-        </div>
+
+          {/* Primary Attack CTA */}
+          <div className="combat-primary-row">
+            <button
+              type="button"
+              className="btn-gold combat-attack-btn"
+              disabled={!canAttack}
+              aria-disabled={!canAttack}
+              title={
+                econ.actions_remaining <= 0
+                  ? 'Action ในเทิร์นนี้ใช้ไปแล้ว'
+                  : !hasLivingTarget
+                    ? 'เลือกเป้าหมายศัตรูที่ยังมีชีวิตอยู่'
+                    : undefined
+              }
+              onClick={handlePrimaryAttack}
+            >
+              <span>โจมตี ({weapon?.name ?? 'Attack'})</span>
+              <span className="combat-attack-btn__meta tabular-nums">
+                {econ.actions_remaining <= 0
+                  ? 'Action ใช้แล้ว'
+                  : !hasLivingTarget
+                    ? 'คลิกเลือกศัตรูก่อน'
+                    : weapon
+                      ? `+${weapon.attack_bonus} · ${weapon.damage}${mods.has_extra_attack ? ' · Extra Attack ×2' : ''}`
+                      : 'Action'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-ghost combat-sec-btn"
+              disabled={!canWeaponAction}
+              aria-disabled={!canWeaponAction}
+              title={
+                !combat.weapon_actions_available
+                  ? 'ติดคูลดาวน์ (รีชาร์จเมื่อพักสั้น)'
+                  : econ.actions_remaining <= 0
+                    ? 'Action ใช้ไปแล้ว'
+                    : weapon?.weapon_action_desc
+              }
+              onClick={() =>
+                onAction({
+                  action_type: 'weapon_action',
+                  target_id: selectedTargetId,
+                  weapon_index: safeWeaponIdx,
+                })
+              }
+            >
+              <span>{weapon?.weapon_action_name || 'ท่าไม้ตายอาวุธ'}</span>
+              {weapon?.weapon_action_desc && (
+                <span className="combat-btn-desc">{weapon.weapon_action_desc}</span>
+              )}
+              <span className="combat-btn-hint">
+                {!combat.weapon_actions_available
+                  ? 'คูลดาวน์ (พักสั้น)'
+                  : econ.actions_remaining <= 0
+                    ? 'Action ใช้แล้ว'
+                    : 'Action'}
+              </span>
+            </button>
+          </div>
+
+          {/* Tactical Bonus Actions + Real Class Abilities */}
+          <div className="combat-secondary-row">
+            <button
+              type="button"
+              className="btn-ghost combat-chip-btn"
+              disabled={!canShove}
+              aria-disabled={!canShove}
+              title={econ.bonus_remaining <= 0 ? 'Bonus Action ใช้ไปแล้ว' : 'ผลักศัตรูถอยหลัง 5 ฟุต (Athletics)'}
+              onClick={() =>
+                onAction({ action_type: 'shove', target_id: selectedTargetId, shove_type: 'push' })
+              }
+            >
+              <span>ผลัก 5 ฟุต</span>
+              <span className="combat-btn-desc">ดันศัตรูถอยหลัง (Athletics)</span>
+              <span className="combat-btn-hint">
+                {econ.bonus_remaining <= 0 ? 'Bonus ใช้แล้ว' : 'Bonus'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-ghost combat-chip-btn"
+              disabled={!canShove}
+              aria-disabled={!canShove}
+              title={econ.bonus_remaining <= 0 ? 'Bonus Action ใช้ไปแล้ว' : 'ผลักศัตรูล้มคว่ำ (Prone)'}
+              onClick={() =>
+                onAction({ action_type: 'shove', target_id: selectedTargetId, shove_type: 'prone' })
+              }
+            >
+              <span>ผลักล้มคว่ำ</span>
+              <span className="combat-btn-desc">ทำให้ศัตรูล้ม (Prone)</span>
+              <span className="combat-btn-hint">
+                {econ.bonus_remaining <= 0 ? 'Bonus ใช้แล้ว' : 'Bonus'}
+              </span>
+            </button>
+
+            {combat.class_abilities.map((ab) => {
+              const disabled = busy || !ab.available || (ab.needs_enemy_target && !hasLivingTarget);
+              const costLabel =
+                ab.action_cost === 'free' ? 'Free' : ab.action_cost === 'action' ? 'Action' : 'Bonus';
+              return (
+                <button
+                  key={ab.id}
+                  type="button"
+                  className="btn-ghost combat-chip-btn"
+                  disabled={disabled}
+                  aria-disabled={disabled}
+                  title={disabled ? ab.disabled_reason || ab.description_th : ab.description_th}
+                  onClick={() =>
+                    onAction({
+                      action_type: 'class_ability',
+                      class_action_id: ab.id,
+                      target_id: ab.needs_enemy_target ? selectedTargetId : undefined,
+                    })
+                  }
+                >
+                  <span>
+                    {ab.name}
+                    {ab.charges_max !== null && ab.charges_current !== null
+                      ? ` (${ab.charges_current}/${ab.charges_max})`
+                      : ''}
+                  </span>
+                  {ab.description_th && <span className="combat-btn-desc">{ab.description_th}</span>}
+                  <span className="combat-btn-hint">
+                    {disabled && ab.disabled_reason ? ab.disabled_reason : costLabel}
+                  </span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              className={`btn-ghost combat-chip-btn ${menuOpen ? 'combat-chip-btn--active' : ''}`}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <span>{menuLabel}</span>
+              <span className="combat-btn-desc">
+                {combat.has_spells ? 'เปิดรายการร่ายเวทและใช้ของ' : 'เปิดรายการของในสนามรบ'}
+              </span>
+              <span className="combat-btn-hint tabular-nums">
+                {combat.has_spells ? combat.spells.length + combat.consumables.length : combat.consumables.length} รายการ
+              </span>
+            </button>
+          </div>
+
+          {/* Expandable Spells / Items Menu */}
+          {menuOpen && (
+            <div className="combat-drawer-menu">
+              <div className="combat-menu-group">
+                <div className="combat-menu-group__title">ไอเทมที่ใช้ในการต่อสู้</div>
+                {combat.consumables.length === 0 ? (
+                  <div className="combat-menu-empty">ไม่มีไอเทมที่ใช้ในการต่อสู้</div>
+                ) : (
+                  combat.consumables.map((item) => (
+                    <div key={item.item_id} className="combat-menu-row">
+                      <div className="combat-menu-row__info">
+                        <div className="combat-menu-row__title">
+                          <span>{item.name} ×{item.quantity}</span>
+                          <span className="tag-pill combat-bonus-pill">Bonus Action</span>
+                        </div>
+                        {item.description_th && (
+                          <div className="combat-menu-row__desc">{item.description_th}</div>
+                        )}
+                        {!item.available && item.disabled_reason && (
+                          <div className="combat-menu-row__reason">{item.disabled_reason}</div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-ghost btn-sm"
+                        disabled={busy || !item.available}
+                        aria-disabled={busy || !item.available}
+                        title={item.disabled_reason || undefined}
+                        onClick={() => onAction({ action_type: 'item', item_id: item.item_id })}
+                      >
+                        ใช้
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {combat.has_spells && (
+                <div className="combat-menu-group">
+                  <div className="combat-menu-group__title">เวทมนตร์</div>
+                  {combat.spells.length === 0 ? (
+                    <div className="combat-menu-empty">ไม่มีเวทมนตร์ที่พร้อมใช้</div>
+                  ) : (
+                    combat.spells.map((sp) => {
+                      const needsEnemy = sp.target_mode === 'single_enemy' && !hasLivingTarget;
+                      const disabled = busy || !sp.available || needsEnemy;
+                      return (
+                        <div key={sp.spell_id} className="combat-menu-row">
+                          <div className="combat-menu-row__info">
+                            <div className="combat-menu-row__title">
+                              <span>{sp.name}</span>
+                              <span className="tag-pill">
+                                {sp.level === 0 ? 'Cantrip' : `Lv.${sp.level}`}
+                              </span>
+                              <span className="tag-pill combat-bonus-pill">
+                                {sp.action_cost === 'bonus_action' ? 'Bonus Action' : 'Action'}
+                              </span>
+                              {sp.concentration && <span className="tag-pill">สมาธิ</span>}
+                            </div>
+                            {sp.summary && <div className="combat-menu-row__desc">{sp.summary}</div>}
+                            {sp.description_th && (
+                              <div className="combat-menu-row__desc">{sp.description_th}</div>
+                            )}
+                            {!sp.available && sp.disabled_reason && (
+                              <div className="combat-menu-row__reason">{sp.disabled_reason}</div>
+                            )}
+                          </div>
+
+                          <div className="combat-menu-row__actions">
+                            {sp.level > 0 && sp.available_slot_levels.length > 1 && (
+                              <select
+                                className="slot-select"
+                                value={getSlotChoice(sp)}
+                                onChange={(e) =>
+                                  setSpellSlotChoice((prev) => ({
+                                    ...prev,
+                                    [sp.spell_id]: Number(e.target.value),
+                                  }))
+                                }
+                                aria-label={`เลือกระดับสล็อตสำหรับ ${sp.name}`}
+                              >
+                                {sp.available_slot_levels.map((lvl) => (
+                                  <option key={lvl} value={lvl}>
+                                    Slot Lv.{lvl}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            <button
+                              type="button"
+                              className="btn-ghost btn-sm"
+                              disabled={disabled}
+                              aria-disabled={disabled}
+                              title={disabled ? sp.disabled_reason || 'เลือกเป้าหมายศัตรู' : undefined}
+                              onClick={() =>
+                                onAction({
+                                  action_type: 'spell',
+                                  spell_id: sp.spell_id,
+                                  target_id: sp.target_mode === 'self_or_ally' ? undefined : selectedTargetId,
+                                  upcast_level: sp.level > 0 ? getSlotChoice(sp) : undefined,
+                                })
+                              }
+                            >
+                              ร่าย
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
 
-      {/* Bottom bar: D7 reserved slot (NO Flee button), §13.5 reserved slot (NO Parley), and End Turn */}
+      {/* Bottom bar: Shared End Turn + team readiness hint */}
       <div className="combat-footer-row">
-        <div className="combat-reserved-slots" aria-hidden="true">
-          {/* D7: Flee button intentionally omitted until flee rules are approved in combat/. */}
-          {/* §13.5: Parley button intentionally deferred to a later phase. */}
+        <div className="combat-footer-hint">
+          {allTeamSpent
+            ? 'ทุกคนใช้ Action ครบแล้ว กด "จบเทิร์น" ได้เลย'
+            : readyAllies.length > 0
+              ? 'สหายที่ยังไม่ได้สั่งจะโจมตีอัตโนมัติเมื่อจบเทิร์น'
+              : ''}
         </div>
 
         <button

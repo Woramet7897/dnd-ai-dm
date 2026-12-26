@@ -202,6 +202,7 @@ from state.chronicle import (
 
 from state.companions import (
     CLASS_SKILL_PROFICIENCIES,
+    COMPANION_CLASS_SKILLS,
     COMPANION_EQUIP_SLOTS,
     COMPANION_SLOT_LABELS_TH,
     MAX_PARTY_COMPANIONS,
@@ -213,6 +214,7 @@ from state.companions import (
     evaluate_companion_approval_consequences,
     get_companion_approval,
     get_companion_bond_perk,
+    get_companion_class_skill,
     get_companion_record,
     get_party_bond_bonuses,
     recompute_companion_equipment_stats,

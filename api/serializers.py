@@ -3199,6 +3199,7 @@ def serialize_combat_state(
     comp_actions_used = cs.get("companion_actions_used") if isinstance(cs.get("companion_actions_used"), dict) else {}
     comp_mv_used = cs.get("companion_movement_used_ft") if isinstance(cs.get("companion_movement_used_ft"), dict) else {}
     comp_heals_used = cs.get("companion_heals_used") if isinstance(cs.get("companion_heals_used"), dict) else {}
+    comp_skills_used = cs.get("companion_skills_used") if isinstance(cs.get("companion_skills_used"), dict) else {}
     _healer_classes = {"cleric", "bard", "paladin", "druid", "ranger"}
 
     allies_dto: List[CombatAllyDTO] = []
@@ -3213,6 +3214,9 @@ def serialize_combat_state(
         a_can_heal = a_cls in _healer_classes
         a_heal_max = (1 + a_lvl // 3) if a_can_heal else 0
         a_heal_rem = max(0, a_heal_max - int(comp_heals_used.get(aid, 0) or 0))
+        skill_info = state_manager.get_companion_class_skill(a_cls)
+        sk_max = int(skill_info.get("max_uses", 1) or 1)
+        sk_rem = max(0, sk_max - int(comp_skills_used.get(aid, 0) or 0))
         a_atks = a.get("attacks") if isinstance(a.get("attacks"), list) else []
         atk_label = ""
         if a_atks and isinstance(a_atks[0], dict):
@@ -3233,6 +3237,11 @@ def serialize_combat_state(
                 can_heal=a_can_heal,
                 heals_remaining=a_heal_rem,
                 primary_attack_label=atk_label,
+                class_skill_name=str(skill_info.get("name") or ""),
+                class_skill_desc_th=str(skill_info.get("desc_th") or ""),
+                class_skill_remaining=sk_rem,
+                class_skill_max=sk_max,
+                class_skill_needs_enemy=bool(skill_info.get("needs_enemy", True)),
                 conditions=_serialize_conditions(a),
             )
         )

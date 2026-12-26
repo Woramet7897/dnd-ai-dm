@@ -788,6 +788,11 @@ class CombatAllyDTO(BaseModel):
     can_heal: bool = False
     heals_remaining: int = 0
     primary_attack_label: str = ""
+    class_skill_name: str = ""
+    class_skill_desc_th: str = ""
+    class_skill_remaining: int = 0
+    class_skill_max: int = 0
+    class_skill_needs_enemy: bool = True
     conditions: List[CombatConditionDTO] = Field(default_factory=list)
 
 
@@ -972,7 +977,7 @@ class CombatMoveRequest(BaseModel):
 
 class CompanionCombatActionRequest(BaseModel):
     companion_id: str
-    action_type: str  # "attack" | "heal" | "defend"
+    action_type: str  # "attack" | "heal" | "defend" | "class_skill"
     target_id: Optional[str] = None
 
 

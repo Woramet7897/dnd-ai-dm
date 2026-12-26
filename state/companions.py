@@ -110,6 +110,139 @@ COMPANION_SLOT_LABELS_TH: Dict[str, str] = {
     "ring": "แหวน",
 }
 
+COMPANION_CLASS_SKILLS: Dict[str, Dict[str, Any]] = {
+    "fighter": {
+        "id": "second_wind",
+        "name": "Second Wind (ฟื้นพลัง)",
+        "desc_th": "ฟื้นฟู HP ตัวเอง 1d10 + เลเวล",
+        "max_uses": 1,
+        "needs_enemy": False,
+        "effect_kind": "self_heal",
+    },
+    "barbarian": {
+        "id": "reckless_strike",
+        "name": "Reckless Strike (ฟาดสุดแรง)",
+        "desc_th": "โจมตีได้เปรียบ (Advantage) + ดาเมจเสริม +2",
+        "max_uses": 2,
+        "needs_enemy": True,
+        "effect_kind": "power_attack",
+        "bonus_damage": "1d4+2",
+        "advantage": True,
+    },
+    "rogue": {
+        "id": "sneak_strike",
+        "name": "Sneak Strike (ลอบแทงจุดตาย)",
+        "desc_th": "โจมตีแม่นยำพร้อมดาเมจเสริม +1d6",
+        "max_uses": 2,
+        "needs_enemy": True,
+        "effect_kind": "power_attack",
+        "bonus_damage": "1d6",
+    },
+    "ranger": {
+        "id": "hunters_shot",
+        "name": "Hunter's Shot (ยิงจุดอ่อน)",
+        "desc_th": "โจมตีแม่นขึ้น +2 พร้อมดาเมจเสริม +1d6",
+        "max_uses": 2,
+        "needs_enemy": True,
+        "effect_kind": "power_attack",
+        "bonus_damage": "1d6",
+        "attack_bonus_extra": 2,
+    },
+    "paladin": {
+        "id": "sacred_smite",
+        "name": "Sacred Smite (ดาบศักดิ์สิทธิ์)",
+        "desc_th": "โจมตีเสริมพลังแสง +2d8 Radiant",
+        "max_uses": 1,
+        "needs_enemy": True,
+        "effect_kind": "power_attack",
+        "bonus_damage": "2d8",
+        "bonus_damage_type": "radiant",
+    },
+    "monk": {
+        "id": "flurry_of_blows",
+        "name": "Flurry of Blows (หมัดรัว)",
+        "desc_th": "ออกหมัดโจมตีต่อเนื่อง 2 ครั้ง",
+        "max_uses": 2,
+        "needs_enemy": True,
+        "effect_kind": "flurry",
+    },
+    "wizard": {
+        "id": "arcane_bolt",
+        "name": "Arcane Bolt (ศรเวทมนตร์)",
+        "desc_th": "ยิงพลังเวทระยะไกล 2d6 + INT (Force)",
+        "max_uses": 2,
+        "needs_enemy": True,
+        "effect_kind": "spell_bolt",
+        "damage": "2d6",
+        "damage_type": "force",
+        "cast_stat": "INT",
+    },
+    "sorcerer": {
+        "id": "chaos_bolt",
+        "name": "Chaos Bolt (สายฟ้าโกลาหล)",
+        "desc_th": "ยิงพลังเวทระยะไกล 2d6 + CHA (Lightning)",
+        "max_uses": 2,
+        "needs_enemy": True,
+        "effect_kind": "spell_bolt",
+        "damage": "2d6",
+        "damage_type": "lightning",
+        "cast_stat": "CHA",
+    },
+    "warlock": {
+        "id": "eldritch_blast",
+        "name": "Eldritch Blast (ลำแสงต้องสาป)",
+        "desc_th": "ยิงลำแสงระยะไกล 1d10 + CHA (Force)",
+        "max_uses": 3,
+        "needs_enemy": True,
+        "effect_kind": "spell_bolt",
+        "damage": "1d10",
+        "damage_type": "force",
+        "cast_stat": "CHA",
+    },
+    "cleric": {
+        "id": "guiding_bolt",
+        "name": "Guiding Bolt (ศรแสงศักดิ์สิทธิ์)",
+        "desc_th": "ยิงแสงระยะไกล 2d6 + WIS (Radiant)",
+        "max_uses": 2,
+        "needs_enemy": True,
+        "effect_kind": "spell_bolt",
+        "damage": "2d6",
+        "damage_type": "radiant",
+        "cast_stat": "WIS",
+    },
+    "bard": {
+        "id": "vicious_mockery",
+        "name": "Vicious Mockery (วาจาเสียดแทง)",
+        "desc_th": "โจมตีจิตใจ 1d6 + CHA (Psychic) และทำให้ศัตรูสับสน",
+        "max_uses": 2,
+        "needs_enemy": True,
+        "effect_kind": "spell_bolt",
+        "damage": "1d6",
+        "damage_type": "psychic",
+        "cast_stat": "CHA",
+        "applies_condition": "dazed",
+    },
+    "druid": {
+        "id": "entangling_thorns",
+        "name": "Entangling Thorns (หนามพันธนาการ)",
+        "desc_th": "โจมตี 1d8 + WIS (Piercing) และตรึงศัตรู (Restrained)",
+        "max_uses": 2,
+        "needs_enemy": True,
+        "effect_kind": "spell_bolt",
+        "damage": "1d8",
+        "damage_type": "piercing",
+        "cast_stat": "WIS",
+        "applies_condition": "restrained",
+    },
+}
+
+
+def get_companion_class_skill(class_key: str) -> Dict[str, Any]:
+    """Return a copy of the class combat skill definition for a party companion."""
+    key = str(class_key or "").strip().lower()
+    skill = COMPANION_CLASS_SKILLS.get(key) or COMPANION_CLASS_SKILLS["fighter"]
+    return dict(skill)
+
 
 def _mirror_companion_to_generated(world_state: Optional[Dict[str, Any]], comp: Dict[str, Any]) -> None:
     """Keep generated_npcs[cid] aligned with party companion progression/gear."""

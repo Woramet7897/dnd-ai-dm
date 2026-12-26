@@ -499,6 +499,15 @@ a:focus-visible {
   white-space: nowrap;
 }
 
+.btn-gold:disabled,
+.btn-gold[aria-disabled='true'] {
+  background-color: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
 .btn-ghost {
   min-height: 44px;
   padding: 8px 14px;
@@ -508,6 +517,14 @@ a:focus-visible {
   color: var(--text-muted);
   font-size: 13px;
   white-space: nowrap;
+}
+
+.btn-ghost:disabled,
+.btn-ghost[aria-disabled='true'] {
+  opacity: 0.44;
+  border-style: dashed;
+  color: var(--text-muted);
+  cursor: not-allowed;
 }
 
 .btn-danger-outline {
@@ -3227,6 +3244,175 @@ button.tag-pill:hover:not(:disabled),
 .combat-btn-hint {
   font-size: 11px;
   color: var(--text-muted);
+}
+
+.combat-btn-desc {
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--text-muted);
+  white-space: normal;
+  text-align: left;
+}
+
+.btn-gold:not(:disabled):not([aria-disabled='true']) .combat-btn-hint,
+.btn-gold:not(:disabled):not([aria-disabled='true']) .combat-btn-desc {
+  color: var(--accent-ink);
+  opacity: 0.8;
+}
+
+.combat-sec-btn .combat-btn-desc,
+.combat-attack-btn .combat-btn-desc {
+  text-align: center;
+}
+
+.combat-party-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.combat-party-switcher__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.combat-party-switcher__tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+
+.combat-actor-tab {
+  min-height: 54px;
+  padding: 8px 12px;
+  background-color: var(--bg-base);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.combat-actor-tab--active {
+  border-color: var(--accent-gold);
+  background-color: rgba(201, 169, 106, 0.12);
+}
+
+.combat-actor-tab--spent {
+  opacity: 0.72;
+}
+
+.combat-actor-tab--downed {
+  opacity: 0.42;
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.combat-actor-tab__top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.combat-actor-tab__meta {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.combat-actor-tab__badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background-color: rgba(111, 180, 128, 0.16);
+  color: var(--color-safe);
+  white-space: nowrap;
+}
+
+.combat-actor-tab__badge--spent {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+}
+
+.combat-actor-tab__badge--downed {
+  background-color: var(--bg-error);
+  color: var(--color-hp);
+}
+
+.combat-guide-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background-color: rgba(201, 169, 106, 0.08);
+  border: 1px solid var(--border-gold-muted);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.combat-guide-bar__text {
+  line-height: 1.45;
+}
+
+.combat-ally-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.combat-ally-card-btn {
+  min-height: 68px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  text-align: left;
+  white-space: normal;
+}
+
+.combat-ally-card-btn__head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.combat-footer-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+@media (max-width: 767px) {
+  .combat-ally-actions-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .combat-drawer-menu {

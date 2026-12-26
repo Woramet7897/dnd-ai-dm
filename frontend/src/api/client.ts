@@ -728,6 +728,11 @@ export interface CombatAllyDTO {
   can_heal?: boolean;
   heals_remaining?: number;
   primary_attack_label?: string;
+  class_skill_name?: string;
+  class_skill_desc_th?: string;
+  class_skill_remaining?: number;
+  class_skill_max?: number;
+  class_skill_needs_enemy?: boolean;
   conditions: CombatConditionDTO[];
 }
 
@@ -1732,7 +1737,7 @@ export const apiClient = {
     }),
   performCompanionCombatAction: (
     companion_id: string,
-    action_type: 'attack' | 'heal' | 'defend',
+    action_type: 'attack' | 'heal' | 'defend' | 'class_skill',
     target_id?: string | null,
   ) =>
     requestJson<CombatActionResponse>('/api/combat/companion-action', {

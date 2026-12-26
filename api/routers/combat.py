@@ -9,6 +9,7 @@ Enforces:
 - §9.3 & §9.6: Immediately call combat_manager.end_combat(world) on any outcome so SideRail unlocks.
 """
 
+import copy
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -601,7 +602,7 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
                 target = alt
             atk_res = combat_manager.resolve_attack(comp, target, combat_state=cs)
             results.append(atk_res)
-            msgs.append(format_combat_event_th(atk_res))
+            msgs.append(format_combat_event_th(atk_res)[0])
             bp = combat_manager.check_and_trigger_boss_phase(target, cs)
             if bp and bp.get("message_th"):
                 msgs.append(str(bp["message_th"]))
@@ -655,8 +656,148 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
         actions_used[cid] = 1
         msg_th = f"{comp_name} ตั้งท่าป้องกัน (Dodge) — ศัตรูโจมตีเสียเปรียบ 1 รอบ"
 
+    elif action_type == "class_skill":
+        cls_key = state_manager.companion_class_key(comp)
+        skill = state_manager.get_companion_class_skill(cls_key)
+        skills_used = cs.setdefault("companion_skills_used", {})
+        max_uses = int(skill.get("max_uses", 1) or 1)
+        if int(skills_used.get(cid, 0) or 0) >= max_uses:
+            raise HTTPException(status_code=400, detail=f"ใช้ {skill['name']} ครบโควตาในไฟต์นี้แล้ว")
+
+        effect_kind = str(skill.get("effect_kind") or "self_heal")
+        sk_name = str(skill.get("name") or "Class Skill")
+        lvl = max(1, int(comp.get("level", 1) or 1))
+        stats = comp.get("stats") if isinstance(comp.get("stats"), dict) else {}
+        prof = int(comp.get("proficiency_bonus") or (4 if lvl >= 9 else (3 if lvl >= 5 else 2)))
+
+        if effect_kind == "self_heal":
+            healed = max(1, state_manager._roll_dice("1d10") + lvl)
+            chp = comp.setdefault("hp", {"current": 10, "max": 10})
+            old_hp = int(chp.get("current", 0) or 0)
+            max_hp = max(1, int(chp.get("max", 10) or 10))
+            chp["current"] = min(max_hp, old_hp + healed)
+            skills_used[cid] = int(skills_used.get(cid, 0) or 0) + 1
+            actions_used[cid] = 1
+            msg_th = f"{comp_name} ใช้ {sk_name} ฟื้นฟู {healed} HP (เหลือ {chp['current']}/{max_hp})"
+
+        elif effect_kind == "power_attack":
+            target = _find_enemy(cs, req.target_id, require_alive=True)
+            if not target:
+                raise HTTPException(status_code=400, detail="ไม่พบศัตรูที่ยังมีชีวิต")
+            base_atks = comp.get("attacks") if isinstance(comp.get("attacks"), list) else []
+            atk = copy.deepcopy(base_atks[0]) if (base_atks and isinstance(base_atks[0], dict)) else {
+                "name": sk_name,
+                "attack_bonus": prof + max(0, state_manager.get_modifier(int(stats.get("STR", 10) or 10))),
+                "damage": "1d6+2",
+                "damage_type": "slashing",
+            }
+            atk["name"] = sk_name
+            if skill.get("attack_bonus_extra"):
+                atk["attack_bonus"] = int(atk.get("attack_bonus", 0) or 0) + int(skill["attack_bonus_extra"])
+            added_vow = False
+            comp_conds = comp.setdefault("active_conditions", [])
+            if skill.get("advantage") and not any(
+                (c.get("condition") if isinstance(c, dict) else c) == "vow_of_enmity" for c in comp_conds
+            ):
+                comp_conds.append({"condition": "vow_of_enmity", "duration": 1})
+                added_vow = True
+            try:
+                atk_res = combat_manager.resolve_attack(comp, target, attack=atk, combat_state=cs)
+            finally:
+                if added_vow:
+                    comp["active_conditions"] = [
+                        c for c in comp.get("active_conditions", [])
+                        if (c.get("condition") if isinstance(c, dict) else c) != "vow_of_enmity"
+                    ]
+            bonus_note = ""
+            if atk_res.get("hit") and skill.get("bonus_damage"):
+                b_dmg = max(1, state_manager._roll_dice(str(skill["bonus_damage"])))
+                thp = target.setdefault("hp", {"current": 10, "max": 10})
+                thp["current"] = max(0, int(thp.get("current", 0) or 0) - b_dmg)
+                atk_res["damage"] = int(atk_res.get("damage", 0) or 0) + b_dmg
+                atk_res["target_hp_after"] = thp["current"]
+                b_type = str(skill.get("bonus_damage_type") or "")
+                bonus_note = f" (ดาเมจเสริม +{b_dmg}{f' {b_type}' if b_type else ''})"
+            msgs = [format_combat_event_th(atk_res)[0] + bonus_note]
+            bp = combat_manager.check_and_trigger_boss_phase(target, cs)
+            if bp and bp.get("message_th"):
+                msgs.append(str(bp["message_th"]))
+            skills_used[cid] = int(skills_used.get(cid, 0) or 0) + 1
+            actions_used[cid] = 1
+            last_roll_dto = _extract_last_roll([atk_res])
+            msg_th = " · ".join(m for m in msgs if m)
+            outcome = combat_manager.check_combat_end(cs, world)
+            if outcome == "player_victory":
+                return _finalize_victory(char_name, player, world, cs, last_message_th=msg_th, last_roll=last_roll_dto)
+
+        elif effect_kind == "spell_bolt":
+            target = _find_enemy(cs, req.target_id, require_alive=True)
+            if not target:
+                raise HTTPException(status_code=400, detail="ไม่พบศัตรูที่ยังมีชีวิต")
+            cast_stat = str(skill.get("cast_stat") or "INT")
+            cast_mod = max(0, state_manager.get_modifier(int(stats.get(cast_stat, 10) or 10)))
+            base_dmg = str(skill.get("damage") or "1d8")
+            dmg_formula = f"{base_dmg}+{cast_mod}" if cast_mod > 0 else base_dmg
+            atk = {
+                "name": sk_name,
+                "attack_bonus": prof + cast_mod,
+                "damage": dmg_formula,
+                "damage_type": str(skill.get("damage_type") or "force"),
+                "applies_condition": skill.get("applies_condition"),
+                "ranged": True,
+            }
+            atk_res = combat_manager.resolve_attack(comp, target, attack=atk, combat_state=cs)
+            msgs = [format_combat_event_th(atk_res)[0]]
+            bp = combat_manager.check_and_trigger_boss_phase(target, cs)
+            if bp and bp.get("message_th"):
+                msgs.append(str(bp["message_th"]))
+            skills_used[cid] = int(skills_used.get(cid, 0) or 0) + 1
+            actions_used[cid] = 1
+            last_roll_dto = _extract_last_roll([atk_res])
+            msg_th = " · ".join(m for m in msgs if m)
+            outcome = combat_manager.check_combat_end(cs, world)
+            if outcome == "player_victory":
+                return _finalize_victory(char_name, player, world, cs, last_message_th=msg_th, last_roll=last_roll_dto)
+
+        elif effect_kind == "flurry":
+            target = _find_enemy(cs, req.target_id, require_alive=True)
+            if not target:
+                raise HTTPException(status_code=400, detail="ไม่พบศัตรูที่ยังมีชีวิต")
+            dex_mod = max(0, state_manager.get_modifier(int(stats.get("DEX", 10) or 10)))
+            base_atks = comp.get("attacks") if isinstance(comp.get("attacks"), list) else []
+            flurry_atk = copy.deepcopy(base_atks[0]) if (base_atks and isinstance(base_atks[0], dict)) else {
+                "name": "Unarmed Strike",
+                "attack_bonus": prof + dex_mod,
+                "damage": f"1d6+{dex_mod}" if dex_mod > 0 else "1d6",
+                "damage_type": "bludgeoning",
+            }
+            results = []
+            msgs = []
+            for _ in range(2):
+                if int((target.get("hp") or {}).get("current", 0) or 0) <= 0:
+                    alt = _find_enemy(cs, None, require_alive=True)
+                    if not alt:
+                        break
+                    target = alt
+                atk_res = combat_manager.resolve_attack(comp, target, attack=flurry_atk, combat_state=cs)
+                results.append(atk_res)
+                msgs.append(format_combat_event_th(atk_res)[0])
+                bp = combat_manager.check_and_trigger_boss_phase(target, cs)
+                if bp and bp.get("message_th"):
+                    msgs.append(str(bp["message_th"]))
+            skills_used[cid] = int(skills_used.get(cid, 0) or 0) + 1
+            actions_used[cid] = 1
+            last_roll_dto = _extract_last_roll(results)
+            msg_th = " · ".join(m for m in msgs if m)
+            outcome = combat_manager.check_combat_end(cs, world)
+            if outcome == "player_victory":
+                return _finalize_victory(char_name, player, world, cs, last_message_th=msg_th, last_roll=last_roll_dto)
+
+        else:
+            raise HTTPException(status_code=400, detail="รูปแบบสกิลสหายไม่ถูกต้อง")
+
     else:
-        raise HTTPException(status_code=400, detail="รูปแบบคำสั่งสหายไม่ถูกต้อง (attack / heal / defend)")
+        raise HTTPException(status_code=400, detail="รูปแบบคำสั่งสหายไม่ถูกต้อง (attack / heal / defend / class_skill)")
 
     _persist_combat_session(char_name, player, world)
     return CombatActionResponse(

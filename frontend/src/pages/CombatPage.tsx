@@ -11,7 +11,6 @@ import {
   DeathSaveRollDTO,
 } from '../api/client';
 import { ActionChips } from '../components/combat/ActionChips';
-import { AllyStrip } from '../components/combat/AllyStrip';
 import { BattlemapGrid } from '../components/combat/BattlemapGrid';
 import { CombatActionPanel } from '../components/combat/CombatActionPanel';
 import { DeathSaveCard } from '../components/combat/DeathSaveCard';
@@ -144,16 +143,20 @@ export function CombatPage() {
     }
   };
 
-  const handleCompanionAction = async (actionType: 'attack' | 'heal' | 'defend') => {
-    if (selectedActorId === 'player') return;
+  const handleCompanionAction = async (actionType: 'attack' | 'heal' | 'defend' | 'class_skill') => {
+    if (selectedActorId === 'player' || !combat) return;
+    const ally = combat.allies.find((a) => a.id === selectedActorId);
+    const needsEnemy =
+      actionType === 'attack' ||
+      (actionType === 'class_skill' && (ally?.class_skill_needs_enemy ?? true));
     setBusy(true);
     setErrorMsg(null);
-    if (actionType === 'attack') setRollingAttack(true);
+    if (needsEnemy) setRollingAttack(true);
     try {
       const res = await apiClient.performCompanionCombatAction(
         selectedActorId,
         actionType,
-        actionType === 'attack' ? selectedTargetId : undefined,
+        needsEnemy ? selectedTargetId : undefined,
       );
       applyResponse(res);
     } catch (err) {
@@ -163,6 +166,14 @@ export function CombatPage() {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (selectedActorId === 'player' || !combat) return;
+    const alive = combat.allies.some((a) => a.id === selectedActorId && !a.downed);
+    if (!alive) {
+      setSelectedActorId('player');
+    }
+  }, [combat, selectedActorId]);
 
   const executeEndTurn = async () => {
     setEndTurnConfirmOpen(false);
@@ -423,66 +434,6 @@ export function CombatPage() {
           onSelectTarget={setSelectedTargetId}
         />
 
-        <AllyStrip
-          allies={combat.allies}
-          selectedActorId={selectedActorId}
-          onSelectActor={setSelectedActorId}
-        />
-
-        {(() => {
-          const ctrlAlly =
-            selectedActorId !== 'player'
-              ? combat.allies.find((a) => a.id === selectedActorId && !a.downed) ?? null
-              : null;
-          if (!ctrlAlly) return null;
-          const actRem = ctrlAlly.actions_remaining ?? 0;
-          return (
-            <section className="panel-card companion-ctrl-bar" aria-label={`คำสั่งบังคับ ${ctrlAlly.name}`}>
-              <div className="companion-ctrl-bar__head">
-                <strong>กำลังบังคับ: {ctrlAlly.name}</strong>
-                <span className="tag-pill tabular-nums">
-                  {ctrlAlly.class_name || ''} Lv.{ctrlAlly.level ?? 1} · Action {actRem}/1 · เดิน {ctrlAlly.movement_ft ?? 30} ft
-                </span>
-              </div>
-              <div className="companion-ctrl-bar__actions">
-                <button
-                  type="button"
-                  className="btn-gold btn-sm"
-                  disabled={busy || actRem <= 0 || !selectedTargetId}
-                  onClick={() => void handleCompanionAction('attack')}
-                >
-                  โจมตีเป้าหมาย{ctrlAlly.primary_attack_label ? ` · ${ctrlAlly.primary_attack_label}` : ''}
-                </button>
-                {ctrlAlly.can_heal && (
-                  <button
-                    type="button"
-                    className="btn-ghost btn-sm"
-                    disabled={busy || actRem <= 0 || (ctrlAlly.heals_remaining ?? 0) <= 0}
-                    onClick={() => void handleCompanionAction('heal')}
-                  >
-                    รักษาพันธมิตร ({ctrlAlly.heals_remaining ?? 0})
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn-ghost btn-sm"
-                  disabled={busy || actRem <= 0}
-                  onClick={() => void handleCompanionAction('defend')}
-                >
-                  ตั้งรับ (Dodge)
-                </button>
-                <button
-                  type="button"
-                  className="btn-ghost btn-sm"
-                  onClick={() => setSelectedActorId('player')}
-                >
-                  กลับไปบังคับตัวคุณ
-                </button>
-              </div>
-            </section>
-          );
-        })()}
-
         <RoundSummary
           roundSummary={combat.round_summary}
           pendingActions={combat.pending_actions_summary}
@@ -501,8 +452,11 @@ export function CombatPage() {
           <CombatActionPanel
             combat={combat}
             selectedTargetId={selectedTargetId}
+            selectedActorId={selectedActorId}
+            onSelectActor={setSelectedActorId}
             busy={busy}
             onAction={(req) => void handleAction(req)}
+            onCompanionAction={(actionType) => void handleCompanionAction(actionType)}
             onEndTurnClick={handleEndTurnClick}
           />
         )}
