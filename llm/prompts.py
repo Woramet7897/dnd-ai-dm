@@ -71,8 +71,8 @@ SINGLE_PASS_DIRECTIVE = (
     "- suggestions: exactly 3 short actions (under 10 words each, in Thai). Include at least 1-2 expressive dialogue or roleplay options when NPCs/companions are present. If an action involves a skill check or uses the player's Class/Background identity, prefix it in brackets like Tabletop D&D / BG3 (e.g. '[Persuasion] เจรจาขอต่อรองอย่างสุภาพ', '[Insight] สังเกตพิรุธในแววตา', '[Deception] โกหกปั้นน้ำเป็นตัว', '[Bard] ร้องเพลงกล่อมให้คลายกังวล').\n"
     "- If gold was earned or spent, set gold_change to integer (e.g. 5, -2) otherwise null.\n"
     "- If player moved to another room, set move_to_location_id otherwise null.\n"
-    "- If a new notable NPC or companion appears, define them in generated_npcs: {\"<alias>\": {\"name\": \"...\", \"role\": \"...\", \"persona_seed\": \"...\", \"hp\": 14, \"ac\": 13, \"stats\": {\"STR\":12,\"DEX\":12,\"CON\":12,\"INT\":10,\"WIS\":10,\"CHA\":10}, \"attacks\": [{\"name\":\"Longsword\",\"attack_bonus\":4,\"damage\":\"1d8+2\",\"damage_type\":\"slashing\"}]}}. If an NPC or companion joins the player's party, set state_updates.recruit_companion_id to their alias or ID.\n"
-    "- scene_npcs: list of NPC IDs or generated_npcs aliases currently standing right in front of the player at the end of this scene (omit NPCs the player walked away from; companions always stay with the player). Set null if unchanged.\n"
+    "- If a new notable NPC or companion appears (including any shopkeeper, herbalist, nun, guard, or informant who speaks or interacts with the player), define them in generated_npcs: {\"<alias>\": {\"name\": \"...\", \"role\": \"...\", \"persona_seed\": \"...\"}} (hp/ac/stats/attacks optional for non-combat NPCs; defaults are filled automatically). If an NPC or companion joins the player's party, set state_updates.recruit_companion_id to their alias or ID.\n"
+    "- scene_npcs: list ONLY NPC IDs or generated_npcs aliases physically standing right next to the player at the end of this turn (NEVER copy absent NPCs from \"Other NPCs Elsewhere in This Area\", and NEVER include NPCs who were only talked about in dialogue; companions always stay with the player). Set null ONLY if the exact same NPCs remain present.\n"
     "- quest_updates: {\"new_quest\": {\"title\": \"...\", \"quest_type\": \"side\"|\"main\", \"description\": \"...\", \"reward_gold\": 25, \"objectives\": [\"...\"]}, \"objective_update\": {\"quest_id\": \"...\", \"objective_index\": 0, \"done\": true}, \"complete_quest\": {\"quest_id\": \"<id or title>\", \"status\": \"completed\"|\"failed\", \"reward_gold\": 25, \"reward_xp\": 50}} (all keys optional; set quest_updates null if no quest changed).\n"
     "- generated_events: if a major rumor/bounty/world event is discovered that should appear on the village notice board, define {\"<alias>\": {\"title\": \"...\", \"location_id\": \"<room_id>\", \"context_line\": \"...\", \"rumor_text\": \"...\", \"post_to_notice_board\": true, \"reward_gold\": 0}} otherwise null.\n"
     "- If action requires an ability check, set requires_roll to {\"stat\": \"STR\"|\"DEX\"|\"CON\"|\"INT\"|\"WIS\"|\"CHA\", \"difficulty\": \"easy\"|\"medium\"|\"hard\"} otherwise null.\n"
@@ -86,7 +86,8 @@ Analyze the DM Narrative and Player Action below. Output a SINGLE JSON object de
 Do NOT invent DC numbers. If a roll is required, set "requires_roll.difficulty" to one of: "easy", "medium", "hard", "very_hard".
 If an entirely new monster appears in combat not present in standard enemies (goblin_scout, goblin_warrior, goblin_boss, skeleton, bandit, bandit_captain, giant_spider, wolf, orc, zombie, cultist, town_guard, ogre, ghoul), specify its definition under "generated_monsters" keyed by an alias name, and put that alias in "combat_start.enemies".
 If an entirely new custom item is found/rewarded not present in standard catalog, specify its definition under "generated_items" keyed by an alias name, and put that alias in "state_updates.add_item_id".
-If an entirely new NPC or companion appears or joins the party, specify their definition under "generated_npcs" keyed by an alias name. If they join the party, put that alias in "state_updates.recruit_companion_id".
+If an entirely new NPC or companion appears or joins the party, specify their definition under "generated_npcs" keyed by an alias name (for civilian NPCs, name, role, and persona_seed are enough; hp/ac/stats/attacks may be null). If they join the party, put that alias in "state_updates.recruit_companion_id".
+For "scene_npcs", list ONLY NPCs physically standing with the player at the end of the narrative (never absent town NPCs or people merely mentioned in dialogue).
 If an entirely new world event, rumor, or notice board announcement occurs, specify its definition under "generated_events" keyed by an alias name.
 If an entirely new custom spell or ancient scroll is learned/discovered, specify its definition under "generated_spells" keyed by an alias name. If the player learns it, put that alias in "state_updates.learn_spell_id".
 If an entirely new dungeon room, town, or wilderness area is discovered or entered, specify it under "world_updates.new_location" with fields: "id" (unique snake_case string), "name" (str), "type" ("town"|"wilderness"|"dungeon"), "description" (str), "exits" (dict with "north","south","east","west" mapping at least one direction back to an existing room ID), and "is_safe" (bool).
@@ -229,7 +230,7 @@ def build_system_prompt_tiers(
             else:
                 tier_2_parts.append(f"- {c_name} (Approval: {c_app}/100){sec_tag}")
 
-    # Include Local NPCs in current room & NPC relationships so DM remembers how NPCs feel about the player!
+    # Include Local NPCs split strictly into current scene vs elsewhere in the area so DM never dumps absent town NPCs into scene_npcs
     if isinstance(world_state, dict):
         cur_loc_id = world_state.get("current_location")
         room_npcs = []
@@ -241,6 +242,11 @@ def build_system_prompt_tiers(
                     room_npcs = list(c_room.get("npcs", []))
             except Exception:
                 pass
+        comp_ids = {
+            str(c.get("id") or "")
+            for c in (active_comps or [])
+            if isinstance(c, dict) and c.get("id")
+        }
         npc_rels = world_state.get("npc_relationships", {})
         gen_npcs = world_state.get("generated_npcs", {})
         try:
@@ -248,15 +254,15 @@ def build_system_prompt_tiers(
             static_npcs = _get_npc_catalog()
         except Exception:
             static_npcs = {}
-        npc_lines = []
-        for rn in room_npcs:
-            rel_val = npc_rels.get(rn, 0)
+
+        def _format_npc_line(rn: Any) -> str:
+            rn_str = str(rn)
+            rel_val = npc_rels.get(rn_str, 0)
             rel_str = f", Attitude: {rel_val:+d}" if rel_val else ""
-            # Check if this NPC has a persona in generated_npcs or static npc_catalog.json
-            g_info = next((v for k, v in gen_npcs.items() if isinstance(v, dict) and (k == rn or v.get("name") == rn)), None)
+            g_info = next((v for k, v in gen_npcs.items() if isinstance(v, dict) and (k == rn_str or v.get("name") == rn_str)), None)
             if not g_info and isinstance(static_npcs, dict):
-                g_info = static_npcs.get(rn) or next((v for k, v in static_npcs.items() if isinstance(v, dict) and v.get("name") == rn), None)
-            disp_name = g_info.get("name", rn) if isinstance(g_info, dict) else rn
+                g_info = static_npcs.get(rn_str) or next((v for k, v in static_npcs.items() if isinstance(v, dict) and v.get("name") == rn_str), None)
+            disp_name = g_info.get("name", rn_str) if isinstance(g_info, dict) else rn_str
             p_str = f" — {g_info.get('role', '')}: {g_info.get('persona_seed', '')}" if g_info else ""
             n_secret = g_info.get("secret", "") if isinstance(g_info, dict) else ""
             if n_secret:
@@ -264,9 +270,33 @@ def build_system_prompt_tiers(
                     p_str += f" [SECRET UNLOCKED — WILLING TO SHARE: {n_secret}]"
                 else:
                     p_str += f" [HIDDEN SECRET (reveal if player succeeds on Persuasion/Deception/Intimidation/Insight or builds trust): {n_secret}]"
-            npc_lines.append(f"- {disp_name} ({rn}){rel_str}{p_str}" if disp_name != rn else f"- {rn}{rel_str}{p_str}")
-        if npc_lines:
-            tier_2_parts.append("Local NPCs in Current Scene:\n" + "\n".join(npc_lines))
+            return f"- {disp_name} ({rn_str}){rel_str}{p_str}" if disp_name != rn_str else f"- {rn_str}{rel_str}{p_str}"
+
+        raw_scene_npcs = world_state.get("scene_npcs")
+        if isinstance(raw_scene_npcs, list):
+            scene_set = {str(n) for n in raw_scene_npcs if n}
+            scene_lines = [_format_npc_line(rn) for rn in raw_scene_npcs if rn and str(rn) not in comp_ids]
+            other_lines = [
+                _format_npc_line(rn)
+                for rn in room_npcs
+                if rn and str(rn) not in scene_set and str(rn) not in comp_ids
+            ]
+            if scene_lines:
+                tier_2_parts.append("NPCs Currently Standing With the Player (in this exact scene):\n" + "\n".join(scene_lines))
+            else:
+                tier_2_parts.append("NPCs Currently Standing With the Player: (none besides party companions)")
+            if other_lines:
+                tier_2_parts.append(
+                    "Other NPCs Elsewhere in This Area (NOT in the current scene unless the player walks to them):\n"
+                    + "\n".join(other_lines)
+                )
+        else:
+            area_lines = [_format_npc_line(rn) for rn in room_npcs if rn and str(rn) not in comp_ids]
+            if area_lines:
+                tier_2_parts.append(
+                    "NPCs Elsewhere in This Area (not necessarily standing right next to the player until approached):\n"
+                    + "\n".join(area_lines)
+                )
 
     tier_2 = "Active Companions & Scene NPCs:\n" + "\n".join(tier_2_parts) if tier_2_parts else ""
 

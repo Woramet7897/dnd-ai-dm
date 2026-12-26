@@ -132,8 +132,10 @@ from validators.entities import (
 from validators.extraction import (
     ACTION_TAGS,
     NUMERIC_BOUNDS,
+    STATIC_NPC_ALIASES,
     VALID_QUEST_STATUSES,
     _validate_extraction_output_inner,
+    reconcile_scene_npcs_with_narrative,
     validate_action_tags,
     validate_extraction_output,
     validate_item_id,

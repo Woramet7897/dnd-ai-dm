@@ -20,6 +20,7 @@ import combat_manager
 import dungeon_manager
 import llm_handler
 import state_manager
+import validation
 from api import llm_service
 from api.schemas import (
     AskDmRequest,
@@ -144,6 +145,8 @@ def _stream_turn_events(
 
     prefs = llm_handler.load_llm_preferences()
     use_single_pass = bool(prefs.get("single_pass_enabled", True))
+    before_gen_ids = set((world.get("generated_npcs") or {}).keys()) if isinstance(world.get("generated_npcs"), dict) else set()
+    prev_scene_npcs = list(world["scene_npcs"]) if isinstance(world.get("scene_npcs"), list) else None
 
     try:
         for ev in llm_service.stream_api_narrative(
@@ -258,6 +261,19 @@ def _stream_turn_events(
         # Stage 2: Single-Pass skips extra LLM extraction call (50% fewer calls!); otherwise extract separately
         if use_single_pass and sp_updates is not None:
             _apply_extracted_updates(player, world, sp_updates)
+            newly_gen_ids = [
+                gid for gid in (world.get("generated_npcs") or {})
+                if gid not in before_gen_ids
+            ]
+            validation.reconcile_scene_npcs_with_narrative(
+                world,
+                clean_narrative,
+                user_input=user_input,
+                extracted_scene_npcs=sp_updates.get("scene_npcs"),
+                newly_generated_ids=newly_gen_ids,
+                prev_scene_npcs=prev_scene_npcs,
+                player_state=player,
+            )
             world.pop("pending_state_extraction", None)
             state_manager.save_character(char_name, player)
             state_manager.save_world(char_name, world)
@@ -280,6 +296,19 @@ def _stream_turn_events(
                     model=active_model,
                 )
                 _apply_extracted_updates(player, world, ext_res)
+                newly_gen_ids = [
+                    gid for gid in (world.get("generated_npcs") or {})
+                    if gid not in before_gen_ids
+                ]
+                validation.reconcile_scene_npcs_with_narrative(
+                    world,
+                    clean_narrative,
+                    user_input=user_input,
+                    extracted_scene_npcs=ext_res.get("scene_npcs") if isinstance(ext_res, dict) else None,
+                    newly_generated_ids=newly_gen_ids,
+                    prev_scene_npcs=prev_scene_npcs,
+                    player_state=player,
+                )
                 world.pop("pending_state_extraction", None)
                 state_manager.save_character(char_name, player)
                 state_manager.save_world(char_name, world)
@@ -492,6 +521,8 @@ def retry_state_extraction() -> DrawerActionResponse:
     pse = world.get("pending_state_extraction")
     if not isinstance(pse, dict) or not pse.get("narrative"):
         raise HTTPException(status_code=400, detail="ไม่มีข้อมูลเนื้อเรื่องที่ค้างการอัปเดตสถานะ")
+    before_gen_ids = set((world.get("generated_npcs") or {}).keys()) if isinstance(world.get("generated_npcs"), dict) else set()
+    prev_scene_npcs = list(world["scene_npcs"]) if isinstance(world.get("scene_npcs"), list) else None
     try:
         ext_res = llm_service.extract_api_state_updates(
             narrative_text=str(pse.get("narrative") or ""),
@@ -501,6 +532,19 @@ def retry_state_extraction() -> DrawerActionResponse:
             model=_get_active_model(),
         )
         _apply_extracted_updates(player, world, ext_res)
+        newly_gen_ids = [
+            gid for gid in (world.get("generated_npcs") or {})
+            if gid not in before_gen_ids
+        ]
+        validation.reconcile_scene_npcs_with_narrative(
+            world,
+            str(pse.get("narrative") or ""),
+            user_input=str(pse.get("user_input") or ""),
+            extracted_scene_npcs=ext_res.get("scene_npcs") if isinstance(ext_res, dict) else None,
+            newly_generated_ids=newly_gen_ids,
+            prev_scene_npcs=prev_scene_npcs,
+            player_state=player,
+        )
         world.pop("pending_state_extraction", None)
         state_manager.save_character(char_name, player)
         state_manager.save_world(char_name, world)

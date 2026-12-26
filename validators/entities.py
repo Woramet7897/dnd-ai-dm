@@ -300,16 +300,19 @@ def validate_generated_npc(npc_data: Any, player_level: int = 1) -> Optional[Dic
         logger.debug("validate_generated_npc: missing or empty NPC name — dropped.")
         return None
 
-    role = sanitize_text(npc_data.get("role", npc_data.get("title", "Companion")), max_len=40) or "Companion"
-    raw_persona = npc_data.get("persona_seed", npc_data.get("personality", ""))
+    raw_role = npc_data.get("role") or npc_data.get("title") or "Companion"
+    role = sanitize_text(raw_role, max_len=40) or "Companion"
+    raw_persona = npc_data.get("persona_seed") or npc_data.get("personality") or ""
     persona_seed = sanitize_text(raw_persona, max_len=150) if raw_persona else f"A companion named {name}."
 
     lvl = max(1, min(5, _safe_int(player_level, 1)))
     bounds = NPC_BOUNDS_BY_LEVEL[lvl]
 
-    raw_hp = npc_data.get("hp", 15)
-    if isinstance(raw_hp, dict):
-        hp_val = raw_hp.get("max") or raw_hp.get("current", 15)
+    raw_hp = npc_data.get("hp")
+    if raw_hp is None:
+        hp_val = 15
+    elif isinstance(raw_hp, dict):
+        hp_val = raw_hp.get("max") or raw_hp.get("current") or 15
     elif isinstance(raw_hp, (int, float)) and not isinstance(raw_hp, bool):
         hp_val = _safe_int(raw_hp, -1)
     else:
@@ -320,11 +323,14 @@ def validate_generated_npc(npc_data: Any, player_level: int = 1) -> Optional[Dic
         logger.debug(f"validate_generated_npc: hp={hp_val} out of bounds (1..{bounds['max_hp']}) — dropped.")
         return None
 
-    raw_ac = npc_data.get("ac", 12)
-    if not isinstance(raw_ac, (int, float)):
+    raw_ac = npc_data.get("ac")
+    if raw_ac is None:
+        ac = 12
+    elif isinstance(raw_ac, bool) or not isinstance(raw_ac, (int, float)):
         logger.debug(f"validate_generated_npc: invalid ac ({raw_ac!r}) — dropped.")
         return None
-    ac = int(raw_ac)
+    else:
+        ac = int(raw_ac)
     if ac < 8 or ac > bounds["max_ac"]:
         logger.debug(f"validate_generated_npc: ac={ac} out of bounds (8..{bounds['max_ac']}) — dropped.")
         return None
