@@ -2,13 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
   apiClient,
+  AskDmHistoryItem,
   PrepareCheckResponse,
   SceneChoiceDTO,
   SceneSseEvent,
   SseErrorInfo,
 } from '../api/client';
+import { DmWhisperPanel } from '../components/scene/DmWhisperPanel';
 import { RollModal } from '../components/scene/RollModal';
 import { SceneRunStatus, StreamStatusBanner } from '../components/scene/StreamStatusBanner';
+import { ConfirmDialog } from '../components/shared/ConfirmDialog';
 import { ProseText } from '../components/shared/ProseText';
 import { useGame } from '../context/GameContext';
 
@@ -29,6 +32,10 @@ export function ScenePage() {
   const [toast, setToast] = useState<string | null>(null);
   const [rollModalOpen, setRollModalOpen] = useState(false);
   const [preparedCheck, setPreparedCheck] = useState<PrepareCheckResponse | null>(null);
+  const [whisperOpen, setWhisperOpen] = useState(false);
+  const [whisperMessages, setWhisperMessages] = useState<AskDmHistoryItem[]>([]);
+  const [undoConfirmOpen, setUndoConfirmOpen] = useState(false);
+  const [undoBusy, setUndoBusy] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -47,6 +54,10 @@ export function ScenePage() {
       void refreshSceneState();
     }
   }, [session?.active, refreshSceneState]);
+
+  useEffect(() => {
+    setWhisperMessages([]);
+  }, [session?.character_name]);
 
   useEffect(() => {
     if (sceneState?.pending_state_extraction && runStatus === 'idle') {
@@ -185,7 +196,7 @@ export function ScenePage() {
   // Keyboard shortcuts 1 / 2 / 3 (disabled when typing inside input/textarea)
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
-      if (rollModalOpen || runStatus !== 'idle') return;
+      if (rollModalOpen || undoConfirmOpen || runStatus !== 'idle') return;
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const choices = sceneState?.choices ?? [];
@@ -195,7 +206,28 @@ export function ScenePage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [rollModalOpen, runStatus, sceneState?.choices, handleChoiceSelect]);
+  }, [rollModalOpen, undoConfirmOpen, runStatus, sceneState?.choices, handleChoiceSelect]);
+
+  const handleConfirmUndo = async () => {
+    setUndoConfirmOpen(false);
+    setUndoBusy(true);
+    setToast(null);
+    try {
+      const res = await apiClient.undoSceneTurn();
+      abortRef.current?.abort();
+      stopElapsedTimer();
+      setStreamingText('');
+      setErrorInfo(null);
+      setRunStatus('idle');
+      setSceneState(res.state);
+      setSession(res.state.session);
+      setToast(res.message);
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'ย้อนเทิร์นไม่สำเร็จ');
+    } finally {
+      setUndoBusy(false);
+    }
+  };
 
   const handleStopStream = async () => {
     abortRef.current?.abort();
@@ -516,6 +548,40 @@ export function ScenePage() {
         </section>
         </div>
 
+        {/* Pinned Bottom OOC Whisper Panel (when open) */}
+        {whisperOpen && (
+          <DmWhisperPanel
+            messages={whisperMessages}
+            onMessagesChange={setWhisperMessages}
+            onClose={() => setWhisperOpen(false)}
+          />
+        )}
+
+        {/* Always-visible quick controls right above composer */}
+        <div className="scene-quick-bar">
+          <button
+            type="button"
+            className={`scene-tool-btn ${whisperOpen ? 'scene-tool-btn--active' : ''}`}
+            aria-expanded={whisperOpen}
+            onClick={() => setWhisperOpen((v) => !v)}
+          >
+            ถาม DM (Hint)
+          </button>
+          <button
+            type="button"
+            className="scene-tool-btn"
+            disabled={!sceneState?.undo_available || isBusyOrError || undoBusy}
+            title={
+              sceneState?.undo_available
+                ? `ย้อนกลับก่อน: ${sceneState.undo_last_action || 'เทิร์นล่าสุด'}`
+                : 'ยังไม่มีเทิร์นก่อนหน้าให้ย้อนกลับ'
+            }
+            onClick={() => setUndoConfirmOpen(true)}
+          >
+            ย้อนเทิร์น{(sceneState?.undo_depth ?? 0) > 0 ? ` (${sceneState?.undo_depth})` : ''}
+          </button>
+        </div>
+
         {/* Pinned Bottom Action Composer (never overlaps prose) */}
         <form
           className="action-composer"
@@ -545,6 +611,23 @@ export function ScenePage() {
           </button>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={undoConfirmOpen}
+        title="ย้อนกลับ 1 เทิร์น?"
+        description={
+          sceneState?.undo_last_action
+            ? `ระบบจะคืนค่า HP, เงิน, สิ่งของ, เวท และเนื้อเรื่องกลับไปก่อนการกระทำ: "${sceneState.undo_last_action}"`
+            : 'ระบบจะคืนค่า HP, เงิน, สิ่งของ, เวท และเนื้อเรื่องกลับไปก่อนเทิร์นล่าสุด'
+        }
+        cancelLabel="ยกเลิก"
+        confirmLabel="ย้อนกลับ 1 เทิร์น"
+        confirmVariant="gold"
+        safeDefault="cancel"
+        busy={undoBusy}
+        onCancel={() => setUndoConfirmOpen(false)}
+        onConfirm={() => void handleConfirmUndo()}
+      />
 
       <RollModal
         open={rollModalOpen}

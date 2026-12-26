@@ -560,6 +560,33 @@ class SceneStateDTO(BaseModel):
     drawer_inventory: Optional[DrawerInventoryDTO] = None
     drawer_quests: Optional[DrawerQuestsDTO] = None
     drawer_spells: Optional[DrawerSpellsDTO] = None
+    undo_available: bool = False
+    undo_depth: int = 0
+    undo_last_action: Optional[str] = None
+
+
+class AskDmHistoryItem(BaseModel):
+    role: str = "user"
+    content: str = ""
+
+
+class AskDmRequest(BaseModel):
+    question: str
+    history: List[AskDmHistoryItem] = Field(default_factory=list)
+
+
+class AskDmResponse(BaseModel):
+    ok: bool = True
+    answer: str
+    engine: str = ""
+    model: str = ""
+
+
+class SceneUndoResponse(BaseModel):
+    ok: bool = True
+    message: str
+    restored_action: Optional[str] = None
+    state: SceneStateDTO
 
 
 class SceneActionRequest(BaseModel):

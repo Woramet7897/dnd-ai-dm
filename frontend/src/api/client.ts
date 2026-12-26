@@ -536,6 +536,28 @@ export interface SceneStateDTO {
   drawer_inventory: DrawerInventoryDTO | null;
   drawer_quests: DrawerQuestsDTO | null;
   drawer_spells: DrawerSpellsDTO | null;
+  undo_available?: boolean;
+  undo_depth?: number;
+  undo_last_action?: string | null;
+}
+
+export interface AskDmHistoryItem {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AskDmResponse {
+  ok: boolean;
+  answer: string;
+  engine: string;
+  model: string;
+}
+
+export interface SceneUndoResponse {
+  ok: boolean;
+  message: string;
+  restored_action: string | null;
+  state: SceneStateDTO;
 }
 
 export interface PrepareCheckResponse {
@@ -1480,6 +1502,13 @@ export const apiClient = {
   stopSceneStream: () => requestJson<{ stopped: boolean }>('/api/scene/stop', { method: 'POST' }),
   retryStateExtraction: () =>
     requestJson<DrawerActionResponse>('/api/scene/retry-state', { method: 'POST' }),
+  askDmOoc: (question: string, history: AskDmHistoryItem[]) =>
+    requestJson<AskDmResponse>('/api/scene/ask-dm', {
+      method: 'POST',
+      body: JSON.stringify({ question, history }),
+    }),
+  undoSceneTurn: () =>
+    requestJson<SceneUndoResponse>('/api/scene/undo', { method: 'POST' }),
   equipItem: (item_id: string) =>
     requestJson<DrawerActionResponse>('/api/inventory/equip', {
       method: 'POST',

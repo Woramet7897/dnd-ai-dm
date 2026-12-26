@@ -1176,3 +1176,167 @@ def generate_notice_board_with_llm(
             last_err = llm_handler._redact(str(exc)) or type(exc).__name__
 
     raise RuntimeError(last_err)
+
+
+def ask_dm_out_of_character(
+    question: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    ooc_history: Optional[List[Dict[str, str]]] = None,
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Out-of-Character (OOC) Narrator / DM hint assistant — strictly READ-ONLY.
+    Answers player questions about clues, options, mechanics, or D&D 5e rules
+    in natural Thai without advancing the story, inventing new events, rolling dice,
+    or mutating any game state. Raises RuntimeError on failure (no fallback prose).
+    """
+    import dungeon_manager
+    import llm_handler
+
+    q_clean = str(question or "").strip()
+    if not q_clean:
+        raise ValueError("กรุณาพิมพ์คำถามที่ต้องการถาม DM")
+
+    room = dungeon_manager.get_current_room(world_state) or {}
+    exits = [
+        f"{d}->{dest}"
+        for d, dest in (room.get("exits") or {}).items()
+        if dest
+    ]
+    interactive_objs = [
+        str(o.get("name") or o.get("id") or "")
+        for o in (room.get("interactive_objects") or [])
+        if isinstance(o, dict) and not o.get("used")
+    ]
+    scene_npcs = list(world_state.get("scene_npcs") or room.get("npcs") or [])
+    companions = [
+        str(c.get("name") or c.get("id") or "")
+        for c in ((world_state.get("party") or {}).get("companions") or [])
+        if isinstance(c, dict)
+    ]
+
+    active_quests: List[str] = []
+    nb = world_state.get("notice_board") or {}
+    if isinstance(nb, dict):
+        for entry in nb.get("entries") or []:
+            if isinstance(entry, dict) and entry.get("status") == "accepted":
+                active_quests.append(str(entry.get("title") or "ภารกิจ"))
+    for q in world_state.get("quests") or []:
+        if isinstance(q, dict) and str(q.get("status") or "").lower() in ("active", "accepted", "in_progress"):
+            active_quests.append(str(q.get("title") or q.get("name") or "ภารกิจ"))
+
+    recent_log = [
+        f"- {m.get('role', 'assistant')}: {str(m.get('content') or '')[:350]}"
+        for m in (world_state.get("narrative_log") or [])[-6:]
+        if isinstance(m, dict) and str(m.get("content") or "").strip()
+    ]
+
+    hp = player_state.get("hp") if isinstance(player_state.get("hp"), dict) else {}
+    context_lines = [
+        f"สถานที่ปัจจุบัน: {room.get('name', world_state.get('current_location', '-'))} ({room.get('type', 'town')})",
+        f"รายละเอียดฉาก: {str(room.get('description') or '')[:260]}",
+        f"ทางออก: {', '.join(exits) if exits else 'ไม่มี'}",
+    ]
+    if interactive_objs:
+        context_lines.append(f"วัตถุที่โต้ตอบได้: {', '.join(interactive_objs)}")
+    if scene_npcs:
+        context_lines.append(f"NPC ในฉาก: {', '.join(str(n) for n in scene_npcs)}")
+    if companions:
+        context_lines.append(f"สมาชิกปาร์ตี้: {', '.join(companions)}")
+    context_lines.append(
+        f"ตัวละครผู้เล่น: {player_state.get('name', 'Hero')} "
+        f"Lv.{player_state.get('level', 1)} {player_state.get('race', '')} {player_state.get('class', '')} "
+        f"{player_state.get('subclass') or ''} "
+        f"HP {hp.get('current', 0)}/{hp.get('max', 0)} AC {player_state.get('ac', 10)}"
+    )
+    profs = player_state.get("proficient_skills") or []
+    if profs:
+        context_lines.append(f"ทักษะที่ชำนาญ: {', '.join(str(s) for s in profs)}")
+    spells = player_state.get("known_spells") or []
+    if spells:
+        context_lines.append(f"เวทที่มี: {', '.join(str(s) for s in spells[:12])}")
+    if active_quests:
+        context_lines.append(f"ภารกิจที่กำลังทำ: {', '.join(active_quests)}")
+    if recent_log:
+        context_lines.append("เหตุการณ์ล่าสุดในฉาก:\n" + "\n".join(recent_log))
+
+    system_prompt = (
+        "คุณคือ 'ผู้บรรยาย / Dungeon Master (โหมดนอกบท OOC)' คล้ายเสียงผู้บรรยายใน Baldur's Gate 3\n"
+        "กติกาสำคัญ (ห้ามฝ่าฝืน):\n"
+        "1. ตอบเป็นภาษาไทยธรรมชาติเท่านั้น (ห้ามหลุดภาษาจีน/เวียดนาม/อังกฤษยาวๆ)\n"
+        "2. โหมดนี้เป็น **Read-Only นอกบท** — ห้ามดำเนินเนื้อเรื่องต่อ ห้ามสร้างเหตุการณ์ใหม่ "
+        "ห้ามสวมบทบาท NPC พูดโต้ตอบ และห้ามทอยเต๋า\n"
+        "3. ช่วยตอบคำถามผู้เล่น ให้คำใบ้ (Hint) สรุปเบาะแสที่มี หรืออธิบายกติกา D&D 5e / ทักษะ / เวทที่น่าใช้กับฉากนี้\n"
+        "4. อย่าสปอยล์ความลับที่ยังไม่ถูกเปิดเผยในเนื้อเรื่อง หากผู้เล่นขอ hint ให้บอกแนวทางแบบพอดี\n"
+        "5. ตอบกระชับ ชัดเจน อ่านง่าย (ไม่เกิน ~220 คำ)\n\n"
+        "บริบทฉากปัจจุบัน:\n" + "\n".join(context_lines)
+    )
+
+    messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    for item in (ooc_history or [])[-4:]:
+        if not isinstance(item, dict):
+            continue
+        r = str(item.get("role") or "user")
+        if r not in ("user", "assistant"):
+            r = "user"
+        c = str(item.get("content") or "").strip()
+        if c:
+            messages.append({"role": r, "content": c[:500]})
+    messages.append({"role": "user", "content": q_clean})
+
+    chain = llm_handler.get_cloud_failover_chain()
+    if not chain:
+        chain = [llm_handler.get_active_engine()]
+    last_err = "ไม่มี AI engine ที่พร้อมใช้งาน"
+
+    for eng in chain:
+        try:
+            raw_text = None
+            used_model = ""
+            if eng == "openai_compat" and llm_handler.get_openai_compat_api_key():
+                cfg = llm_handler.load_openai_compat_config()
+                used_model = model or cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL
+                raw_text, _ = llm_handler.call_openai_compat_api(
+                    messages=messages,
+                    model=used_model,
+                    temperature=0.5,
+                    max_tokens=700,
+                )
+            elif eng == "groq" and llm_handler.get_groq_api_key():
+                cfg = llm_handler.load_groq_config()
+                used_model = cfg.get("model") or llm_handler.DEFAULT_GROQ_MODEL
+                raw_text, _ = llm_handler.call_groq_api(
+                    messages=messages,
+                    model=used_model,
+                    temperature=0.5,
+                )
+            elif eng == "gemini" and llm_handler.get_gemini_api_key():
+                cfg = llm_handler.load_gemini_config() if hasattr(llm_handler, "load_gemini_config") else {}
+                used_model = str(cfg.get("model") or getattr(llm_handler, "DEFAULT_GEMINI_MODEL", "gemini-2.5-flash"))
+                gemini_contents = [
+                    {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
+                    for m in messages
+                    if m["role"] != "system"
+                ]
+                raw_text, _ = llm_handler.call_gemini_api(
+                    contents=gemini_contents,
+                    system_instruction=system_prompt,
+                    temperature=0.5,
+                )
+            elif eng == "ollama":
+                import ollama  # type: ignore
+                used_model = llm_handler.resolve_model(model)
+                resp = ollama.chat(model=used_model, messages=messages)
+                raw_text = resp.get("message", {}).get("content", "")
+            if not raw_text:
+                continue
+
+            cleaned = re.sub(r"<think>[\s\S]*?</think>", "", str(raw_text), flags=re.IGNORECASE).strip()
+            if cleaned:
+                return {"answer": cleaned, "engine": eng, "model": used_model}
+            last_err = "AI ส่งคำตอบว่างเปล่า"
+        except Exception as exc:
+            last_err = llm_handler._redact(str(exc)) or type(exc).__name__
+
+    raise RuntimeError(last_err)

@@ -6028,3 +6028,227 @@ button.tag-pill:hover:not(:disabled),
   background: #1a3a52;
   border-color: #6cb2e0;
 }
+
+/* ── Scene OOC Whisper (Ask DM / Hint) & Undo Turn Controls ─────────────── */
+
+.scene-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background: var(--bg-panel);
+  color: var(--text-secondary, #d4cec2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.scene-quick-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.scene-tool-btn:hover:not(:disabled) {
+  border-color: var(--border-gold-muted);
+  color: var(--text-heading);
+  background: var(--bg-elevated);
+}
+
+.scene-tool-btn--active {
+  border-color: rgba(154, 134, 218, 0.72);
+  background: rgba(114, 92, 186, 0.22);
+  color: #dfd6ff;
+}
+
+.scene-tool-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.whisper-panel {
+  flex-shrink: 0;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-xl);
+  border: 1px solid rgba(154, 134, 218, 0.42);
+  background: #181624;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+}
+
+.whisper-panel__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.whisper-panel__title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.whisper-panel__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(164, 144, 228, 0.55);
+  background: rgba(114, 92, 186, 0.24);
+  color: #e2daff;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.whisper-panel__sub {
+  font-size: 11.5px;
+  color: #aba5bf;
+}
+
+.whisper-panel__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.whisper-panel__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.whisper-chip {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(164, 144, 228, 0.35);
+  background: rgba(114, 92, 186, 0.12);
+  color: #d6cef5;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.whisper-chip:hover:not(:disabled) {
+  border-color: rgba(184, 168, 240, 0.65);
+  background: rgba(114, 92, 186, 0.26);
+}
+
+.whisper-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.whisper-panel__log {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  max-height: 150px;
+  padding-right: 4px;
+}
+
+.whisper-msg {
+  padding: 7px 10px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.whisper-msg--user {
+  align-self: flex-end;
+  max-width: 85%;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.whisper-msg--dm {
+  align-self: stretch;
+  background: rgba(114, 92, 186, 0.14);
+  border: 1px solid rgba(154, 134, 218, 0.28);
+  color: #ece8fa;
+}
+
+.whisper-msg--loading {
+  color: #c8bfe8;
+}
+
+.whisper-msg__role {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #b7abe3;
+  margin-bottom: 2px;
+}
+
+.whisper-msg__body {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.whisper-panel__loading {
+  font-size: 12.5px;
+  color: #c8bfe8;
+  padding: 4px 2px;
+}
+
+.whisper-panel__err {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.whisper-panel__form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.whisper-panel__input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(154, 134, 218, 0.38);
+  background: #12101b;
+  color: var(--text-primary);
+  font-size: 13.5px;
+}
+
+.whisper-panel__input:focus {
+  outline: none;
+  border-color: rgba(184, 168, 240, 0.8);
+}
+
+.whisper-send-btn {
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(164, 144, 228, 0.65);
+  background: rgba(114, 92, 186, 0.32);
+  color: #f0ebff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.whisper-send-btn:hover:not(:disabled) {
+  background: rgba(134, 112, 206, 0.45);
+}
+
+.whisper-send-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

@@ -6,6 +6,7 @@ Mandatory Rule:
 All LLM narration and state extraction MUST route through api/llm_service.py.
 """
 
+import copy
 import json
 import threading
 import time
@@ -21,6 +22,8 @@ import llm_handler
 import state_manager
 from api import llm_service
 from api.schemas import (
+    AskDmRequest,
+    AskDmResponse,
     BeginCheckRequest,
     DrawerActionResponse,
     PendingCheckResultDTO,
@@ -28,6 +31,7 @@ from api.schemas import (
     PrepareCheckResponse,
     SceneActionRequest,
     SceneStateDTO,
+    SceneUndoResponse,
 )
 from api.serializers import (
     SUGGESTIONS_EMPTY_NOTICE_TH,
@@ -37,7 +41,7 @@ from api.serializers import (
     serialize_scene_choices,
     serialize_scene_state,
 )
-from api.session_store import session_store
+from api.session_store import safe_deepcopy_world, session_store
 
 router = APIRouter(prefix="/api", tags=["scene"])
 
@@ -358,6 +362,8 @@ def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
         if bi_cur <= 0 and "bardic_inspired" not in cond_set:
             raise HTTPException(status_code=400, detail="แรงบันดาลใจกวี (Bardic Inspiration) หมดแล้ว")
     legacy_bonus_dice = None if (use_bardic or use_guidance) else req.bonus_dice
+    if not isinstance(world.get("pending_check"), dict):
+        session_store.push_undo_snapshot(req.action_text or "ทอยเต๋า")
     state_manager.begin_pending_check(
         player_state=player,
         world_state=world,
@@ -422,6 +428,7 @@ def scene_action_stream(req: SceneActionRequest):
             raise HTTPException(status_code=400, detail="กรุณาระบุการกระทำ")
         roll_result_str = None
         round_result_str = None
+        session_store.push_undo_snapshot(user_input)
         state_manager.confirm_pending_action(
             char_name,
             player,
@@ -505,4 +512,65 @@ def retry_state_extraction() -> DrawerActionResponse:
         ok=True,
         message="อัปเดตสถานะเกมสำเร็จแล้ว",
         state=serialize_scene_state(char_name, player, world),
+    )
+
+
+@router.post("/scene/ask-dm", response_model=AskDmResponse)
+def ask_dm_ooc(req: AskDmRequest) -> AskDmResponse:
+    """Read-only Out-of-Character Narrator / Hint Q&A (does NOT mutate state or advance narrative)."""
+    _, player, world = _require_session()
+    question = (req.question or "").strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="กรุณาพิมพ์คำถามที่ต้องการถาม DM")
+
+    player_ro = copy.deepcopy(player)
+    world_ro = safe_deepcopy_world(world)
+    ooc_hist = [
+        {"role": str(item.role or "user"), "content": str(item.content or "")}
+        for item in (req.history or [])
+        if str(item.content or "").strip()
+    ]
+    try:
+        res = llm_service.ask_api_dm_ooc(
+            question=question,
+            player_state=player_ro,
+            world_state=world_ro,
+            ooc_history=ooc_hist,
+            model=_get_active_model(),
+        )
+    except Exception as exc:
+        err_msg = llm_handler._redact(str(exc))
+        raise HTTPException(status_code=502, detail=err_msg or "ถาม DM ไม่สำเร็จ") from exc
+
+    return AskDmResponse(
+        ok=True,
+        answer=str(res.get("answer") or ""),
+        engine=str(res.get("engine") or ""),
+        model=str(res.get("model") or ""),
+    )
+
+
+@router.post("/scene/undo", response_model=SceneUndoResponse)
+def undo_scene_turn() -> SceneUndoResponse:
+    """Restore player & world state from the most recent turn snapshot (up to 5 turns)."""
+    _require_session()
+    with _stream_lock:
+        if _active_stop_event is not None:
+            _active_stop_event.set()
+    popped = session_store.pop_undo_snapshot()
+    if popped is None:
+        raise HTTPException(status_code=400, detail="ยังไม่มีเทิร์นก่อนหน้าให้ย้อนกลับ")
+    char_name, restored_player, restored_world, label = popped
+    state_manager.save_character(char_name, restored_player)
+    state_manager.save_world(char_name, restored_world)
+    msg = (
+        f"ย้อนกลับก่อนการกระทำ: {label}"
+        if label
+        else "ย้อนกลับ 1 เทิร์นเรียบร้อยแล้ว"
+    )
+    return SceneUndoResponse(
+        ok=True,
+        message=msg,
+        restored_action=label or None,
+        state=serialize_scene_state(char_name, restored_player, restored_world),
     )

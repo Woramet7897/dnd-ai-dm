@@ -181,6 +181,7 @@ from llm.prompts import (
 
 from llm.generator import (
     NarrativeStreamFilter,
+    ask_dm_out_of_character,
     extract_state_updates,
     generate_camp_dialogue,
     generate_narrative_response,

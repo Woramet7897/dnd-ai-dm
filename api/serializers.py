@@ -1988,6 +1988,9 @@ def serialize_scene_state(
     )
 
     present_npcs, other_npcs = _serialize_scene_npcs_split(room, world)
+    from api.session_store import session_store
+    undo_depth = session_store.undo_depth(character_name)
+    undo_last_action = session_store.peek_undo_label(character_name)
     return SceneStateDTO(
         session=session_dto,
         is_safe_location=is_safe,
@@ -2008,6 +2011,9 @@ def serialize_scene_state(
         drawer_inventory=serialize_drawer_inventory(player, world, room, combat_active),
         drawer_quests=serialize_drawer_quests(world, room, combat_active),
         drawer_spells=serialize_drawer_spells(player, world),
+        undo_available=(undo_depth > 0),
+        undo_depth=undo_depth,
+        undo_last_action=undo_last_action,
     )
 
 

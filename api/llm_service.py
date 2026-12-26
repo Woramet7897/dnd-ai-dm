@@ -122,3 +122,20 @@ def generate_api_board_quests(
         world_state=world_state,
         model=model,
     )
+
+
+def ask_api_dm_ooc(
+    question: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    ooc_history: Optional[List[Dict[str, str]]] = None,
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Central gateway for read-only Out-of-Character DM / Hint questions (no silent fallback)."""
+    return llm_handler.ask_dm_out_of_character(
+        question=question,
+        player_state=player_state,
+        world_state=world_state,
+        ooc_history=ooc_history,
+        model=model,
+    )
