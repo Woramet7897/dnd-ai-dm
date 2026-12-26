@@ -1311,6 +1311,53 @@ class RestOptionDTO(BaseModel):
     disabled_reason: Optional[str] = None
 
 
+class CampDialogueDTO(BaseModel):
+    companion_id: str
+    companion_name: str
+    topic: str = "คุยรอบกองไฟ"
+    statement: str = ""
+    options: Dict[str, str] = Field(default_factory=dict)
+
+
+class RestCampCompanionDTO(BaseModel):
+    id: str
+    name: str
+    role: str = ""
+    approval: int = 50
+    approval_label_th: str = "เป็นกลาง"
+    camp_dialogue_pending: bool = False
+    secret_unlocked: bool = False
+    personal_quest_title: Optional[str] = None
+    active_dialogue: Optional[CampDialogueDTO] = None
+
+
+class CampTalkRequest(BaseModel):
+    companion_id: str
+
+
+class CampTalkResponse(BaseModel):
+    ok: bool = True
+    dialogue: CampDialogueDTO
+    preview: "RestPreviewDTO"
+
+
+class CampRespondRequest(BaseModel):
+    companion_id: str
+    response_type: str  # "comfort" | "agree" | "neutral" | "disagree"
+
+
+class CampRespondResponse(BaseModel):
+    ok: bool = True
+    message_th: str = ""
+    approval_change: int = 0
+    new_approval: int = 50
+    secret_unlocked: bool = False
+    personal_quest_unlocked: bool = False
+    personal_quest_title: Optional[str] = None
+    preview: "RestPreviewDTO"
+    state: SceneStateDTO
+
+
 class RestPreviewDTO(BaseModel):
     can_rest: bool = True
     locked_reason: Optional[str] = None
@@ -1330,6 +1377,7 @@ class RestPreviewDTO(BaseModel):
     hp_max: int = 10
     short_rest: RestOptionDTO
     long_rest: RestOptionDTO
+    camp_companions: List[RestCampCompanionDTO] = Field(default_factory=list)
     session: GameSessionDTO
 
 

@@ -169,3 +169,18 @@ def compact_api_campaign_chapters(
         existing_grand_summary=existing_grand_summary,
         model=model,
     )
+
+
+def generate_api_camp_dialogue(
+    companion_id: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Central gateway for Thai campfire cutscene dialogue (no silent fallback)."""
+    return llm_handler.generate_campfire_cutscene(
+        companion_id=companion_id,
+        player_state=player_state,
+        world_state=world_state,
+        model=model,
+    )

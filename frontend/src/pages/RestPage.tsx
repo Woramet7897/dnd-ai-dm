@@ -83,6 +83,40 @@ export function RestPage() {
     }
   };
 
+  const handleStartCampTalk = async (companionId: string) => {
+    setBusy(true);
+    setErrorMsg(null);
+    setToast(null);
+    try {
+      const res = await apiClient.startCampTalk(companionId);
+      setPreview(res.preview);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'สร้างบทสนทนารอบกองไฟไม่สำเร็จ');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCampRespond = async (
+    companionId: string,
+    responseType: 'comfort' | 'agree' | 'neutral' | 'disagree',
+  ) => {
+    setBusy(true);
+    setErrorMsg(null);
+    setToast(null);
+    try {
+      const res = await apiClient.respondCampTalk(companionId, responseType);
+      setPreview(res.preview);
+      setSceneState(res.state);
+      setSession(res.state.session);
+      setToast(res.message_th);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ส่งคำตอบรอบกองไฟไม่สำเร็จ');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (initializing) return null;
   if (!session?.active || !session.player) return <Navigate to="/start" replace />;
 
@@ -246,6 +280,93 @@ export function RestPage() {
             </button>
           </article>
         </div>
+
+        {(preview.camp_companions?.length ?? 0) > 0 && (
+          <section className="panel-card camp-section" aria-label="คุยรอบกองไฟ">
+            <div className="camp-section__head">
+              <h2 className="rest-card__title">คุยรอบกองไฟ</h2>
+              <span className="rest-time-step">กระชับความสัมพันธ์และปลดล็อกเควสส่วนตัว (ความสนิท 75+)</span>
+            </div>
+            <div className="camp-list">
+              {(preview.camp_companions ?? []).map((comp) => (
+                <div key={comp.id} className="camp-card">
+                  <div className="camp-card__head">
+                    <div>
+                      <div className="party-card__name">{comp.name}</div>
+                      {comp.role && <div className="party-card__role">{comp.role}</div>}
+                    </div>
+                    <div className="camp-badges">
+                      {comp.camp_dialogue_pending && (
+                        <span className="tag-pill tag-pill--gold">อยากคุยด้วย</span>
+                      )}
+                      {comp.personal_quest_title && (
+                        <span className="tag-pill tag-pill--safe">เควสส่วนตัวปลดล็อกแล้ว</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="party-meter-row">
+                    <span className="party-meter-row__label">ความสนิท</span>
+                    <div className="party-meter-track">
+                      <div
+                        className="party-meter-fill party-meter-fill--approval"
+                        style={{ width: `${comp.approval}%` }}
+                      />
+                    </div>
+                    <span className="party-meter-row__val tabular-nums">
+                      {comp.approval}/100 · {comp.approval_label_th}
+                    </span>
+                  </div>
+
+                  {comp.personal_quest_title && (
+                    <div className="camp-quest-note">ภารกิจส่วนตัว: {comp.personal_quest_title}</div>
+                  )}
+
+                  {comp.active_dialogue ? (
+                    <div className="camp-dialogue-box">
+                      <div className="camp-dialogue-box__topic">{comp.active_dialogue.topic}</div>
+                      <p className="camp-dialogue-box__text th-prose">
+                        {comp.active_dialogue.statement}
+                      </p>
+                      <div className="camp-options">
+                        {(
+                          [
+                            ['comfort', 'เข้าใจลึกซึ้ง (+10)', 'btn-gold'],
+                            ['agree', 'เห็นด้วย (+5)', 'btn-ghost'],
+                            ['neutral', 'วางตัวเป็นกลาง (+0)', 'btn-ghost'],
+                            ['disagree', 'คัดค้าน (-5)', 'btn-ghost'],
+                          ] as const
+                        ).map(([key, label, btnCls]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            className={`${btnCls} camp-option-btn`}
+                            disabled={busy || !preview.can_rest}
+                            onClick={() => void handleCampRespond(comp.id, key)}
+                          >
+                            <span className="camp-option-btn__tag">{label}</span>
+                            <span className="camp-option-btn__txt">
+                              {comp.active_dialogue?.options[key] || label}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className={comp.camp_dialogue_pending ? 'btn-gold btn-sm' : 'btn-ghost btn-sm'}
+                      disabled={busy || !preview.can_rest}
+                      onClick={() => void handleStartCampTalk(comp.id)}
+                    >
+                      {busy ? 'กำลังเปิดบทสนทนา...' : 'เริ่มคุยรอบกองไฟ'}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
 
       <ConfirmDialog

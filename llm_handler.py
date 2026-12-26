@@ -185,6 +185,7 @@ from llm.generator import (
     compact_campaign_chapters,
     extract_state_updates,
     generate_camp_dialogue,
+    generate_campfire_cutscene,
     generate_narrative_response,
     generate_notice_board_with_llm,
     is_combat_active,

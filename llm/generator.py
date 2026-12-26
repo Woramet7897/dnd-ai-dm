@@ -1508,3 +1508,83 @@ def compact_campaign_chapters(
     if not merged:
         raise RuntimeError("AI ส่งสรุปรวมว่างเปล่า")
     return merged
+
+
+def generate_campfire_cutscene(
+    companion_id: str,
+    player_state: Dict[str, Any],
+    world_state: Dict[str, Any],
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Generate a Thai campfire cutscene conversation for an active party companion using
+    the Cloud-First failover chain. Raises RuntimeError on failure (no fake fallback prose).
+    """
+    import state_manager
+
+    companions = (world_state.get("party") or {}).get("companions") or []
+    comp = next(
+        (c for c in companions if isinstance(c, dict) and str(c.get("id") or "") == str(companion_id)),
+        None,
+    )
+    if comp is None:
+        raise ValueError(f"ไม่พบสหาย '{companion_id}' ในปาร์ตี้")
+
+    comp_name = str(comp.get("name") or companion_id)
+    comp_role = str(comp.get("role") or "")
+    persona = str(comp.get("persona_seed") or "")
+    app_info = state_manager.get_companion_approval(world_state, companion_id)
+    approval = int(app_info.get("approval", comp.get("approval", 50)) or 50)
+    secret_hint = ""
+    if approval >= 65 and comp.get("secret"):
+        secret_hint = f"ความลับที่คุณเริ่มไว้ใจพอจะเกริ่นได้: {comp['secret']}\n"
+
+    chron_block = state_manager.build_chronicle_prompt_block(world_state, max_chars=900)
+    recent_lines = [
+        f"- {m.get('role', 'assistant')}: {str(m.get('content') or '')[:260]}"
+        for m in (world_state.get("narrative_log") or [])[-6:]
+        if isinstance(m, dict) and str(m.get("content") or "").strip()
+    ]
+    p_name = str(player_state.get("name") or "นักผจญภัย")
+
+    prompt = (
+        f"สวมบทบาทเป็น '{comp_name}' ({comp_role}) กำลังนั่งคุยกับ '{p_name}' รอบกองไฟตอนพักแคมป์\n"
+        f"บุคลิก: {persona}\n"
+        f"ระดับความสนิทปัจจุบัน: {approval}/100\n"
+        f"{secret_hint}"
+        + (f"ความจำแคมเปญที่ผ่านมา:\n{chron_block}\n\n" if chron_block else "")
+        + ("เหตุการณ์ล่าสุด:\n" + "\n".join(recent_lines) + "\n\n" if recent_lines else "")
+        + "เขียนบทสนทนาภาษาไทยล้วนที่เป็นธรรมชาติ (ห้ามหลุดภาษาจีน/เวียดนาม) สั้นกระชับแต่มีอารมณ์ "
+        "พร้อมตัวเลือกคำตอบของผู้เล่น 4 แบบ:\n"
+        "- comfort: คำตอบที่เข้าใจลึกซึ้ง/ปลอบโยน/แสดงความผูกพัน (+10)\n"
+        "- agree: คำตอบที่เห็นด้วย/สนับสนุน (+5)\n"
+        "- neutral: คำตอบที่สงบ/วางตัวเป็นกลาง (+0)\n"
+        "- disagree: คำตอบที่ท้าทาย/คัดค้าน (-5)\n\n"
+        "ตอบเป็น JSON ล้วนเท่านั้น:\n"
+        '{"topic": "<หัวข้อสั้นๆ>", "statement": "<คำพูด 2-4 ประโยคพร้อมท่าทาง>", '
+        '"options": {"comfort": "<...>", "agree": "<...>", "neutral": "<...>", "disagree": "<...>"}}'
+    )
+
+    data = _call_json_failover(prompt, model=model, temperature=0.7)
+    statement = str(data.get("statement") or "").strip()
+    if not statement:
+        raise RuntimeError("AI ส่งบทสนทนารอบกองไฟว่างเปล่า")
+    topic = str(data.get("topic") or "คุยรอบกองไฟ").strip()
+    raw_opts = data.get("options") if isinstance(data.get("options"), dict) else {}
+    defaults = {
+        "comfort": "ฉันเข้าใจความรู้สึกของเธอ และจะอยู่ข้างเธอเสมอ",
+        "agree": "ฉันเห็นด้วยกับเธอ เราจะลุยไปด้วยกัน",
+        "neutral": "พักผ่อนให้เต็มที่เถอะ พรุ่งนี้ค่อยว่ากันใหม่",
+        "disagree": "ฉันคิดว่าเรื่องนี้เธอมองแง่ร้ายเกินไปนะ",
+    }
+    options = {
+        k: (str(raw_opts.get(k) or "").strip() or defaults[k])
+        for k in ("comfort", "agree", "neutral", "disagree")
+    }
+    return {
+        "companion_id": str(companion_id),
+        "companion_name": comp_name,
+        "topic": topic,
+        "statement": statement,
+        "options": options,
+    }

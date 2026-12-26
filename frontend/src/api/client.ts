@@ -1218,6 +1218,44 @@ export interface RestOptionDTO {
   disabled_reason: string | null;
 }
 
+export interface CampDialogueDTO {
+  companion_id: string;
+  companion_name: string;
+  topic: string;
+  statement: string;
+  options: Record<string, string>;
+}
+
+export interface RestCampCompanionDTO {
+  id: string;
+  name: string;
+  role: string;
+  approval: number;
+  approval_label_th: string;
+  camp_dialogue_pending: boolean;
+  secret_unlocked: boolean;
+  personal_quest_title: string | null;
+  active_dialogue: CampDialogueDTO | null;
+}
+
+export interface CampTalkResponse {
+  ok: boolean;
+  dialogue: CampDialogueDTO;
+  preview: RestPreviewDTO;
+}
+
+export interface CampRespondResponse {
+  ok: boolean;
+  message_th: string;
+  approval_change: number;
+  new_approval: number;
+  secret_unlocked: boolean;
+  personal_quest_unlocked: boolean;
+  personal_quest_title: string | null;
+  preview: RestPreviewDTO;
+  state: SceneStateDTO;
+}
+
 export interface RestPreviewDTO {
   can_rest: boolean;
   locked_reason: string | null;
@@ -1237,6 +1275,7 @@ export interface RestPreviewDTO {
   hp_max: number;
   short_rest: RestOptionDTO;
   long_rest: RestOptionDTO;
+  camp_companions?: RestCampCompanionDTO[];
   session: GameSessionDTO;
 }
 
@@ -1769,6 +1808,16 @@ export const apiClient = {
   getRestPreview: () => requestJson<RestPreviewDTO>('/api/rest/preview'),
   takeShortRest: () => requestJson<RestActionResponse>('/api/rest/short', { method: 'POST' }),
   takeLongRest: () => requestJson<RestActionResponse>('/api/rest/long', { method: 'POST' }),
+  startCampTalk: (companion_id: string) =>
+    requestJson<CampTalkResponse>('/api/rest/camp-talk', {
+      method: 'POST',
+      body: JSON.stringify({ companion_id }),
+    }),
+  respondCampTalk: (companion_id: string, response_type: 'comfort' | 'agree' | 'neutral' | 'disagree') =>
+    requestJson<CampRespondResponse>('/api/rest/camp-respond', {
+      method: 'POST',
+      body: JSON.stringify({ companion_id, response_type }),
+    }),
   getLlmSettings: () => requestJson<LlmSettingsDTO>('/api/settings/llm'),
   updateLlmSettings: (req: UpdateLlmSettingsRequest) =>
     requestJson<LlmSettingsDTO>('/api/settings/llm', {

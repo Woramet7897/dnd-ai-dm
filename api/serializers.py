@@ -25,6 +25,7 @@ from api.schemas import (
     BattlemapPropDTO,
     BattlemapReachableTileDTO,
     BattlemapSurfaceTileDTO,
+    CampDialogueDTO,
     WorldMapDTO,
     BackgroundOptionDTO,
     CampaignToneOptionDTO,
@@ -91,6 +92,7 @@ from api.schemas import (
     PrisonStateDTO,
     QuestObjectiveDTO,
     RaceOptionDTO,
+    RestCampCompanionDTO,
     RestOptionDTO,
     RestPreviewDTO,
     SaveSummaryDTO,
@@ -3979,6 +3981,45 @@ def serialize_rest_preview(
         else ("ตั้งแคมป์ · พื้นที่ปลอดภัย" if (is_safe or is_cleared) else "ตั้งแคมป์ · พื้นที่อันตราย")
     )
 
+    camp_dtos: List[RestCampCompanionDTO] = []
+    side_quests = (world.get("quest_log") or {}).get("side") if isinstance(world.get("quest_log"), dict) else []
+    active_camp_map = world.get("active_camp_dialogue") if isinstance(world.get("active_camp_dialogue"), dict) else {}
+    for comp in (world.get("party") or {}).get("companions") or []:
+        if not isinstance(comp, dict) or not comp.get("id"):
+            continue
+        cid = str(comp["id"])
+        app_info = state_manager.get_companion_approval(world, cid)
+        app_val = max(0, min(100, int(app_info.get("approval", comp.get("approval", 50)) or 50)))
+        pq = next(
+            (q for q in (side_quests or []) if isinstance(q, dict) and q.get("id") == f"personal_{cid}"),
+            None,
+        )
+        raw_dlg = active_camp_map.get(cid)
+        active_dlg = (
+            CampDialogueDTO(
+                companion_id=cid,
+                companion_name=str(raw_dlg.get("companion_name") or comp.get("name") or cid),
+                topic=str(raw_dlg.get("topic") or "คุยรอบกองไฟ"),
+                statement=str(raw_dlg.get("statement") or ""),
+                options={str(k): str(v) for k, v in (raw_dlg.get("options") or {}).items()},
+            )
+            if isinstance(raw_dlg, dict) and raw_dlg.get("statement")
+            else None
+        )
+        camp_dtos.append(
+            RestCampCompanionDTO(
+                id=cid,
+                name=str(comp.get("name") or cid),
+                role=str(comp.get("role") or ""),
+                approval=app_val,
+                approval_label_th=_approval_tier_label_th(app_val),
+                camp_dialogue_pending=bool(app_info.get("camp_dialogue_pending", False)),
+                secret_unlocked=bool(app_info.get("secret_unlocked", False) or app_val >= 65),
+                personal_quest_title=(str(pq.get("title")) if isinstance(pq, dict) and pq.get("title") else None),
+                active_dialogue=active_dlg,
+            )
+        )
+
     return RestPreviewDTO(
         can_rest=(not combat_active),
         locked_reason=COMBAT_LOCK_REASON_TH if combat_active else None,
@@ -3998,6 +4039,7 @@ def serialize_rest_preview(
         hp_max=hp_max,
         short_rest=short_dto,
         long_rest=long_dto,
+        camp_companions=camp_dtos,
         session=session_dto,
     )
 
