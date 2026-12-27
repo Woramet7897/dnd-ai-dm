@@ -14,7 +14,7 @@ interface CombatActionPanelProps {
   busy: boolean;
   playerDowned?: boolean;
   onAction: (req: CombatActionRequest) => void;
-  onCompanionAction?: (actionType: 'attack' | 'heal' | 'defend' | 'class_skill' | 'revive_player') => void;
+  onCompanionAction?: (actionType: 'attack' | 'heal' | 'defend' | 'class_skill' | 'revive_player', reviveMethod?: 'help' | 'potion') => void;
   onEndTurnClick: () => void;
 }
 
@@ -250,7 +250,7 @@ export function CombatActionPanel({
                   className="btn-gold combat-ally-card-btn"
                   disabled={busy || actRem <= 0}
                   aria-disabled={busy || actRem <= 0}
-                  onClick={() => onCompanionAction?.('revive_player')}
+                  onClick={() => onCompanionAction?.('revive_player', hasHealingPotion ? 'potion' : 'help')}
                 >
                   <span className="combat-ally-card-btn__head">
                     <span>
@@ -263,6 +263,13 @@ export function CombatActionPanel({
                       ? 'ใช้ Healing Potion ปลุกผู้เล่นฟื้นคืนสติ (+2d4+2 HP)'
                       : 'ช่วยพยุงผู้เล่นฟื้นคืนสติทันที (1 HP) เพื่อกลับมาสู้ต่อ'}
                   </span>
+                </button>
+              )}
+              {playerDowned && hasHealingPotion && (
+                <button type="button" className="btn-ghost combat-ally-card-btn"
+                  disabled={busy || actRem <= 0}
+                  onClick={() => onCompanionAction?.('revive_player', 'help')}>
+                  พยุงฟื้นสติ (Help) · 1 HP โดยไม่ใช้ยา
                 </button>
               )}
 
@@ -279,7 +286,7 @@ export function CombatActionPanel({
                     {actRem <= 0 ? 'Action ใช้แล้ว' : !hasLivingTarget ? 'เลือกศัตรูก่อน' : 'Action'}
                   </span>
                 </span>
-                <span className="combat-btn-desc">โจมตีศัตรูเป้าหมายด้วยอาวุธที่สวมใส่อยู่</span>
+                <span className="combat-btn-desc">เมื่อใช้อาวุธประชิด สหายจะเดินเข้าหาเป้าหมายโดยใช้ระยะเดินที่เหลือ</span>
               </button>
 
               {skMax > 0 && ctrlAlly.class_skill_name && (
@@ -436,7 +443,7 @@ export function CombatActionPanel({
                   ? 'Action ในเทิร์นนี้ใช้ไปแล้ว'
                   : !hasLivingTarget
                     ? 'เลือกเป้าหมายศัตรูที่ยังมีชีวิตอยู่'
-                    : undefined
+                    : weapon?.ranged ? 'โจมตีระยะไกล' : 'เดินเข้าประชิดอัตโนมัติโดยใช้ระยะเดินที่เหลือ'
               }
               onClick={handlePrimaryAttack}
             >

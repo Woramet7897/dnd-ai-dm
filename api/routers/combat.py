@@ -133,16 +133,23 @@ def _find_enemy(cs: Dict[str, Any], target_id: Optional[str], require_alive: boo
         match = next((e for e in enemies if str(e.get("id")) == str(target_id)), None)
         if match and (not require_alive or int((match.get("hp") or {}).get("current", 0) or 0) > 0):
             return match
+        return None
     if require_alive:
         return next((e for e in enemies if int((e.get("hp") or {}).get("current", 0) or 0) > 0), None)
     return enemies[0] if enemies else None
 
 
+def _require_range(cs, actor, target, attack, movement_ft=None):
+    if not combat_manager.approach_for_attack(cs, actor, target, attack, movement_ft=movement_ft):
+        raise HTTPException(status_code=400, detail="เป้าหมายอยู่นอกระยะและเดินไปไม่ถึง ลองขยับตำแหน่งหรือเปลี่ยนเป้าหมาย")
+
+
 def _extract_last_roll(results: List[Dict[str, Any]]) -> Optional[CombatLastRollDTO]:
     if not results:
         return None
-    r = results[0]
-    if not isinstance(r, dict):
+    r = next((event for event in reversed(results) if isinstance(event, dict)
+              and ("raw_roll" in event or "attacker_roll" in event)), None)
+    if not isinstance(r, dict) or r.get("auto_hit"):
         return None
     if "raw_roll" in r and "total_to_hit" in r:
         raw = int(r["raw_roll"])
@@ -267,8 +274,6 @@ def _advance_death_save_round(
         if int(actions_used.get(cid, 0) or 0) > 0:
             continue
         res_c = combat_manager.resolve_companion_turn(comp, enemies, combat_state=cs)
-        if not res_c.get("skipped") and res_c.get("target_id") and res_c.get("target_id") != "player":
-            combat_manager.step_ai_toward_target(cs, cid, str(res_c["target_id"]), max_steps=2)
         round_events.append(res_c)
 
     # If a companion auto-heal revived the player, clear downed/stabilized state
@@ -300,8 +305,6 @@ def _advance_death_save_round(
             if not still_living:
                 break
             res_e = combat_manager.resolve_enemy_turn(enemy, still_living, combat_state=cs)
-            if not res_e.get("skipped") and res_e.get("target_id"):
-                combat_manager.step_ai_toward_target(cs, str(enemy["id"]), str(res_e["target_id"]), max_steps=2)
             round_events.append(res_e)
 
     for enemy in enemies:
@@ -434,6 +437,7 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
         w_idx = max(0, min(req.weapon_index, len(attacks) - 1))
         chosen_atk = attacks[w_idx]
 
+        _require_range(cs, player_c, target, chosen_atk, econ.movement_ft)
         res = combat_manager.resolve_attack(
             player_c,
             target,
@@ -463,9 +467,16 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
         ):
             extra_count = 1
         for _ea in range(extra_count):
+            phase = combat_manager.check_and_trigger_boss_phase(target, cs)
+            if phase:
+                results_to_queue.append(phase)
             second_target = target if int((target.get("hp") or {}).get("current", 0) or 0) > 0 else _find_enemy(cs, None, require_alive=True)
             if not second_target:
                 break
+            remaining = get_combat_action_economy(player_c, player, cs).movement_ft
+            if not combat_manager.approach_for_attack(cs, player_c, second_target, chosen_atk, movement_ft=remaining):
+                break
+            target = second_target
             extra_res = combat_manager.resolve_attack(
                 player_c,
                 second_target,
@@ -496,6 +507,7 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
         if adj_target and str(adj_target.get("id")) == str(target.get("id")):
             adj_target = None
 
+        _require_range(cs, player_c, target, chosen_atk, econ.movement_ft)
         w_res = combat_manager.resolve_weapon_action(
             attacker=player_c,
             target=target,
@@ -515,6 +527,7 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
         if not target:
             raise HTTPException(status_code=400, detail="ไม่พบศัตรูที่ยังมีชีวิตอยู่")
         goal = "prone" if req.shove_type == "prone" else "push"
+        _require_range(cs, player_c, target, {}, econ.movement_ft)
         shove_res = combat_manager.resolve_shove(
             attacker=player_c,
             target=target,
@@ -559,6 +572,8 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
             raise HTTPException(status_code=400, detail="Bonus Action ในเทิร์นนี้ใช้ไปแล้ว")
 
         target = _find_enemy(cs, req.target_id, require_alive=True) if ca_id in ("frenzied_strike", "channel_divinity_radiance") else player_c
+        if ca_id == "frenzied_strike" and target and "raging" in combat_manager._get_condition_set(player_c):
+            _require_range(cs, player_c, target, {}, econ.movement_ft)
         ca_res = combat_manager.resolve_class_action(
             actor=player_c,
             action_id=ca_id,
@@ -617,7 +632,9 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
         if s_type in ("heal", "buff"):
             target = player_c
         else:
-            target = _find_enemy(cs, req.target_id, require_alive=True) or player_c
+            target = _find_enemy(cs, req.target_id, require_alive=True)
+            if target is None:
+                raise HTTPException(status_code=400, detail="ไม่พบเป้าหมายที่ยังมีชีวิต")
 
         cast_res = state_manager.cast_spell(
             caster=player_c,
@@ -735,6 +752,8 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
     if int((comp.get("hp") or {}).get("current", 0) or 0) <= 0:
         raise HTTPException(status_code=400, detail="สหายคนนี้ล้มลงแล้ว")
 
+    if combat_manager._get_condition_set(comp) & {"stunned", "held", "paralyzed", "sleeping"}:
+        raise HTTPException(status_code=400, detail="สหายติดสถานะที่ทำให้ลงมือไม่ได้")
     actions_used = cs.setdefault("companion_actions_used", {})
     if int(actions_used.get(cid, 0) or 0) >= 1:
         raise HTTPException(status_code=400, detail="สหายคนนี้ใช้ Action ของรอบนี้ไปแล้ว")
@@ -756,10 +775,13 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
         num_atks = max(1, int(comp.get("extra_attacks", 1) or 1))
         results: List[Dict[str, Any]] = []
         msgs: List[str] = []
+        _require_range(cs, comp, target, primary_attack)
         for _ in range(num_atks):
             if int((target.get("hp") or {}).get("current", 0) or 0) <= 0:
                 alt = _find_enemy(cs, None, require_alive=True)
                 if not alt:
+                    break
+                if not combat_manager.approach_for_attack(cs, comp, alt, primary_attack):
                     break
                 target = alt
             atk_res = combat_manager.resolve_attack(comp, target, attack=primary_attack, combat_state=cs)
@@ -802,6 +824,7 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
         old_hp = int(thp.get("current", 0) or 0)
         thp["current"] = min(int(thp.get("max", 10) or 10), old_hp + healed)
         if old_hp <= 0 and thp["current"] > 0:
+            target_ally.pop("_out_of_fight", None)
             target_ally["death_saves"] = {"success": 0, "fail": 0}
             target_ally["status"] = "normal"
             if target_ally is player_c:
@@ -856,6 +879,7 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
             atk["name"] = sk_name
             if skill.get("attack_bonus_extra"):
                 atk["attack_bonus"] = int(atk.get("attack_bonus", 0) or 0) + int(skill["attack_bonus_extra"])
+            _require_range(cs, comp, target, atk)
             added_vow = False
             comp_conds = comp.setdefault("active_conditions", [])
             if skill.get("advantage") and not any(
@@ -875,7 +899,8 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
             if atk_res.get("hit") and skill.get("bonus_damage"):
                 b_dmg = max(1, state_manager._roll_dice(str(skill["bonus_damage"])))
                 thp = target.setdefault("hp", {"current": 10, "max": 10})
-                thp["current"] = max(0, int(thp.get("current", 0) or 0) - b_dmg)
+                b_dmg = state_manager._apply_damage_to_target(target, b_dmg, str(skill.get("bonus_damage_type") or ""))
+                atk_res["target_downed"] = thp["current"] <= 0
                 atk_res["damage"] = int(atk_res.get("damage", 0) or 0) + b_dmg
                 atk_res["target_hp_after"] = thp["current"]
                 b_type = str(skill.get("bonus_damage_type") or "")
@@ -933,12 +958,16 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
                 "damage": f"1d6+{dex_mod}" if dex_mod > 0 else "1d6",
                 "damage_type": "bludgeoning",
             }
+            flurry_atk["ranged"] = False
+            _require_range(cs, comp, target, flurry_atk)
             results = []
             msgs = []
             for _ in range(2):
                 if int((target.get("hp") or {}).get("current", 0) or 0) <= 0:
                     alt = _find_enemy(cs, None, require_alive=True)
                     if not alt:
+                        break
+                    if not combat_manager.approach_for_attack(cs, comp, alt, flurry_atk):
                         break
                     target = alt
                 atk_res = combat_manager.resolve_attack(comp, target, attack=flurry_atk, combat_state=cs)
@@ -969,7 +998,9 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
             (e for e in inv if isinstance(e, dict) and str(e.get("item_id") or "") == "healing_potion" and int(e.get("quantity", 1) or 0) > 0),
             None,
         )
-        if pot_entry is not None:
+        if req.revive_method == "potion" and pot_entry is None:
+            raise HTTPException(status_code=400, detail="ไม่มียาฟื้นฟู")
+        if pot_entry is not None and req.revive_method != "help":
             new_qty = int(pot_entry.get("quantity", 1) or 1) - 1
             if new_qty <= 0:
                 inv.remove(pot_entry)
@@ -1008,7 +1039,9 @@ def end_combat_turn() -> CombatActionResponse:
     cs = _require_active_combat(world)
     player_c = _rebind_player_combatant(player, cs)
 
-    res_round = combat_manager.resolve_round(cs, world_state=world)
+    if player_c["hp"]["current"] <= 0:
+        raise HTTPException(status_code=400, detail="กรุณาทอย Death Save")
+    res_round = combat_manager.resolve_round(cs, world_state=world, manual_death_save=True)
     round_summary = serialize_round_summary(res_round)
     outcome = res_round.get("combat_outcome")
 

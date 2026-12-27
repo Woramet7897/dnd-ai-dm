@@ -16,6 +16,8 @@ import hashlib
 import random
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from combat.conditions import _get_condition_set
+
 GRID_WIDTH = 10
 GRID_HEIGHT = 8
 TILE_FEET = 5
@@ -482,6 +484,67 @@ def get_reachable_tiles(
     return reachable
 
 
+def player_speed_ft(player: Dict[str, Any]) -> int:
+    import character_creator
+    key = str(player.get("race") or "").strip().lower().replace("-", "_").replace(" ", "_")
+    race = character_creator._load_catalog("races_catalog.json").get(key) or {}
+    return int(race.get("speed") or 30) + (10 if "mobile" in (player.get("feats") or []) else 0)
+
+
+def approach_for_attack(
+    cs: Optional[Dict[str, Any]],
+    actor: Dict[str, Any],
+    target: Dict[str, Any],
+    attack: Dict[str, Any],
+    *,
+    movement_ft: Optional[int] = None,
+    advance: bool = False,
+) -> bool:
+    """Enter weapon range at minimum cost. Only AI can advance on a failed approach."""
+    bm = (cs or {}).get("battlemap")
+    if not isinstance(bm, dict):
+        return True  # Abstract combat without a grid.
+    actor_id = str(actor.get("id"))
+    positions = bm.get("positions") or {}
+    # Loaded saves may predate a spawn or have re-keyed combatants.
+    if actor_id not in positions or str(target.get("id")) not in positions:
+        sync_battlemap_state(cs)
+        positions = bm.get("positions") or {}
+    origin = positions.get(actor_id)
+    dest = positions.get(str(target.get("id")))
+    if not origin or not dest:
+        return False
+    # Unspecified ranged weapons cover this 10x8 arena.
+    distance_limit = (attack.get("range_ft") or GRID_WIDTH * TILE_FEET
+                      if attack.get("ranged") else attack.get("reach_ft") or TILE_FEET)
+
+    def distance(tile):
+        return TILE_FEET * max(abs(dest["x"] - tile["x"]), abs(dest["y"] - tile["y"]))
+
+    if distance(origin) <= distance_limit:
+        return True
+    if _get_condition_set(actor) & {"stunned", "held", "paralyzed", "sleeping", "restrained", "grappled"}:
+        return False
+    if movement_ft is None and actor_id == "player":
+        speed = player_speed_ft(actor.get("_player_state") or actor)
+        movement_ft = max(0, speed - int(cs.get("movement_used_ft") or 0))
+    if movement_ft is None:
+        used = (cs.get("companion_movement_used_ft") or {}).get(actor_id, 0)
+        movement_ft = max(0, 30 - int(used or 0))
+    tiles = get_reachable_tiles(cs, actor_id, movement_ft)
+    # At equal path cost prefer staying in the target's lane.
+    goal = min((t for t in tiles if distance(t) <= distance_limit),
+               key=lambda t: (t["cost_ft"], abs(t["y"] - dest["y"]), abs(t["x"] - dest["x"])),
+               default=None)
+    if goal:
+        return move_combatant(cs, actor_id, goal["x"], goal["y"], movement_ft)["ok"]
+    if advance and tiles:
+        closest = min(tiles, key=distance)
+        if distance(closest) < distance(origin):
+            move_combatant(cs, actor_id, closest["x"], closest["y"], movement_ft)
+    return False
+
+
 def move_combatant(
     combat_state: Dict[str, Any],
     entity_id: str,
@@ -513,7 +576,7 @@ def move_combatant(
     bm["positions"][entity_id] = {"x": target_x, "y": target_y}
     if entity_id == "player":
         combat_state["movement_used_ft"] = int(combat_state.get("movement_used_ft", 0) or 0) + match["cost_ft"]
-    else:
+    elif any(str(c.get("id")) == entity_id for c in combat_state.get("companions") or []):
         comp_mv = combat_state.setdefault("companion_movement_used_ft", {})
         comp_mv[str(entity_id)] = int(comp_mv.get(str(entity_id), 0) or 0) + match["cost_ft"]
     sync_battlemap_state(combat_state)

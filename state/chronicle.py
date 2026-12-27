@@ -47,7 +47,7 @@ def get_unsummarized_entries(
     chron = ensure_campaign_chronicle(world_state)
     log = [e for e in (world_state.get("narrative_log") or []) if isinstance(e, dict)]
     start_idx = int(chron["last_summarized_log_index"])
-    end_idx = len(log) - max(0, int(keep_recent))
+    end_idx = min(start_idx + 24, len(log) - max(0, int(keep_recent)))
     if end_idx <= start_idx:
         return [], start_idx, start_idx
     slice_entries: List[Dict[str, str]] = []
@@ -159,7 +159,8 @@ def build_chronicle_prompt_block(world_state: Dict[str, Any], max_chars: int = 1
         if len(facts) >= 15:
             break
     if facts:
-        parts.append("[ข้อเท็จจริง/เบาะแสสำคัญ] " + " · ".join(reversed(facts)))
+        fact_block = "[ข้อเท็จจริง/เบาะแสสำคัญ] " + " · ".join(facts)
+        parts.insert(0, fact_block[:max_chars // 2])
 
     block = "\n".join(parts).strip()
     if not block:

@@ -1206,14 +1206,7 @@ def build_nat_badge(critical: bool, fumble: bool) -> Optional[str]:
 
 
 def _resolve_race_speed(player: Dict[str, Any]) -> int:
-    """D5: Read movement speed strictly from races_catalog.json (Dwarf/Halfling = 25) + Mobile feat (+10 ft)."""
-    races_cat = character_creator._load_catalog("races_catalog.json")
-    race_key = _norm_key(player.get("race"))
-    r_data = races_cat.get(race_key)
-    base_spd = int(r_data.get("speed", 30) or 30) if isinstance(r_data, dict) else 30
-    if "mobile" in (player.get("feats") or []):
-        base_spd += 10
-    return base_spd
+    return combat_manager.player_speed_ft(player)
 
 
 def _build_check_preview_dto(
@@ -1864,7 +1857,7 @@ def serialize_drawer_party(player: Dict[str, Any], world: Dict[str, Any]) -> Dra
         if not cid:
             continue
         app_info = state_manager.get_companion_approval(world, cid)
-        approval = int(app_info.get("approval", comp.get("approval", 50)) or 50)
+        approval = int(app_info.get("approval", comp.get("approval", 50)) or 0)
         approval = max(0, min(100, approval))
 
         hp_raw = comp.get("hp")
@@ -2864,7 +2857,7 @@ def format_combat_event_th(ev: Dict[str, Any]) -> Tuple[str, str]:
     if ev.get("skipped"):
         actor = str(ev.get("attacker_name") or "ตัวละคร")
         reason = str(ev.get("reason") or "")
-        reason_th = CONDITION_LABELS_TH.get(reason, reason)
+        reason_th = "เป้าหมายอยู่นอกระยะ" if reason == "out_of_range" else CONDITION_LABELS_TH.get(reason, reason)
         return f"{actor} ข้ามเทิร์น ({reason_th})", f"{actor} ไม่สามารถลงมือได้เพราะ {reason_th}"
 
     a_type = str(ev.get("action_type") or "")
@@ -3234,7 +3227,9 @@ def serialize_combat_state(
                 ac=int(a.get("ac", 10) or 10),
                 downed=int((a.get("hp") or {}).get("current", 0) or 0) <= 0,
                 has_high_ground=bool(a.get("has_high_ground", False)),
-                actions_remaining=max(0, 1 - a_used),
+                actions_remaining=0 if combat_manager._get_condition_set(a) & {
+                    "stunned", "held", "paralyzed", "sleeping"
+                } else max(0, 1 - a_used),
                 movement_ft=a_mv_rem,
                 can_heal=a_can_heal,
                 heals_remaining=a_heal_rem,

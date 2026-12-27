@@ -28,6 +28,24 @@ CLASS_SKILL_PROFICIENCIES: Dict[str, tuple] = {
 }
 
 
+# Use a fixed selection from each class pool for NPCs without authored choices.
+# Counts follow proficient_skills_choose in classes_catalog.json.
+_DEFAULT_COMPANION_SKILLS = {
+    "fighter": ("athletics", "survival"),
+    "barbarian": ("athletics", "intimidation"),
+    "paladin": ("persuasion", "religion"),
+    "ranger": ("perception", "stealth", "survival"),
+    "rogue": ("sleight_of_hand", "stealth", "acrobatics", "investigation"),
+    "bard": ("performance", "persuasion", "deception"),
+    "cleric": ("medicine", "insight"),
+    "druid": ("nature", "animal_handling"),
+    "monk": ("acrobatics", "insight"),
+    "sorcerer": ("arcana", "persuasion"),
+    "warlock": ("arcana", "deception"),
+    "wizard": ("arcana", "history"),
+}
+
+
 def get_companion_record(world_state: Dict[str, Any], companion_id: str) -> Optional[Dict[str, Any]]:
     """Return a merged view of an ACTIVE party companion (party entry over generated_npcs record)."""
     for comp in (world_state.get("party") or {}).get("companions") or []:
@@ -54,11 +72,14 @@ def build_companion_check_state(comp: Dict[str, Any], default_level: int = 1) ->
     except (TypeError, ValueError):
         lvl = 1
     stats = comp.get("stats") if isinstance(comp.get("stats"), dict) else {}
+    chosen = comp.get("proficient_skills")
+    if not isinstance(chosen, list):
+        chosen = _DEFAULT_COMPANION_SKILLS[companion_class_key(comp)]
     return {
         "name": comp.get("name"),
         "stats": {k: int(v) for k, v in stats.items() if isinstance(v, (int, float))},
         "proficiency_bonus": 2 + (lvl - 1) // 4,
-        "proficient_skills": list(CLASS_SKILL_PROFICIENCIES[companion_class_key(comp)]),
+        "proficient_skills": ["_".join(str(skill).lower().split()) for skill in chosen],
         "active_conditions": [],
         "race": "",
     }
@@ -338,7 +359,7 @@ def recompute_companion_equipment_stats(
         w_eff = main_data.get("effects") or {}
         is_ranged = bool(w_eff.get("ranged", False) or main_data.get("ranged", False))
         props = [str(p).lower() for p in (w_eff.get("properties") or main_data.get("properties") or [])]
-        is_finesse = "finesse" in props
+        is_finesse = bool(main_data.get("finesse") or w_eff.get("finesse") or "finesse" in props)
         use_mod = dex_mod if is_ranged else (max(str_mod, dex_mod) if is_finesse else str_mod)
         item_atk_bonus = int(w_eff.get("attack_bonus", 0) or 0)
         item_dmg_bonus = int(w_eff.get("damage_bonus", 0) or 0)
@@ -402,6 +423,8 @@ def sync_companions_level(world_state: Dict[str, Any], target_level: int) -> Lis
         comp["level"] = tgt
         comp["proficiency_bonus"] = 4 if tgt >= 9 else (3 if tgt >= 5 else 2)
         comp["extra_attacks"] = 2 if (cls_key in _MARTIAL_EXTRA_ATTACK_CLASSES and tgt >= 5) else 1
+        if cls_key == "fighter" and tgt >= 11:
+            comp["extra_attacks"] = 3
         recompute_companion_equipment_stats(comp, world_state)
         _mirror_companion_to_generated(world_state, comp)
 
@@ -571,6 +594,40 @@ def dismiss_companion(npc_id: str, world_state: Dict[str, Any]) -> Dict[str, Any
     return {"npc_id": npc_id, "dismissed_at": target_comp["last_location"]}
 
 
+def prepare_recruit(npc_id: str, npc_source: Dict[str, Any]) -> Dict[str, Any]:
+    comp_data = copy.deepcopy(npc_source)
+    comp_data["id"] = npc_id
+    comp_data.setdefault("name", npc_id.replace("_", " ").title())
+    comp_data.setdefault("role", "")
+    hp_raw = comp_data.get("hp")
+    if isinstance(hp_raw, dict):
+        hp_max = max(1, int(hp_raw.get("max", hp_raw.get("current", 14)) or 14))
+        hp_cur = max(1, min(hp_max, int(hp_raw.get("current", hp_max) or 0)))
+        comp_data["hp"] = {"current": hp_cur, "max": hp_max}
+    elif isinstance(hp_raw, (int, float)):
+        hp_v = max(1, int(hp_raw))
+        comp_data["hp"] = {"current": hp_v, "max": hp_v}
+    else:
+        comp_data["hp"] = {"current": 14, "max": 14}
+    comp_data.setdefault("ac", 13)
+    comp_data.setdefault(
+        "stats",
+        {"STR": 12, "DEX": 12, "CON": 12, "INT": 10, "WIS": 10, "CHA": 10},
+    )
+    if not comp_data.get("attacks"):
+        comp_data["attacks"] = [
+            {
+                "name": "Weapon Strike",
+                "attack_bonus": 3,
+                "damage": "1d6+1",
+                "damage_type": "slashing",
+                "ranged": False,
+            }
+        ]
+
+    return comp_data
+
+
 def recruit_companion(companion_data: Dict[str, Any], world_state: Dict[str, Any]) -> Dict[str, Any]:
     """
     Recruit an NPC/companion into world_state['party']['companions'].
@@ -639,7 +696,7 @@ def respond_to_camp_dialogue(
     new_approval = max(0, min(100, old_approval + delta))
     comp_state["approval"] = new_approval
     comp_state["camp_dialogue_pending"] = False
-    if new_approval >= 75:
+    if new_approval >= 65:
         comp_state["secret_unlocked"] = True
 
     topic = None
@@ -663,7 +720,7 @@ def respond_to_camp_dialogue(
         "new_approval": new_approval,
         "camp_dialogue_pending": False,
         "last_discussion_topic": comp_state.get("last_discussion_topic"),
-        "secret_unlocked": new_approval >= 75,
+        "secret_unlocked": new_approval >= 65,
         "bond_summary": bond_summary,
         "consequence": consequence,
     }

@@ -2,7 +2,7 @@
 api/schemas.py — Pydantic v2 data transfer models for Phase 1B & Phase 2 (saves, shell state, engine status, character creation).
 """
 
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -979,6 +979,7 @@ class CombatMoveRequest(BaseModel):
 
 
 class CompanionCombatActionRequest(BaseModel):
+    revive_method: Optional[Literal["help", "potion"]] = None
     companion_id: str
     action_type: str  # "attack" | "heal" | "defend" | "class_skill" | "revive_player"
     target_id: Optional[str] = None

@@ -99,6 +99,7 @@ def extract_api_state_updates(
 ) -> Dict[str, Any]:
     """Central extraction gateway for FastAPI scene endpoints."""
     return llm_handler.extract_state_updates(
+        strict=True,
         narrative_text=narrative_text,
         user_input=user_input,
         world_state=world_state,

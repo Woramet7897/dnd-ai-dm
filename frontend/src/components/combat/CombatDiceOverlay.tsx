@@ -25,8 +25,8 @@ export function CombatDiceOverlay({
   const [landed, setLanded] = useState(false);
 
   useEffect(() => {
-    setLanded(false);
-  }, [rollKey, rolling, open]);
+    setLanded(Boolean(open && roll && !rolling && prefersReducedMotion()));
+  }, [rollKey, rolling, open, roll]);
 
   useEffect(() => {
     if (!open || rolling || !roll || !landed) return;

@@ -160,6 +160,8 @@ def resolve_player_combat_action(
                     extra_res["attack_name"] = f"{selected_attack.get('name', 'Attack')} (Extra Attack)"
                     cs.setdefault("pending_player_actions", []).append(extra_res)
 
+    if player_attack_result and player_attack_result.get("reason") == "out_of_range":
+        return player_attack_result, {"error": "เป้าหมายอยู่นอกระยะและเดินไปไม่ถึง"}
     # 2. Resolve full combat round (Python math)
     res_round = combat_manager.resolve_round(
         combat_state=cs,

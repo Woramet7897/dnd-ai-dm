@@ -121,6 +121,7 @@ from llm.providers import (
     call_openai_compat_api,
     decode_utf8_byte_stream,
     get_active_engine,
+    resolve_turn_engine,
     get_cloud_failover_chain,
     get_gemini_api_key,
     get_gemini_daily_calls,

@@ -7,6 +7,7 @@ import logging
 import re
 from typing import Any, Dict, Optional
 
+from combat.grid import approach_for_attack
 from combat.conditions import (
     CONDITIONS,
     _get_condition_set,
@@ -38,6 +39,12 @@ def _extract_crit_dice_expr(damage_expr: str) -> str:
     return s
 
 
+def _out_of_range(attacker, target):
+    return {"success": False, "skipped": True, "hit": False, "damage": 0,
+            "attacker_id": attacker.get("id"), "target_id": target.get("id"),
+            "attacker_name": attacker.get("name"), "reason": "out_of_range"}
+
+
 def resolve_attack(
     attacker: Dict[str, Any],
     target: Dict[str, Any],
@@ -61,6 +68,8 @@ def resolve_attack(
         Divine Favor (+1d4 radiant), Guiding Bolt Marked (Advantage), Vow of Enmity (Advantage), Dodging (Disadvantage).
     """
     import combat_manager
+    if not approach_for_attack(combat_state, attacker, target, attack):
+        return _out_of_range(attacker, target)
     attacker_conditions = _get_condition_set(attacker)
     target_conditions = _get_condition_set(target)
 
@@ -290,25 +299,9 @@ def resolve_attack(
         if not is_ranged and "heavy_armor_master" in t_feats and dtype in ("slashing", "piercing", "bludgeoning"):
             damage = max(1, damage - 3)
 
-        target_hp = target.setdefault("hp", {"current": 1, "max": 1})
-        temp_hp = target_hp.get("temp", target.get("temp_hp", 0))
-        damage_to_apply = damage
-        if temp_hp > 0:
-            if damage_to_apply <= temp_hp:
-                target_hp["temp"] = temp_hp - damage_to_apply
-                if "temp_hp" in target:
-                    target["temp_hp"] = target_hp["temp"]
-                damage_to_apply = 0
-            else:
-                damage_to_apply -= temp_hp
-                target_hp["temp"] = 0
-                if "temp_hp" in target:
-                    target["temp_hp"] = 0
-        target_hp["current"] = max(0, target_hp["current"] - damage_to_apply)
-
-        # Wake up sleeping target on taking damage
-        if "sleeping" in target_conditions and damage > 0:
-            remove_condition(target, "sleeping")
+        from state.magic import _apply_damage_to_target
+        # Physical resistance and armor reduction have already been applied above.
+        _apply_damage_to_target(target, damage)
 
         cond = attack.get("applies_condition")
         if cond and cond in CONDITIONS:
@@ -591,6 +584,8 @@ def resolve_class_action(
         if not target:
             return {"success": False, "reason": "No target selected for Frenzied Strike."}
         attacks = actor.get("attacks", [{"name": "Greataxe", "attack_bonus": 5, "damage": "1d12+3", "damage_type": "slashing"}])
+        if not approach_for_attack(combat_state, actor, target, {}):
+            return _out_of_range(actor, target)
         atk_res = resolve_attack(actor, target, attacks[0], combat_state=combat_state)
         atk_res["action_type"] = "class_action"
         atk_res["class_action_id"] = "frenzied_strike"
@@ -642,6 +637,8 @@ def resolve_shove(
     else:
         room_hazards = list(room_hazards)
 
+    if not approach_for_attack(combat_state, attacker, target, {}):
+        return _out_of_range(attacker, target)
     attacker_conds = _get_condition_set(attacker)
     target_conds = _get_condition_set(target)
 
@@ -1019,6 +1016,8 @@ def resolve_weapon_action(
             "target_id": target.get("id"),
         }
 
+    if not approach_for_attack(combat_state, attacker, target, attack):
+        return _out_of_range(attacker, target)
     attacker["weapon_actions_available"] = False
     if "_player_state" in attacker and isinstance(attacker["_player_state"], dict):
         attacker["_player_state"]["weapon_actions_available"] = False
@@ -1074,9 +1073,12 @@ def resolve_weapon_action(
 
     elif action_name == "Cleave":
         cleave_damage = max(1, _get_stat_mod(attacker, "STR"))
+        if adjacent_target and not approach_for_attack(combat_state, attacker, adjacent_target, attack, movement_ft=0):
+            adjacent_target = None
         if adjacent_target is None and combat_state:
             for e in combat_state.get("enemies", []):
-                if e.get("id") != target.get("id") and e.get("hp", {}).get("current", 0) > 0:
+                if (e.get("id") != target.get("id") and e.get("hp", {}).get("current", 0) > 0
+                        and approach_for_attack(combat_state, attacker, e, attack, movement_ft=0)):
                     adjacent_target = e
                     break
 

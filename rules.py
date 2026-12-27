@@ -244,10 +244,13 @@ def is_proficient(skill_or_save: str, state: Dict[str, Any]) -> bool:
     """
     skills = state.get("proficient_skills", [])
     saves  = state.get("proficient_saves", [])
-    target = str(skill_or_save).strip().lower()
+    def key(value):
+        return "_".join(str(value).strip().lower().split())
+
+    target = key(skill_or_save)
     return (
-        any(target == str(s).strip().lower() for s in skills)
-        or any(target == str(s).strip().lower() for s in saves)
+        any(target == key(s) for s in skills)
+        or any(target == key(s) for s in saves)
     )
 
 

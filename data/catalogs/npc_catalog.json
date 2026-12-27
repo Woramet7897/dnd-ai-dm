@@ -472,6 +472,7 @@
     "attacks": [
       {
         "name": "Arcane Bolt",
+        "ranged": true,
         "attack_bonus": 5,
         "damage": "1d8+2",
         "damage_type": "force"

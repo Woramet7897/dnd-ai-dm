@@ -219,6 +219,13 @@ def resolve_check(
         elif "guidance" in cond_set or bond_info.get("auto_guidance"):
             guidance_bonus = state_manager._roll_dice("1d4")
 
+    if bardic_bonus:
+        source = buffer_state if isinstance(buffer_state, dict) else state
+        source["active_conditions"] = [
+            c for c in source.get("active_conditions", [])
+            if (c.get("condition") or c.get("name") if isinstance(c, dict) else c) != "bardic_inspired"
+        ]
+
     skill_key = skill_low.replace(" ", "_")
     bond_bonus = int(bond_info.get("skill_bonuses", {}).get(skill_key, 0)) if skill_key else 0
     peacemaker_bonus = 2 if (skill_key == "persuasion" and (state.get("peacemaker_active") or int(state.get("pacified_count", 0)) >= 2)) else 0
@@ -510,10 +517,11 @@ def apply_state_updates(
 
     if world_state is not None and "move_to_location_id" in updates:
         dest_id = updates["move_to_location_id"]
-        world_state["current_location"] = dest_id
-        visited = world_state.setdefault("visited_rooms", [])
-        if dest_id not in visited:
-            visited.append(dest_id)
+        if dest_id != world_state.get("current_location"):
+            import dungeon_manager
+            destination = dungeon_manager._get_room(dest_id, world_state)
+            if destination is not None:
+                dungeon_manager.enter_room(world_state, dest_id, destination, state)
 
     if world_state is not None and "recruit_companion_id" in updates:
         cid = updates["recruit_companion_id"]
@@ -522,8 +530,13 @@ def apply_state_updates(
         if not npc_data:
             former = world_state.get("party", {}).get("former_companions", [])
             npc_data = next((c for c in former if c.get("id") == cid), None)
+        if not npc_data:
+            from rules import _get_npc_catalog
+            npc_data = _get_npc_catalog().get(cid)
         if npc_data:
-            state_manager.recruit_companion(npc_data, world_state)
+            from state.companions import prepare_recruit
+            state_manager.recruit_companion(prepare_recruit(cid, npc_data), world_state)
+            state_manager.sync_companions_level(world_state, int(state.get("level") or 1))
 
     if "learn_spell_id" in updates or "add_spell_id" in updates:
         sid = updates.get("learn_spell_id") or updates.get("add_spell_id")
@@ -660,12 +673,18 @@ def apply_quest_updates(
                 break
         if matched_q is not None:
             was_completed = matched_q.get("status") == "completed"
+            if any(entry.get("id") == matched_q.get("id") and entry.get("type") in ("delivery", "bounty", "mediation") for entry in
+                   (world_state.get("notice_board") or {}).get("entries", []) if isinstance(entry, dict)):
+                return  # Board rewards require the board's objective checks.
+            if was_completed or matched_q.get("reward_claimed"):
+                return
             matched_q["status"] = target_status
             if target_status == "completed":
                 for obj in matched_q.setdefault("objectives", []):
                     if isinstance(obj, dict):
                         obj["done"] = True
                 if not was_completed and isinstance(player_state, dict):
+                    matched_q["reward_claimed"] = True
                     gp = int((cq.get("reward_gold") if isinstance(cq, dict) else 0) or matched_q.get("reward_gold") or 0)
                     xp = int((cq.get("reward_xp") if isinstance(cq, dict) else 0) or matched_q.get("reward_xp") or 0)
                     if gp > 0:
@@ -674,6 +693,9 @@ def apply_quest_updates(
                     if xp > 0:
                         import state_manager
                         state_manager.award_xp(xp, player_state)
+                        while state_manager.check_level_up(player_state):
+                            state_manager.apply_level_up(player_state)
+                        state_manager.sync_companions_level(world_state, int(player_state.get("level") or 1))
             logger.debug(f"apply_quest_updates: quest '{qid}' set status='{target_status}'.")
         else:
             logger.debug(f"apply_quest_updates: complete_quest '{qid}' not found in quest_log — no-op.")

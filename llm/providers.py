@@ -972,7 +972,7 @@ def decode_utf8_byte_stream(byte_chunks: Iterable[bytes]) -> Iterator[str]:
         yield tail
 
 
-def iter_sse_data_lines(byte_chunks: Iterable[bytes]) -> Iterator[str]:
+def iter_sse_data_lines(byte_chunks: Iterable[bytes], *, include_done: bool = False) -> Iterator[str]:
     """Yield decoded SSE 'data:' payload strings from raw byte chunks safely using incremental UTF-8 decoding."""
     buf = ""
     for piece in decode_utf8_byte_stream(byte_chunks):
@@ -982,13 +982,37 @@ def iter_sse_data_lines(byte_chunks: Iterable[bytes]) -> Iterator[str]:
             line = line.rstrip("\r")
             if line.startswith("data:"):
                 payload = line[5:].strip()
-                if payload and payload != "[DONE]":
+                if payload and (include_done or payload != "[DONE]"):
                     yield payload
     rem = buf.strip()
     if rem.startswith("data:"):
         payload = rem[5:].strip()
-        if payload and payload != "[DONE]":
+        if payload and (include_done or payload != "[DONE]"):
             yield payload
+
+
+def _chat_deltas(resp, engine, stop_event, require_terminal):
+    finished = False
+    for data in iter_sse_data_lines(resp.raw.stream(256, decode_content=True), include_done=True):
+        if stop_event is not None and stop_event.is_set():
+            return
+        if data == "[DONE]":
+            return
+        obj = json.loads(data)
+        if obj.get("error"):
+            raise LLMProviderError("Provider stream error", error_type="server_error", engine=engine)
+        choices = obj.get("choices") or []
+        if not choices:
+            continue
+        reason = choices[0].get("finish_reason")
+        if reason and reason != "stop":
+            raise LLMProviderError(f"Stream interrupted ({reason})", error_type="invalid_response", engine=engine)
+        finished = finished or reason == "stop"
+        delta = (choices[0].get("delta") or {}).get("content")
+        if delta:
+            yield str(delta)
+    if require_terminal and not finished:
+        raise LLMProviderError("Stream ended prematurely", error_type="network", engine=engine)
 
 
 def stream_groq_api(
@@ -997,6 +1021,7 @@ def stream_groq_api(
     temperature: float = 0.7,
     api_key: Optional[str] = None,
     stop_event: Optional[Any] = None,
+    require_terminal: bool = False,
 ) -> Iterator[str]:
     """Stream text deltas from Groq Chat Completions SSE API with incremental UTF-8 decoding."""
     import llm_handler
@@ -1042,6 +1067,9 @@ def stream_groq_api(
                 stream=True,
                 timeout=(10, 30),
             ) as resp:
+                if resp.status_code == 400 and attempt == 0 and "penalty" in resp.text.lower():
+                    payload = {k: v for k, v in payload.items() if k not in ("frequency_penalty", "presence_penalty")}
+                    continue
                 if resp.status_code == 429 and attempt == 0:
                     body_first = _redact(resp.text or "", key)
                     short_wait = _parse_groq_short_wait_seconds(body_first, resp.headers)
@@ -1077,20 +1105,7 @@ def stream_groq_api(
                     llm_handler._groq_last_error_type = err_t
                     raise LLMProviderError(f"HTTP {resp.status_code}: {body}", error_type=err_t, engine="groq")
 
-                raw_iter = resp.raw.stream(256, decode_content=True)
-                for data_str in iter_sse_data_lines(raw_iter):
-                    if stop_event is not None and stop_event.is_set():
-                        resp.close()
-                        return
-                    try:
-                        obj = json.loads(data_str)
-                        choices = obj.get("choices") or []
-                        if choices:
-                            delta = choices[0].get("delta", {}).get("content")
-                            if delta:
-                                yield str(delta)
-                    except Exception:
-                        continue
+                yield from _chat_deltas(resp, "groq", stop_event, require_terminal)
                 return
     except LLMProviderError:
         raise
@@ -1163,22 +1178,23 @@ def stream_gemini_api(
                 raise LLMProviderError(f"HTTP {resp.status_code}: {body}", error_type=err_t, engine="gemini")
 
             llm_handler.increment_gemini_daily_calls()
-            raw_iter = resp.raw.stream(256, decode_content=True)
-            for data_str in iter_sse_data_lines(raw_iter):
+            finished = False
+            for data_str in iter_sse_data_lines(resp.raw.stream(256, decode_content=True)):
                 if stop_event is not None and stop_event.is_set():
-                    resp.close()
                     return
-                try:
-                    obj = json.loads(data_str)
-                    cands = obj.get("candidates") or []
-                    if cands:
-                        parts = cands[0].get("content", {}).get("parts") or []
-                        for p in parts:
-                            txt = p.get("text")
-                            if txt:
-                                yield str(txt)
-                except Exception:
-                    continue
+                obj = json.loads(data_str)
+                if obj.get("error"):
+                    raise LLMProviderError("Gemini stream error", error_type="server_error", engine="gemini")
+                for candidate in obj.get("candidates") or []:
+                    reason = candidate.get("finishReason")
+                    if reason and reason != "STOP":
+                        raise LLMProviderError(f"Gemini stopped ({reason})", error_type="invalid_response", engine="gemini")
+                    finished = finished or reason == "STOP"
+                    for part in (candidate.get("content") or {}).get("parts") or []:
+                        if part.get("text") and not part.get("thought"):
+                            yield str(part["text"])
+            if not finished:
+                raise LLMProviderError("Gemini stream ended prematurely", error_type="network", engine="gemini")
     except LLMProviderError:
         raise
     except Exception as ex:
@@ -1371,7 +1387,7 @@ def call_openai_compat_api(
         "model": chosen_model,
         "messages": messages,
         "temperature": temperature,
-        "max_tokens": 4096,
+        "max_tokens": _groq_max_tokens(chosen_model, response_json=response_json) if "api.groq.com" in url else 4096,
     }
     if response_json:
         payload["response_format"] = {"type": "json_object"}
@@ -1457,6 +1473,7 @@ def stream_openai_compat_api(
     temperature: float = 0.7,
     api_key: Optional[str] = None,
     stop_event: Optional[Any] = None,
+    require_terminal: bool = False,
 ) -> Iterator[str]:
     """Stream text deltas from an OpenAI-compatible SSE endpoint with safe incremental Thai UTF-8 decoding."""
     import llm_handler
@@ -1493,14 +1510,19 @@ def stream_openai_compat_api(
         "model": chosen_model,
         "messages": messages,
         "temperature": temperature,
-        "max_tokens": 2048,
+        "max_tokens": _groq_max_tokens(chosen_model, is_stream=True) if "api.groq.com" in url else 2048,
         "frequency_penalty": 0.35,
         "presence_penalty": 0.3,
         "stream": True,
     }
 
     try:
-        with requests.post(url, json=payload, headers=headers, stream=True, timeout=(10, 35)) as resp:
+        response = requests.post(url, json=payload, headers=headers, stream=True, timeout=(10, 35))
+        if response.status_code == 400 and "penalty" in response.text.lower():
+            response.close()
+            payload = {k: v for k, v in payload.items() if k not in ("frequency_penalty", "presence_penalty")}
+            response = requests.post(url, json=payload, headers=headers, stream=True, timeout=(10, 35))
+        with response as resp:
             if resp.status_code != 200:
                 body = _redact(resp.text or "", key)[:300]
                 if resp.status_code == 429:
@@ -1519,20 +1541,7 @@ def stream_openai_compat_api(
                 llm_handler._openai_compat_last_error_type = err_t
                 raise LLMProviderError(f"HTTP {resp.status_code}: {body}", error_type=err_t, engine="openai_compat")
 
-            raw_iter = resp.raw.stream(256, decode_content=True)
-            for data_str in iter_sse_data_lines(raw_iter):
-                if stop_event is not None and stop_event.is_set():
-                    resp.close()
-                    return
-                try:
-                    obj = json.loads(data_str)
-                    choices = obj.get("choices") or []
-                    if choices:
-                        delta = choices[0].get("delta", {}).get("content")
-                        if delta:
-                            yield str(delta)
-                except Exception:
-                    continue
+            yield from _chat_deltas(resp, "openai_compat", stop_event, require_terminal)
     except LLMProviderError:
         raise
     except Exception as ex:
@@ -1649,6 +1658,26 @@ def _is_cloud_provider_ready(engine: str) -> bool:
             and now >= llm_handler._gemini_cooldown_until
         )
     return False
+
+
+def resolve_turn_engine() -> str:
+    """Respect a cloud selection even when get_active_engine reports a cooldown."""
+    import llm_handler
+    active = llm_handler.get_active_engine()
+    if active != "ollama":
+        return active
+    configured = os.environ.get("LLM_ENGINE", "").strip().lower()
+    if not configured:
+        for engine, load in (("openai_compat", llm_handler.load_openai_compat_config),
+                             ("groq", llm_handler.load_groq_config),
+                             ("gemini", llm_handler.load_gemini_config)):
+            if load().get("engine") == engine:
+                configured = engine
+                break
+    if configured in ("openai_compat", "groq", "gemini"):
+        return next((e for e in llm_handler.get_cloud_failover_chain(configured)
+                     if _is_cloud_provider_ready(e)), configured)
+    return active
 
 
 def get_cloud_failover_chain(primary_engine: Optional[str] = None) -> List[str]:

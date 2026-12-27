@@ -123,18 +123,8 @@ _HALF_CASTER_SLOTS: Dict[int, Dict[str, int]] = {
 }
 
 _WARLOCK_SLOTS: Dict[int, Dict[str, int]] = {
-    1: {"1": 1},
-    2: {"1": 2},
-    3: {"1": 2, "2": 2},
-    4: {"1": 2, "2": 2},
-    5: {"1": 2, "2": 2, "3": 2},
-    6: {"1": 2, "2": 2, "3": 2},
-    7: {"1": 2, "2": 2, "3": 2, "4": 2},
-    8: {"1": 2, "2": 2, "3": 2, "4": 2},
-    9: {"1": 2, "2": 2, "3": 2, "4": 2, "5": 2},
-    10: {"1": 2, "2": 2, "3": 2, "4": 2, "5": 2},
-    11: {"1": 2, "2": 2, "3": 2, "4": 2, "5": 3},
-    12: {"1": 2, "2": 2, "3": 2, "4": 2, "5": 3},
+    level: {str(min(5, (level + 1) // 2)): 1 if level == 1 else 3 if level >= 11 else 2}
+    for level in range(1, 13)
 }
 
 _THIRD_CASTER_SLOTS: Dict[int, Dict[str, int]] = {
@@ -357,6 +347,26 @@ def get_eligible_levelup_spells(
     return {"cantrips": cantrips, "spells": spells}
 
 
+def normalize_pact_slots(state: Dict[str, Any]) -> None:
+    """Retire obsolete lower tiers in older pact-magic saves without refilling slots."""
+    if str(state.get("class") or state.get("class_name") or "").lower() != "warlock":
+        return
+    level = min(12, max(1, int(state.get("level") or 1)))
+    for tier, slot in (state.get("spell_slots") or {}).items():
+        if isinstance(slot, dict) and tier not in _WARLOCK_SLOTS[level]:
+            slot.update(current=0, max=0)
+
+
+def clamp_spell_picks(state: Dict[str, Any]) -> None:
+    """Existing saves may have more pending picks than the remaining catalog."""
+    if not (state.get("pending_spell_picks") or state.get("pending_cantrip_picks")):
+        return
+    eligible = get_eligible_levelup_spells(state)
+    for key, pool in (("pending_spell_picks", "spells"), ("pending_cantrip_picks", "cantrips")):
+        if key in state:
+            state[key] = min(int(state[key] or 0), len(eligible[pool]))
+
+
 def pick_levelup_spell(
     player_state: Dict[str, Any],
     spell_id: str,
@@ -467,6 +477,7 @@ def apply_level_up(state: Dict[str, Any]) -> Dict[str, Any]:
 
     if target_cfg:
         slots = state.setdefault("spell_slots", {})
+        normalize_pact_slots(state)
         for tier_str, target_max in target_cfg.items():
             curr_info = slots.setdefault(tier_str, {"max": 0, "current": 0})
             old_max = curr_info.get("max", 0)
@@ -498,6 +509,7 @@ def apply_level_up(state: Dict[str, Any]) -> Dict[str, Any]:
     if get_max_unlocked_spell_level(state) >= 1:
         state["pending_spell_swaps"] = max(int(state.get("pending_spell_swaps", 0) or 0), 1)
 
+    clamp_spell_picks(state)
     _sync_class_resources_on_level_up(state, new_lvl)
 
     # Grant Feat / Ability Score Improvement at Lv.4, Lv.8, Lv.12 (+ Lv.6 for Fighter!)
@@ -669,7 +681,19 @@ def long_rest(
         if isinstance(res_val, dict) and "max" in res_val:
             res_val["current"] = res_val["max"]
 
+    character_state["death_saves"] = {"success": 0, "fail": 0}
     for comp in world_state.get("party", {}).get("companions", []):
+        if not isinstance(comp, dict):
+            continue
+        comp_hp = comp.get("hp")
+        if isinstance(comp_hp, dict) and comp_hp.get("max"):
+            comp_hp["current"] = comp_hp["max"]
+        comp["death_saves"] = {"success": 0, "fail": 0}
+        for slot in (comp.get("spell_slots") or {}).values():
+            if isinstance(slot, dict) and "max" in slot:
+                slot["current"] = slot["max"]
+        for flag in ("_emergency_heal_used", "_bond_advantage_used", "_out_of_fight"):
+            comp.pop(flag, None)
         cid = comp.get("id") or comp.get("name")
         if cid:
             c_app = state_manager.get_companion_approval(world_state, cid)

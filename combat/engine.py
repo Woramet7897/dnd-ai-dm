@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from rules import _get_item_catalog, _inventory_item_info, get_modifier
 from combat.conditions import _get_condition_set, _get_stat_mod, tick_conditions, tick_surface
-from combat.grid import init_battlemap, step_ai_toward_target, sync_battlemap_state
+from combat.grid import approach_for_attack, init_battlemap, sync_battlemap_state
 
 logger = logging.getLogger("combat_manager")
 
@@ -300,6 +300,8 @@ def start_combat(
         ]
 
     for comp in target_comps:
+        for flag in ("_emergency_heal_used", "_bond_advantage_used", "_out_of_fight"):
+            comp.pop(flag, None)
         comp.setdefault("side", "player")
         comp.setdefault("active_conditions", [])
         comp.setdefault("initiative", None)
@@ -374,6 +376,18 @@ def sync_player_state(player_c: Dict[str, Any]) -> None:
         real_state["inventory"] = player_c["inventory"]
 
 
+def rebind_combat_party(world_state: Dict[str, Any]) -> None:
+    """JSON round trips split party and encounter records. Combat owns live HP."""
+    cs = world_state.get("combat_state") or {}
+    party = (world_state.get("party") or {}).get("companions") or []
+    by_id = {c["id"]: c for c in party if isinstance(c, dict) and c.get("id")}
+    for i, actor in enumerate(cs.get("companions") or []):
+        member = by_id.get(actor.get("id")) if isinstance(actor, dict) else None
+        if member is not None and member is not actor:
+            member.update(actor)
+            cs["companions"][i] = member
+
+
 def end_combat(world_state: Dict[str, Any]) -> None:
     """Clear combat_state from world_state, marking combat as over."""
     cs = world_state.get("combat_state")
@@ -382,8 +396,23 @@ def end_combat(world_state: Dict[str, Any]) -> None:
     player_c = cs.get("player_combatant")
     if player_c:
         sync_player_state(player_c)
+    rebind_combat_party(world_state)
+    for comp in cs.get("companions") or []:
+        for flag in ("_emergency_heal_used", "_bond_advantage_used", "_out_of_fight"):
+            comp.pop(flag, None)
     world_state["combat_state"] = None
     logger.debug("end_combat: combat_state cleared.")
+
+
+def _ai_attack_in_range(cs, actor, target, preferred):
+    """Try the preferred attack, then a ranged fallback, otherwise close the gap."""
+    if approach_for_attack(cs, actor, target, preferred):
+        return preferred
+    for attack in actor.get("attacks") or []:
+        if attack.get("ranged") and approach_for_attack(cs, actor, target, attack):
+            return attack
+    approach_for_attack(cs, actor, target, preferred, advance=True)
+    return None
 
 
 def resolve_enemy_turn(
@@ -443,6 +472,10 @@ def resolve_enemy_turn(
                 chosen_attack = rng_atk
 
     import combat_manager
+    chosen_attack = _ai_attack_in_range(combat_state, enemy, target, chosen_attack)
+    if not chosen_attack:
+        return {"attacker_id": enemy["id"], "attacker_name": enemy.get("name", ""),
+                "skipped": True, "reason": "out_of_range"}
     res = combat_manager.resolve_attack(enemy, target, chosen_attack, combat_state=combat_state)
     # Armor of Agathys cold retaliation if target has armor_of_agathys
     if res.get("hit") and not chosen_attack.get("ranged", False):
@@ -521,13 +554,17 @@ def resolve_companion_turn(
         return {"attacker_id": companion["id"], "attacker_name": companion.get("name", ""),
                 "skipped": True, "reason": "no_attacks"}
 
+    chosen_attack = _ai_attack_in_range(combat_state, companion, target, attacks[0])
+    if not chosen_attack:
+        return {"attacker_id": companion["id"], "attacker_name": companion.get("name", ""),
+                "skipped": True, "reason": "out_of_range"}
     # High-approval bond combat bonus: once per combat, Trusted companion (approval >= 75) gets Advantage!
     c_app = int(companion.get("approval", 50) or 50)
     if c_app >= 75 and not companion.get("_bond_advantage_used"):
         companion["_bond_advantage_used"] = True
         combat_manager.apply_condition(companion, "vow_of_enmity", duration=1)
 
-    return combat_manager.resolve_attack(companion, target, attacks[0], combat_state=combat_state)
+    return combat_manager.resolve_attack(companion, target, chosen_attack, combat_state=combat_state)
 
 
 def classify_round_significance(
@@ -684,6 +721,14 @@ def check_combat_end(combat_state: Dict[str, Any], world_state: Optional[Dict[st
         total_xp = sum(e.get("xp_value", 50) for e in enemies)
         p_state = player_c.get("_player_state", player_c)
 
+        if player_c.get("hp", {}).get("current", 1) <= 0:
+            combat_state["_player_was_downed"] = True
+            player_c["hp"]["current"] = 1
+            player_c.setdefault("death_saves", {}).update(success=0, fail=0)
+            player_c["status"] = "normal"
+            for key in ("hp", "death_saves", "status"):
+                p_state[key] = player_c[key]
+            combat_state["player_stabilized"] = False
         state_manager.award_xp(total_xp, p_state)
         combat_state["xp_gained"] = total_xp
 
@@ -801,6 +846,7 @@ def resolve_round(
     combat_state: Dict[str, Any],
     player_attack_result: Optional[Dict[str, Any]] = None,
     world_state: Optional[Dict[str, Any]] = None,
+    *, manual_death_save: bool = False,
 ) -> Dict[str, Any]:
     """Orchestrate a full combat round in initiative order and return a complete round summary dict."""
     if player_attack_result is not None and world_state is None:
@@ -856,14 +902,10 @@ def resolve_round(
                 comp for comp in companions if comp.get("hp", {}).get("current", 0) > 0
             ]
             result = resolve_enemy_turn(combatant, living_targets, combat_state=combat_state)
-            if not result.get("skipped") and result.get("target_id"):
-                step_ai_toward_target(combat_state, str(combatant["id"]), str(result["target_id"]), max_steps=2)
         else:
             if int((combat_state.get("companion_actions_used") or {}).get(str(combatant["id"]), 0) or 0) > 0:
                 continue
             result = resolve_companion_turn(combatant, enemies, combat_state=combat_state)
-            if not result.get("skipped") and result.get("target_id") and result.get("target_id") != "player":
-                step_ai_toward_target(combat_state, str(combatant["id"]), str(result["target_id"]), max_steps=2)
 
         round_results.append(result)
 
@@ -873,17 +915,17 @@ def resolve_round(
             round_results.append(bp_event)
 
     import state_manager
-    if player_c.get("hp", {}).get("current", 0) <= 0:
+    if not manual_death_save and player_c.get("hp", {}).get("current", 0) <= 0:
         ds_res = state_manager.resolve_death_save(player_c)
         if ds_res.get("exhausted"):
             downed_res = state_manager.resolve_downed_outcome(player_c, combat_state, world_state)
             combat_state["downed_outcome"] = downed_res
 
     for comp in companions:
-        if comp.get("hp", {}).get("current", 0) <= 0:
+        if comp.get("hp", {}).get("current", 0) <= 0 and not comp.get("_out_of_fight"):
             ds_res = state_manager.resolve_death_save(comp)
-            if ds_res.get("exhausted"):
-                state_manager.resolve_downed_outcome(comp, combat_state, world_state)
+            if ds_res.get("exhausted") or ds_res.get("stabilized"):
+                comp["_out_of_fight"] = True
 
     combat_state["round_log"].append(round_results)
 

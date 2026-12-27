@@ -9,9 +9,10 @@ import copy
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 
 import state_manager
-from api.routers.scene import _require_session, _stream_turn_events
+from api.routers.scene import _require_session, _stream_turn_events, _summarize_after_turn
 from api.schemas import (
     NpcPageStateDTO,
     NpcPartyActionResponse,
@@ -65,9 +66,15 @@ def talk_to_npc(npc_id: str, req: NpcTalkRequest) -> StreamingResponse:
 
     npc_name = str(npc_data.get("name") or npc_id.replace("_", " ").title())
     framed_input = f"พูดคุยกับ {npc_name}: {msg}"
+    if world.get("pending_state_extraction"):
+        raise HTTPException(status_code=409, detail="กรุณาอัปเดตสถานะที่ค้างในหน้าฉากก่อน")
+    if world.get("pending_check"):
+        raise HTTPException(status_code=409, detail="กรุณายืนยันผลทอยในหน้าฉากก่อน")
+    state_manager.confirm_pending_action(char_name, player, world, action_text=framed_input, save=True)
     return StreamingResponse(
         _stream_turn_events(char_name, player, world, user_input=framed_input),
         media_type="text/event-stream",
+        background=BackgroundTask(_summarize_after_turn, char_name, player, world),
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
@@ -162,36 +169,8 @@ def recruit_npc_to_party(npc_id: str) -> NpcPartyActionResponse:
     if npc_source is None:
         raise HTTPException(status_code=404, detail=f"ไม่พบ NPC '{npc_id}'")
 
-    comp_data = copy.deepcopy(npc_source)
-    comp_data["id"] = npc_id
-    comp_data.setdefault("name", npc_id.replace("_", " ").title())
-    comp_data.setdefault("role", "")
-    hp_raw = comp_data.get("hp")
-    if isinstance(hp_raw, dict):
-        hp_max = max(1, int(hp_raw.get("max", hp_raw.get("current", 14)) or 14))
-        hp_cur = max(1, min(hp_max, int(hp_raw.get("current", hp_max) or hp_max)))
-        comp_data["hp"] = {"current": hp_cur, "max": hp_max}
-    elif isinstance(hp_raw, (int, float)):
-        hp_v = max(1, int(hp_raw))
-        comp_data["hp"] = {"current": hp_v, "max": hp_v}
-    else:
-        comp_data["hp"] = {"current": 14, "max": 14}
-    comp_data.setdefault("ac", 13)
-    comp_data.setdefault(
-        "stats",
-        {"STR": 12, "DEX": 12, "CON": 12, "INT": 10, "WIS": 10, "CHA": 10},
-    )
-    if not comp_data.get("attacks"):
-        comp_data["attacks"] = [
-            {
-                "name": "Weapon Strike",
-                "attack_bonus": 3,
-                "damage": "1d6+1",
-                "damage_type": "slashing",
-                "ranged": False,
-            }
-        ]
-
+    from state.companions import prepare_recruit
+    comp_data = prepare_recruit(npc_id, npc_source)
     res = state_manager.recruit_companion(comp_data, world)
     status = res.get("status")
     if status == "party_full":
@@ -200,6 +179,7 @@ def recruit_npc_to_party(npc_id: str) -> NpcPartyActionResponse:
             detail=f"ปาร์ตี้เต็มแล้ว (สูงสุด {state_manager.MAX_PARTY_COMPANIONS} คน)",
         )
 
+    state_manager.sync_companions_level(world, int(player.get("level") or 1))
     state_manager.get_party_bond_bonuses(world, player)
     _persist(char_name, player, world)
     npc_name = str(comp_data.get("name") or npc_id)

@@ -375,6 +375,8 @@ def accept_notice_board_quest(
     if not target:
         return {"success": False, "message": f"Quest '{quest_id}' not found on notice board."}
 
+    if target.get("status") != "available":
+        return {"success": False, "message": "ภารกิจนี้ถูกรับหรือจบแล้ว"}
     target["status"] = "accepted"
 
     ql = world_state.setdefault("quest_log", {"main": [], "side": []})
@@ -410,6 +412,13 @@ def complete_notice_board_quest(
     if not target:
         return {"success": False, "message": f"Quest '{quest_id}' not found."}
 
+    if target.get("status") != "accepted" or target.get("type") not in ("bounty", "delivery"):
+        return {"success": False, "message": "ยังส่งภารกิจนี้ไม่ได้"}
+    if target.get("type") == "bounty":
+        monster = target.get("target_monster")
+        pacified = target.get("pacified_completed") or f"pacified_{monster}" in world_state.get("generated_npcs", {})
+        if not pacified and target.get("target_room_id") not in (world_state.get("cleared_rooms") or []):
+            return {"success": False, "message": "ยังไม่ได้จัดการเป้าหมาย"}
     if target.get("type") == "delivery":
         item_id = target.get("target_item")
         if character_state is not None and item_id:
@@ -440,7 +449,6 @@ def complete_notice_board_quest(
         is_pacified = bool(
             target.get("pacified_completed")
             or (pac_id in world_state.get("generated_npcs", {}))
-            or any(k.startswith("pacified_") for k in world_state.get("generated_npcs", {}))
         )
         if is_pacified:
             pacifist_bonus = int(target.get("pacifist_bonus_gold", 25))
@@ -452,6 +460,9 @@ def complete_notice_board_quest(
         state_manager.add_currency(character_state, gp=reward)
         if xp_bonus > 0:
             state_manager.award_xp(xp_bonus, character_state)
+            while state_manager.check_level_up(character_state):
+                state_manager.apply_level_up(character_state)
+            state_manager.sync_companions_level(world_state, int(character_state.get("level") or 1))
 
     ql = world_state.get("quest_log", {})
     for q in ql.get("side", []):
@@ -538,6 +549,8 @@ def resolve_mediation_quest(
     if not target:
         return {"success": False, "message": f"Mediation quest '{quest_id}' not found."}
 
+    if target.get("type") != "mediation" or target.get("status") != "accepted":
+        return {"success": False, "message": "ภารกิจไกล่เกลี่ยนี้ยังไม่ได้รับหรือจบแล้ว"}
     skill_norm = (skill or "Persuasion").strip()
     stat = "WIS" if skill_norm.lower() == "insight" else ("INT" if skill_norm.lower() == "investigation" else "CHA")
     is_prof = state_manager.is_proficient(skill_norm, character_state)
@@ -576,6 +589,7 @@ def resolve_mediation_quest(
     state_manager.award_xp(reward_xp, character_state)
     while state_manager.check_level_up(character_state):
         state_manager.apply_level_up(character_state)
+    state_manager.sync_companions_level(world_state, int(character_state.get("level") or 1))
 
     ql = world_state.get("quest_log", {})
     for q in ql.get("side", []):

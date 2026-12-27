@@ -169,6 +169,7 @@ export function CombatPage() {
 
   const handleCompanionAction = async (
     actionType: 'attack' | 'heal' | 'defend' | 'class_skill' | 'revive_player',
+    reviveMethod?: 'potion' | 'help',
   ) => {
     if (selectedActorId === 'player' || !combat) return;
     const ally = combat.allies.find((a) => a.id === selectedActorId);
@@ -187,6 +188,7 @@ export function CombatPage() {
         selectedActorId,
         actionType,
         needsEnemy ? selectedTargetId : undefined,
+        reviveMethod,
       );
       applyResponse(res);
     } catch (err) {
@@ -500,7 +502,7 @@ export function CombatPage() {
                 busy={busy}
                 playerDowned={true}
                 onAction={(req) => void handleAction(req)}
-                onCompanionAction={(actionType) => void handleCompanionAction(actionType)}
+                onCompanionAction={handleCompanionAction}
                 onEndTurnClick={handleEndTurnClick}
               />
             )}
@@ -513,7 +515,7 @@ export function CombatPage() {
             onSelectActor={setSelectedActorId}
             busy={busy}
             onAction={(req) => void handleAction(req)}
-            onCompanionAction={(actionType) => void handleCompanionAction(actionType)}
+            onCompanionAction={handleCompanionAction}
             onEndTurnClick={handleEndTurnClick}
           />
         )}

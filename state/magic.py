@@ -64,6 +64,15 @@ def _apply_damage_to_target(target: Dict[str, Any], damage: int, damage_type: st
 
     target_hp["current"] = max(0, target_hp.get("current", 0) - dmg_left)
 
+    owner = target.get("_player_state", target)
+    if owner.get("concentration"):
+        from state.checks import resolve_concentration_check, log_roll
+        check = resolve_concentration_check(damage, owner)
+        log_roll({"type": "concentration_check", **check}, owner)
+        if target_hp["current"] == 0:
+            owner["concentration"] = None
+        target["concentration"] = owner["concentration"]
+
     # Wake up sleeping targets on taking damage
     if "sleeping" in t_conds:
         target["active_conditions"] = [
@@ -418,6 +427,7 @@ def resolve_spell_attack(
         "target_name":       target.get("name", "Target"),
         "spell_name":        spell.get("name", "Spell"),
         "attack_name":       spell.get("name", "Spell"),
+        "auto_hit":          bool(eff.get("auto_hit")),
         "raw_roll":          first_raw_roll,
         "to_hit_bonus":      to_hit_bonus,
         "total_to_hit":      first_total_to_hit,
@@ -459,6 +469,8 @@ def cast_spell(
 
     if base_lvl > 0:
         slots = character_state.setdefault("spell_slots", {})
+        if str(character_state.get("class") or "").lower() == "warlock":
+            cast_lvl = max(cast_lvl, state_manager.get_max_unlocked_spell_level(character_state))
         lvl_str = str(cast_lvl)
         slot_info = slots.get(lvl_str, {"max": 0, "current": 0})
         if slot_info.get("current", 0) <= 0:

@@ -37,9 +37,6 @@ def _persist(char_name: str, player, world) -> None:
 @router.get("", response_model=LevelUpStatusDTO)
 def get_levelup_status() -> LevelUpStatusDTO:
     char_name, player, world = _require_session()
-    leveled = state_manager.sync_companions_level(world, int(player.get("level", 1) or 1))
-    if leveled:
-        _persist(char_name, player, world)
     return serialize_levelup_status(char_name, player, world)
 
 

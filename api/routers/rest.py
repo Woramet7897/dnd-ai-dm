@@ -192,11 +192,13 @@ def respond_camp_dialogue(req: CampRespondRequest) -> CampRespondResponse:
         raise HTTPException(status_code=400, detail="ประเภทคำตอบไม่ถูกต้อง")
 
     active_map = world.get("active_camp_dialogue") if isinstance(world.get("active_camp_dialogue"), dict) else {}
-    dlg_data = active_map.pop(cid, None)
+    if not isinstance(active_map.get(cid), dict) or not state_manager.get_companion_record(world, cid):
+        raise HTTPException(status_code=400, detail="ไม่มีบทสนทนาที่รอคำตอบจากสหายคนนี้")
+    dlg_data = active_map.pop(cid)
 
     res = state_manager.respond_to_camp_dialogue(cid, resp_type, world, dialogue_data=dlg_data)
     delta = int(res.get("approval_change", 0) or 0)
-    new_app = int(res.get("new_approval", 50) or 50)
+    new_app = int(res.get("new_approval", 50))
     pq_id = f"personal_{cid}"
     side_list = (world.get("quest_log") or {}).get("side") if isinstance(world.get("quest_log"), dict) else []
     pq = next((q for q in (side_list or []) if isinstance(q, dict) and q.get("id") == pq_id), None)

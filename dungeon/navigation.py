@@ -182,6 +182,15 @@ def move_player(
             None,
         )
 
+    enter_room(world_state, destination_id, destination, character_state)
+
+    logger.debug(f"move_player: moved to '{destination_id}' ({destination.get('name')})")
+    return True, f"You move {direction} into {destination.get('name', destination_id)}.", destination
+
+
+def enter_room(world_state, destination_id, destination, character_state=None):
+    """Apply identical arrival costs for narrated and map travel."""
+    world_state.pop("last_trap_event", None)
     world_state["current_location"] = destination_id
     world_state.pop("scene_npcs", None)
     visited = world_state.setdefault("visited_rooms", [])
@@ -197,9 +206,6 @@ def move_player(
     dungeon_manager.check_and_trigger_world_event(world_state)
     if character_state is not None:
         dungeon_manager.check_room_trap(destination, world_state, character_state)
-
-    logger.debug(f"move_player: moved to '{destination_id}' ({destination.get('name')})")
-    return True, f"You move {direction} into {destination.get('name', destination_id)}.", destination
 
 
 def normalize_new_location(location_data: Any, world_state: Dict[str, Any]) -> Any:

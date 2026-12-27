@@ -457,7 +457,7 @@ def stream_narrative_response(
     ttft_seconds: Optional[float] = None
     stream_filter = NarrativeStreamFilter()
     emitted_parts: List[str] = []
-    chosen_eng = (engine_override or "").strip().lower() or llm_handler.get_active_engine()
+    chosen_eng = (engine_override or "").strip().lower() or llm_handler.resolve_turn_engine()
     attempted_engine = "mock" if client is not None else chosen_eng
 
     def _get_engine_model(eng: str) -> str:
@@ -478,7 +478,7 @@ def stream_narrative_response(
             oai_cfg = llm_handler.load_openai_compat_config()
             oai_m = oai_cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL
             yield from llm_handler.stream_openai_compat_api(
-                messages=oai_msgs, model=oai_m, temperature=0.7, stop_event=stop_event
+                messages=oai_msgs, model=oai_m, temperature=0.7, stop_event=stop_event, require_terminal=True
             )
             return
 
@@ -490,7 +490,7 @@ def stream_narrative_response(
             groq_cfg = llm_handler.load_groq_config()
             groq_m = groq_cfg.get("model") or llm_handler.DEFAULT_GROQ_MODEL
             yield from llm_handler.stream_groq_api(
-                messages=groq_msgs, model=groq_m, temperature=0.7, stop_event=stop_event
+                messages=groq_msgs, model=groq_m, temperature=0.7, stop_event=stop_event, require_terminal=True
             )
             return
 
@@ -505,6 +505,8 @@ def stream_narrative_response(
             )
             return
 
+        if eng != "ollama":
+            raise llm_handler.LLMProviderError("Cloud engine unavailable", error_type="network", engine=eng)
         import ollama  # type: ignore
         ollama_target = (
             effective_fallback_model
@@ -623,6 +625,8 @@ def stream_narrative_response(
             sugg_status = "disabled"
             sp_updates = None
 
+        if not clean_narrative:
+            raise RuntimeError("AI ไม่ส่งเนื้อเรื่องกลับมา")
         notice = SUGGESTIONS_EMPTY_NOTICE if sugg_status in ("missing", "malformed") else None
         yield {
             "type": "done",
@@ -678,6 +682,7 @@ def extract_state_updates(
     num_ctx: int = DEFAULT_NUM_CTX,
     client: Optional[Any] = None,
     ollama_model: Optional[str] = None,
+    strict: bool = False,
 ) -> Dict[str, Any]:
     """Perform extraction call to parse JSON state updates from narrative + player action."""
     import llm_handler
@@ -692,164 +697,35 @@ def extract_state_updates(
         f"DM Narrative: {narrative_text}"
     )
 
-    messages = [{"role": "user", "content": extraction_prompt}]
-    options = {"num_ctx": num_ctx, "temperature": 0.1}
-
-    effective_model = llm_handler.resolve_model(model, client=client)
-    effective_fallback_model = llm_handler.resolve_model(ollama_model, client=client) if ollama_model else llm_handler.resolve_model(None, client=client)
-    logger.debug(f"Calling LLM extraction model='{effective_model}', num_ctx={num_ctx}.")
-    start_t = time.time()
-
-    def do_call(msgs: List[Dict[str, str]], force_ollama: bool = False) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
-        m: Dict[str, Any] = {}
-        try:
-            if client is not None:
-                resp = client.chat(model=effective_model, messages=msgs, format="json", options=options)
-                m = {
-                    "eval_count": resp.get("eval_count", 0),
-                    "prompt_eval_count": resp.get("prompt_eval_count", 0),
-                    "eval_duration": resp.get("eval_duration", 0),
-                    "total_duration": resp.get("total_duration", 0),
-                    "engine": "client",
-                }
-                content = resp.get("message", {}).get("content", "")
-            elif not force_ollama and llm_handler.get_active_engine() == "openai_compat" and llm_handler.get_openai_compat_api_key():
-                oai_cfg = llm_handler.load_openai_compat_config()
-                oai_m = oai_cfg.get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL
-                o_text, o_metrics = llm_handler.call_openai_compat_api(
-                    messages=msgs,
-                    model=oai_m,
-                    temperature=0.1,
-                    response_json=True,
-                )
-                if o_text is None:
-                    # Retry once without response_format in case endpoint doesn't support JSON mode
-                    o_text, o_metrics = llm_handler.call_openai_compat_api(
-                        messages=msgs,
-                        model=oai_m,
-                        temperature=0.1,
-                        response_json=False,
-                    )
-                m = o_metrics or {}
-                if o_text is not None:
-                    content = o_text
-                else:
-                    import ollama  # type: ignore
-                    resp = ollama.chat(model=effective_fallback_model, messages=msgs, format="json", options=options)
-                    m = {
-                        "eval_count": resp.get("eval_count", 0),
-                        "prompt_eval_count": resp.get("prompt_eval_count", 0),
-                        "eval_duration": resp.get("eval_duration", 0),
-                        "total_duration": resp.get("total_duration", 0),
-                        "engine": "ollama",
-                    }
-                    content = resp.get("message", {}).get("content", "")
-            elif not force_ollama and llm_handler.get_active_engine() == "groq" and llm_handler.get_groq_api_key():
-                groq_cfg = llm_handler.load_groq_config()
-                cached_models = llm_handler._groq_models_cache.get("models", [])
-                if model and (model in cached_models or model in llm_handler.GROQ_AVAILABLE_MODELS):
-                    groq_m = model
-                else:
-                    groq_m = groq_cfg.get("model") or llm_handler.DEFAULT_GROQ_MODEL
-                g_text, g_metrics = llm_handler.call_groq_api(
-                    messages=msgs,
-                    model=groq_m,
-                    temperature=0.1,
-                    response_json=True,
-                )
-                m = g_metrics or {}
-                if g_text is not None:
-                    content = g_text
-                else:
-                    import ollama  # type: ignore
-                    resp = ollama.chat(model=effective_fallback_model, messages=msgs, format="json", options=options)
-                    m = {
-                        "eval_count": resp.get("eval_count", 0),
-                        "prompt_eval_count": resp.get("prompt_eval_count", 0),
-                        "eval_duration": resp.get("eval_duration", 0),
-                        "total_duration": resp.get("total_duration", 0),
-                        "engine": "ollama",
-                    }
-                    content = resp.get("message", {}).get("content", "")
-            elif not force_ollama and llm_handler.get_active_engine() == "gemini" and llm_handler.get_gemini_api_key():
-                g_prompt = msgs[-1].get("content", "")
-                g_text, g_metrics = llm_handler.call_gemini_api(
-                    contents=[{"role": "user", "parts": [{"text": g_prompt}]}],
-                    temperature=0.1,
-                    response_mime_type="application/json",
-                )
-                m = g_metrics or {}
-                if g_text is not None:
-                    content = g_text
-                else:
-                    import ollama  # type: ignore
-                    resp = ollama.chat(model=effective_fallback_model, messages=msgs, format="json", options=options)
-                    m = {
-                        "eval_count": resp.get("eval_count", 0),
-                        "prompt_eval_count": resp.get("prompt_eval_count", 0),
-                        "eval_duration": resp.get("eval_duration", 0),
-                        "total_duration": resp.get("total_duration", 0),
-                        "engine": "ollama",
-                    }
-                    content = resp.get("message", {}).get("content", "")
-            else:
-                import ollama  # type: ignore
-                ollama_target = effective_fallback_model if (ollama_model or force_ollama or effective_model in llm_handler.KNOWN_SHUTDOWN_MODELS or "gemini" in effective_model or "qwen/" in effective_model) else effective_model
-                resp = ollama.chat(model=ollama_target, messages=msgs, format="json", options=options)
-                m = {
-                    "eval_count": resp.get("eval_count", 0),
-                    "prompt_eval_count": resp.get("prompt_eval_count", 0),
-                    "eval_duration": resp.get("eval_duration", 0),
-                    "total_duration": resp.get("total_duration", 0),
-                    "engine": "ollama",
-                }
-                content = resp.get("message", {}).get("content", "")
-
-            cleaned_content = re.sub(r"<think>[\s\S]*?</think>", "", str(content or ""), flags=re.IGNORECASE).strip()
-            m_fence = re.search(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", cleaned_content, flags=re.DOTALL)
-            if m_fence:
-                cleaned_content = m_fence.group(1).strip()
-            parsed = json.loads(cleaned_content)
-            if not isinstance(parsed, dict):
-                parsed = {}
-            return parsed, m
-        except Exception as ex:
-            err_m = dict(m) if m else {}
-            err_m["error"] = str(ex)
-            return None, err_m
-
-    raw_dict, metrics1 = do_call(messages)
-
-    if raw_dict is None:
-        was_gemini = metrics1.get("engine") == "gemini"
-        if was_gemini:
-            logger.warning(
-                f"Extraction attempt 1 via Gemini failed to parse valid JSON ({metrics1.get('error')}). "
-                "Skipping second Gemini call to prevent double-billing quota; attempting local Ollama fallback retry..."
-            )
-        else:
-            logger.warning(f"Extraction attempt 1 failed to parse valid JSON ({metrics1.get('error')}). Retrying once...")
-
-        messages.append({
-            "role": "user",
-            "content": "CRITICAL ERROR: Your previous response was not valid JSON. Output ONLY a raw, valid JSON object matching the requested schema. No markdown, no prose.",
-        })
-        raw_dict, metrics2 = do_call(messages, force_ollama=was_gemini)
-        if raw_dict is None:
-            logger.error(f"Extraction attempt 2 failed after retry ({metrics2.get('error')}). Falling back to empty update.")
-            return {}
-
-    elapsed = time.time() - start_t
-    logger.info(
-        f"Extraction complete in {elapsed:.2f}s "
-        f"(eval_count={metrics1.get('eval_count', 0)}, prompt_eval_count={metrics1.get('prompt_eval_count', 0)})."
-    )
-
     try:
-        cleaned = validation.validate_extraction_output(raw_dict, world_state=world_state, player_state=player_state)
-        return cleaned
-    except Exception as ex:
-        logger.error(f"validate_extraction_output failed: {ex}")
+        if client is None:
+            engine = llm_handler.resolve_turn_engine() if strict else llm_handler.get_active_engine()
+            selected = (ollama_model or model) if engine == "ollama" else None
+            raw = _call_json_failover(extraction_prompt, model=selected, temperature=0.1, engine=engine)
+        else:
+            messages = [{"role": "user", "content": extraction_prompt}]
+            for attempt in range(2):
+                try:
+                    response = client.chat(model=llm_handler.resolve_model(model, client=client),
+                                           messages=messages, format="json",
+                                           options={"num_ctx": num_ctx, "temperature": 0.1})
+                    content = response.get("message", {}).get("content", "")
+                    raw = json.loads(re.sub(r"^\s*\x60{3}(?:json)?\s*|\s*\x60{3}\s*$", "", content))
+                    if not isinstance(raw, dict):
+                        raise ValueError("Expected a JSON object")
+                    break
+                except Exception:
+                    if attempt:
+                        raise
+                    messages.append({"role": "user", "content": "Return valid JSON only."})
+        return validation.validate_extraction_output(
+            raw, world_state=world_state, player_state=player_state, strict=strict
+        )
+    except Exception as exc:
+        message = llm_handler._redact(str(exc)) or "State extraction failed"
+        if strict:
+            raise RuntimeError(message) from exc
+        logger.error("State extraction failed: %s", message)
         return {}
 
 
@@ -1122,7 +998,7 @@ def generate_notice_board_with_llm(
         "]}"
     )
 
-    active_eng = llm_handler.get_active_engine()
+    active_eng = llm_handler.resolve_turn_engine()
     chain = llm_handler.get_cloud_failover_chain(active_eng)
     if not chain:
         chain = [active_eng]
@@ -1314,7 +1190,7 @@ def ask_dm_out_of_character(
             messages.append({"role": r, "content": c[:500]})
     messages.append({"role": "user", "content": q_clean})
 
-    active_eng = llm_handler.get_active_engine()
+    active_eng = llm_handler.resolve_turn_engine()
     chain = llm_handler.get_cloud_failover_chain(active_eng)
     if not chain:
         chain = [active_eng]
@@ -1378,11 +1254,12 @@ def _call_json_failover(
     prompt: str,
     model: Optional[str] = None,
     temperature: float = 0.3,
+    engine: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Call active Cloud-First failover chain expecting a JSON object; raises RuntimeError on failure."""
     import llm_handler
 
-    active_eng = llm_handler.get_active_engine()
+    active_eng = engine or llm_handler.resolve_turn_engine()
     chain = llm_handler.get_cloud_failover_chain(active_eng)
     if not chain:
         chain = [active_eng]
@@ -1456,7 +1333,7 @@ def summarize_campaign_segment(
         raise RuntimeError("ไม่มีข้อความใหม่ให้สรุป")
 
     transcript_lines = []
-    for e in entries[-24:]:
+    for e in entries:
         role = "ผู้เล่น" if e.get("role") == "user" else "DM"
         txt = str(e.get("content") or "").strip()[:400]
         if txt:

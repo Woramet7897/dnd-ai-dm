@@ -1577,28 +1577,31 @@ async function consumeSseStream(
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let sepIdx = buffer.indexOf('\n\n');
-    while (sepIdx !== -1) {
-      const rawBlock = buffer.slice(0, sepIdx);
-      buffer = buffer.slice(sepIdx + 2);
-      for (const line of rawBlock.split('\n')) {
-        if (line.startsWith('data:')) {
-          const jsonStr = line.slice(5).trim();
-          if (jsonStr) {
-            try {
-              onEvent(JSON.parse(jsonStr) as SceneSseEvent);
-            } catch {
-              // ignore malformed frame
-            }
-          }
-        }
+  let terminal = false;
+  const consume = (block: string) => {
+    const data = block.split(/\r?\n/).filter(line => line.startsWith('data:'))
+      .map(line => line.slice(5).trimStart()).join('\n');
+    if (!data.trim() || terminal) return;
+    const event = JSON.parse(data) as SceneSseEvent;
+    onEvent(event);
+    terminal = ['done', 'error', 'stopped'].includes(event.type);
+  };
+  try {
+    while (!terminal) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() ?? '';
+      for (const block of blocks) consume(block);
+      if (done) {
+        consume(buffer);
+        if (!terminal && !signal?.aborted) throw new Error('การเชื่อมต่อสิ้นสุดก่อนรับผลลัพธ์ครบ');
+        break;
       }
-      sepIdx = buffer.indexOf('\n\n');
     }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
 }
 
@@ -1742,10 +1745,11 @@ export const apiClient = {
     companion_id: string,
     action_type: 'attack' | 'heal' | 'defend' | 'class_skill' | 'revive_player',
     target_id?: string | null,
+    revive_method?: 'potion' | 'help',
   ) =>
     requestJson<CombatActionResponse>('/api/combat/companion-action', {
       method: 'POST',
-      body: JSON.stringify({ companion_id, action_type, target_id: target_id ?? null }),
+      body: JSON.stringify({ companion_id, action_type, revive_method, target_id: target_id ?? null }),
     }),
   moveCombat: (x: number, y: number, actor_id = 'player') =>
     requestJson<CombatActionResponse>('/api/combat/move', {

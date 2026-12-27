@@ -165,6 +165,7 @@ from state.progression import (
 )
 
 from state.magic import (
+    _apply_damage_to_target,
     cast_spell,
     has_spells,
     learn_spell,

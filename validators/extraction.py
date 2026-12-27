@@ -499,12 +499,15 @@ def validate_extraction_output(
     raw: Any,
     world_state: Optional[Dict] = None,
     player_state: Optional[Dict] = None,
+    *, strict: bool = False,
 ) -> Dict:
     """Top-level entry point. Runs every sub-validator field by field on the raw extraction output."""
     try:
         import validation
         return validation._validate_extraction_output_inner(raw, world_state=world_state, player_state=player_state)
     except Exception as ex:
+        if strict:
+            raise
         logger.error(f"validate_extraction_output failed: {ex}")
         return {}
 

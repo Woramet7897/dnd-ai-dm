@@ -19,7 +19,7 @@
     "stats": {"STR": 10, "DEX": 14, "CON": 10, "INT": 8, "WIS": 8, "CHA": 8},
     "attacks": [
       {"name": "Shortsword", "attack_bonus": 4, "damage": "1d6+2", "damage_type": "piercing", "applies_condition": null},
-      {"name": "Shortbow", "attack_bonus": 4, "damage": "1d6+2", "damage_type": "piercing", "applies_condition": null}
+      {"name": "Shortbow", "ranged": true, "attack_bonus": 4, "damage": "1d6+2", "damage_type": "piercing", "applies_condition": null}
     ],
     "xp_value": 100,
     "gold_drop": {"min": 1, "max": 8},
@@ -48,7 +48,7 @@
     "stats": {"STR": 11, "DEX": 12, "CON": 12, "INT": 10, "WIS": 10, "CHA": 10},
     "attacks": [
       {"name": "Scimitar", "attack_bonus": 3, "damage": "1d6+1", "damage_type": "slashing", "applies_condition": null},
-      {"name": "Crossbow", "attack_bonus": 3, "damage": "1d8+1", "damage_type": "piercing", "applies_condition": null}
+      {"name": "Crossbow", "ranged": true, "attack_bonus": 3, "damage": "1d8+1", "damage_type": "piercing", "applies_condition": null}
     ],
     "xp_value": 25,
     "gold_drop": {"min": 2, "max": 12},
@@ -102,7 +102,7 @@
     "stats": {"STR": 16, "DEX": 12, "CON": 16, "INT": 7, "WIS": 11, "CHA": 10},
     "attacks": [
       {"name": "Greataxe", "attack_bonus": 5, "damage": "1d12+3", "damage_type": "slashing", "applies_condition": null},
-      {"name": "Javelin", "attack_bonus": 5, "damage": "1d6+3", "damage_type": "piercing", "applies_condition": null}
+      {"name": "Javelin", "ranged": true, "attack_bonus": 5, "damage": "1d6+3", "damage_type": "piercing", "applies_condition": null}
     ],
     "xp_value": 100,
     "gold_drop": {"min": 0, "max": 10},
@@ -168,7 +168,7 @@
     "ac": 13,
     "stats": {"STR": 8, "DEX": 14, "CON": 12, "INT": 10, "WIS": 14, "CHA": 10},
     "attacks": [
-      {"name": "Hex Bolt", "attack_bonus": 4, "damage": "1d8+2", "damage_type": "fire", "applies_condition": null}
+      {"name": "Hex Bolt", "ranged": true, "attack_bonus": 4, "damage": "1d8+2", "damage_type": "fire", "applies_condition": null}
     ],
     "xp_value": 100,
     "gold_drop": {"min": 5, "max": 20},

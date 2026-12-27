@@ -58,6 +58,8 @@ def load_world(character_name: str) -> Dict[str, Any]:
             f"World save schema_version={version} not supported. "
             f"Requires schema_version={state_manager.SUPPORTED_SCHEMA_VERSION}."
         )
+    import combat_manager
+    combat_manager.rebind_combat_party(world)
     return world
 
 
@@ -126,6 +128,9 @@ def load_game_session(character_name: str) -> Dict[str, Any]:
     import state_manager
 
     player = load_character(character_name)
+    from state.progression import clamp_spell_picks, normalize_pact_slots
+    normalize_pact_slots(player)
+    clamp_spell_picks(player)
     world = load_world(character_name)
 
     state_manager._ensure_currency(player)

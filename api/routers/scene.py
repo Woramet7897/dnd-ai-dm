@@ -8,6 +8,8 @@ All LLM narration and state extraction MUST route through api/llm_service.py.
 
 import copy
 import json
+import logging
+from starlette.background import BackgroundTask
 import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional
@@ -61,7 +63,7 @@ def _require_session():
 
 
 def _get_active_model() -> str:
-    engine = llm_handler.get_active_engine()
+    engine = llm_handler.resolve_turn_engine()
     if engine == "openai_compat":
         return str(llm_handler.load_openai_compat_config().get("model") or llm_handler.DEFAULT_OPENAI_COMPAT_MODEL)
     if engine == "groq":
@@ -73,6 +75,33 @@ def _get_active_model() -> str:
 
 def _sse_event(payload: Dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+_summary_lock = threading.Lock()
+
+
+def _summarize_after_turn(char_name, player, world):
+    """Do provider work after SSE ends. Discard stale summaries after undo/load."""
+    if not _summary_lock.acquire(blocking=False):
+        return
+    try:
+        if world.get("pending_state_extraction") or world.get("pending_narration") or world.get("combat_state"):
+            return
+        snapshot = safe_deepcopy_world(world)
+        if not state_manager.should_auto_summarize(snapshot):
+            return
+        old_chronicle = copy.deepcopy(world.get("campaign_chronicle"))
+        _maybe_auto_summarize_chronicle(copy.deepcopy(player), snapshot, _get_active_model())
+        if session_store.get_session()[2] is not world or world.get("combat_state"):
+            return
+        if world.get("campaign_chronicle") != old_chronicle or world.get("narrative_log") != snapshot.get("narrative_log"):
+            return
+        if snapshot.get("campaign_chronicle") != old_chronicle:
+            world["campaign_chronicle"] = snapshot["campaign_chronicle"]
+            world["session_recap"] = snapshot.get("session_recap", "")
+            state_manager.save_world(char_name, world)
+    finally:
+        _summary_lock.release()
 
 
 def _maybe_auto_summarize_chronicle(
@@ -114,8 +143,7 @@ def _maybe_auto_summarize_chronicle(
             )
             state_manager.apply_compacted_grand_summary(world, merged, state_manager.COMPACT_BATCH_SIZE)
     except Exception:
-        # Never block or fail a completed narration turn on background chronicle errors
-        pass
+        logging.getLogger(__name__).warning("Chronicle summary deferred until a later turn")
 
 
 def _apply_extracted_updates(
@@ -126,10 +154,9 @@ def _apply_extracted_updates(
     if not isinstance(ext_res, dict):
         return
     if isinstance(ext_res.get("world_updates"), dict) and ext_res["world_updates"].get("new_location"):
-        try:
-            dungeon_manager.register_new_location(ext_res["world_updates"]["new_location"], world)
-        except Exception:
-            pass
+        ok, reason = dungeon_manager.register_new_location(ext_res["world_updates"]["new_location"], world)
+        if not ok:
+            raise ValueError(reason)
     if isinstance(ext_res.get("state_updates"), dict):
         state_manager.apply_state_updates(ext_res["state_updates"], player, world_state=world)
     if isinstance(ext_res.get("quest_updates"), dict):
@@ -139,10 +166,50 @@ def _apply_extracted_updates(
     if isinstance(ext_res.get("npc_relationship_change"), dict):
         state_manager.apply_npc_relationship_change(ext_res["npc_relationship_change"], world)
     if isinstance(ext_res.get("combat_start"), dict) and ext_res["combat_start"].get("enemies"):
-        try:
-            combat_manager.start_combat(ext_res["combat_start"]["enemies"], player, world)
-        except Exception:
-            pass
+        if (world.get("pending_state_extraction") or {}).get("epilogue"):
+            return
+        if not combat_manager.start_combat(ext_res["combat_start"]["enemies"], player, world):
+            raise ValueError("เริ่มการต่อสู้ไม่ได้")
+
+
+def _finish_extraction(char_name, player, world, staged, updates, model):
+    """Apply one pending turn on a copy so a failed retry cannot duplicate rewards."""
+    pending = world["pending_state_extraction"]
+    actor = copy.deepcopy(player)
+    if updates is None:
+        updates = llm_service.extract_api_state_updates(
+            narrative_text=pending["narrative"], user_input=pending.get("user_input") or "",
+            world_state=staged, player_state=actor, model=model,
+        )
+    if not isinstance(updates, dict):
+        raise ValueError("AI ส่งข้อมูลสถานะไม่ครบ")
+    if world.get("pending_state_extraction") is not pending:
+        raise RuntimeError("เทิร์นนี้ถูกประมวลผลแล้ว")
+    _apply_extracted_updates(actor, staged, updates)
+    moved = staged.get("current_location") != world.get("current_location")
+    validation.reconcile_scene_npcs_with_narrative(
+        staged, pending["narrative"], user_input=pending.get("user_input") or "",
+        extracted_scene_npcs=updates.get("scene_npcs"),
+        newly_generated_ids=[k for k in (staged.get("generated_npcs") or {})
+                             if k not in (world.get("generated_npcs") or {})],
+        prev_scene_npcs=[] if moved else world.get("scene_npcs"), player_state=actor,
+    )
+    if staged.get("opening_scenario"):
+        staged["opening_narrated"] = True
+    staged.pop("pending_state_extraction", None)
+    combatant = (staged.get("combat_state") or {}).get("player_combatant")
+    if combatant:
+        combatant.pop("_player_state", None)
+    if session_store.get_session()[2] is not world:
+        raise RuntimeError("เซสชันเปลี่ยนระหว่างอัปเดตสถานะ")
+    state_manager.save_character(char_name, actor)
+    state_manager.save_world(char_name, staged)
+    player.clear()
+    player.update(actor)
+    world.clear()
+    world.update(staged)
+    if combatant:
+        combatant["_player_state"] = player
 
 
 def _stream_turn_events(
@@ -162,7 +229,7 @@ def _stream_turn_events(
 
     start_t = time.time()
     long_wait_emitted = False
-    active_engine = llm_handler.get_active_engine()
+    active_engine = llm_handler.resolve_turn_engine()
     active_model = _get_active_model()
 
     initial_status = "loading_model" if active_engine == "ollama" else "narrating"
@@ -189,14 +256,14 @@ def _stream_turn_events(
 
     prefs = llm_handler.load_llm_preferences()
     use_single_pass = bool(prefs.get("single_pass_enabled", True))
-    before_gen_ids = set((world.get("generated_npcs") or {}).keys()) if isinstance(world.get("generated_npcs"), dict) else set()
-    prev_scene_npcs = list(world["scene_npcs"]) if isinstance(world.get("scene_npcs"), list) else None
+    # Single-pass validation registers generated entities on this isolated world.
+    draft = safe_deepcopy_world(world)
 
     try:
         for ev in llm_service.stream_api_narrative(
             user_input=user_input,
             player_state=player,
-            world_state=world,
+            world_state=draft,
             history=history,
             roll_result=roll_result_str,
             round_result=round_result_str,
@@ -273,7 +340,11 @@ def _stream_turn_events(
                     sp_updates = ev.get("single_pass_updates")
                 stream_done = True
 
-        if not stream_done:
+        if stop_ev.is_set() or session_store.get_session()[2] is not world:
+            yield _sse_event({"type": "stopped", "partial_narrative": clean_narrative,
+                              "state": serialize_scene_state(char_name, player, world).model_dump()})
+            return
+        if not stream_done or not clean_narrative:
             yield _sse_event({
                 "type": "error",
                 "error_info": {
@@ -297,81 +368,39 @@ def _stream_turn_events(
         world["pending_state_extraction"] = {
             "user_input": user_input,
             "narrative": clean_narrative,
+            "epilogue": (round_result_str or "").startswith("[System: Post-Combat Outcome]"),
         }
         world["action_suggestions"] = raw_suggs if sugg_status == "ok" else []
         world["suggestions_status"] = sugg_status
         state_manager.clear_pending_narration(char_name, player, world, save=True)
 
-        # Stage 2: Single-Pass skips extra LLM extraction call (50% fewer calls!); otherwise extract separately
-        if use_single_pass and sp_updates is not None:
-            _apply_extracted_updates(player, world, sp_updates)
-            newly_gen_ids = [
-                gid for gid in (world.get("generated_npcs") or {})
-                if gid not in before_gen_ids
-            ]
-            validation.reconcile_scene_npcs_with_narrative(
-                world,
-                clean_narrative,
-                user_input=user_input,
-                extracted_scene_npcs=sp_updates.get("scene_npcs"),
-                newly_generated_ids=newly_gen_ids,
-                prev_scene_npcs=prev_scene_npcs,
-                player_state=player,
-            )
-            world.pop("pending_state_extraction", None)
-            _maybe_auto_summarize_chronicle(player, world, active_model)
-            state_manager.save_character(char_name, player)
-            state_manager.save_world(char_name, world)
-        else:
+        if sp_updates is None:
             yield _sse_event({
-                "type": "status",
-                "status": "updating_state",
+                "type": "status", "status": "updating_state",
                 "elapsed_s": round(time.time() - start_t, 1),
-                "engine": active_engine,
-                "model": active_model,
+                "engine": active_engine, "model": active_model,
             })
-
-            # Stage 2: State extraction (failure preserves pending_state_extraction for retry-state D8)
-            try:
-                ext_res = llm_service.extract_api_state_updates(
-                    narrative_text=clean_narrative,
-                    user_input=user_input,
-                    world_state=world,
-                    player_state=player,
-                    model=active_model,
-                )
-                _apply_extracted_updates(player, world, ext_res)
-                newly_gen_ids = [
-                    gid for gid in (world.get("generated_npcs") or {})
-                    if gid not in before_gen_ids
-                ]
-                validation.reconcile_scene_npcs_with_narrative(
-                    world,
-                    clean_narrative,
-                    user_input=user_input,
-                    extracted_scene_npcs=ext_res.get("scene_npcs") if isinstance(ext_res, dict) else None,
-                    newly_generated_ids=newly_gen_ids,
-                    prev_scene_npcs=prev_scene_npcs,
-                    player_state=player,
-                )
-                world.pop("pending_state_extraction", None)
-                _maybe_auto_summarize_chronicle(player, world, active_model)
-                state_manager.save_character(char_name, player)
-                state_manager.save_world(char_name, world)
-            except Exception as exc:
-                err_msg = llm_handler._redact(str(exc))
-                yield _sse_event({
-                    "type": "error",
-                    "error_info": {
-                        "type": "invalid_response",
-                        "message": err_msg or "อัปเดตสถานะเกมไม่สำเร็จ",
-                        "engine": active_engine,
-                        "retryable": True,
-                        "stage": "state_update",
-                    },
-                    "state": serialize_scene_state(char_name, player, world).model_dump(),
-                })
-                return
+        try:
+            staged = safe_deepcopy_world(world)
+            if sp_updates is not None:
+                for key in (
+                    "generated_npcs", "generated_items", "generated_monsters", "generated_spells",
+                    "dynamic_rooms", "dynamic_world_events", "world_event_flags", "notice_board",
+                ):
+                    if key in draft:
+                        staged[key] = draft[key]
+            _finish_extraction(char_name, player, world, staged, sp_updates, active_model)
+        except Exception as exc:
+            yield _sse_event({
+                "type": "error",
+                "error_info": {
+                    "type": "invalid_response",
+                    "message": llm_handler._redact(str(exc)) or "อัปเดตสถานะเกมไม่สำเร็จ",
+                    "engine": active_engine, "retryable": True, "stage": "state_update",
+                },
+                "state": serialize_scene_state(char_name, player, world).model_dump(),
+            })
+            return
 
         state_dto = serialize_scene_state(char_name, player, world)
         yield _sse_event({
@@ -441,6 +470,8 @@ def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
     bonus_ids = list(req.bonus_ids or [])
     use_bardic = "bardic_inspiration" in bonus_ids
     use_guidance = "guidance" in bonus_ids
+    if use_guidance and not any(b.id == "guidance" for b in get_available_check_bonuses(player, {})):
+        raise HTTPException(status_code=400, detail="ไม่มี Guidance สำหรับการทอยครั้งนี้")
     if use_bardic:
         cond_set = {
             (c.get("condition") or c.get("name")) if isinstance(c, dict) else str(c)
@@ -509,6 +540,8 @@ def confirm_check() -> SceneStateDTO:
 def scene_action_stream(req: SceneActionRequest):
     char_name, player, world = _require_session()
 
+    if world.get("pending_state_extraction"):
+        raise HTTPException(status_code=409, detail="กรุณาลองอัปเดตสถานะของเทิร์นก่อนหน้าอีกครั้ง")
     if req.use_pending_narration and isinstance(world.get("pending_narration"), dict):
         pn = world["pending_narration"]
         user_input = str(pn.get("user_input") or req.user_input or "").strip()
@@ -539,6 +572,7 @@ def scene_action_stream(req: SceneActionRequest):
             round_result_str=round_result_str,
         ),
         media_type="text/event-stream",
+        background=BackgroundTask(_summarize_after_turn, char_name, player, world),
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
@@ -561,6 +595,7 @@ def scene_retry_stream():
             roll_result_str=pn.get("roll_result"),
             round_result_str=pn.get("round_result"),
         ),
+        background=BackgroundTask(_summarize_after_turn, char_name, player, world),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -584,33 +619,8 @@ def retry_state_extraction() -> DrawerActionResponse:
     pse = world.get("pending_state_extraction")
     if not isinstance(pse, dict) or not pse.get("narrative"):
         raise HTTPException(status_code=400, detail="ไม่มีข้อมูลเนื้อเรื่องที่ค้างการอัปเดตสถานะ")
-    before_gen_ids = set((world.get("generated_npcs") or {}).keys()) if isinstance(world.get("generated_npcs"), dict) else set()
-    prev_scene_npcs = list(world["scene_npcs"]) if isinstance(world.get("scene_npcs"), list) else None
     try:
-        ext_res = llm_service.extract_api_state_updates(
-            narrative_text=str(pse.get("narrative") or ""),
-            user_input=str(pse.get("user_input") or ""),
-            world_state=world,
-            player_state=player,
-            model=_get_active_model(),
-        )
-        _apply_extracted_updates(player, world, ext_res)
-        newly_gen_ids = [
-            gid for gid in (world.get("generated_npcs") or {})
-            if gid not in before_gen_ids
-        ]
-        validation.reconcile_scene_npcs_with_narrative(
-            world,
-            str(pse.get("narrative") or ""),
-            user_input=str(pse.get("user_input") or ""),
-            extracted_scene_npcs=ext_res.get("scene_npcs") if isinstance(ext_res, dict) else None,
-            newly_generated_ids=newly_gen_ids,
-            prev_scene_npcs=prev_scene_npcs,
-            player_state=player,
-        )
-        world.pop("pending_state_extraction", None)
-        state_manager.save_character(char_name, player)
-        state_manager.save_world(char_name, world)
+        _finish_extraction(char_name, player, world, safe_deepcopy_world(world), None, _get_active_model())
     except Exception as exc:
         err_msg = llm_handler._redact(str(exc))
         raise HTTPException(status_code=502, detail=err_msg or "อัปเดตสถานะเกมไม่สำเร็จ") from exc
@@ -685,7 +695,7 @@ def undo_scene_turn() -> SceneUndoResponse:
 
 @router.post("/chronicle/summarize", response_model=DrawerActionResponse)
 def summarize_chronicle_now() -> DrawerActionResponse:
-    """Manually summarize all unsummarized narrative turns into the Campaign Chronicle (502 on LLM error)."""
+    """Summarize the next batch of narrative turns, preserving any backlog."""
     char_name, player, world = _require_session()
     entries, start_idx, end_idx = state_manager.get_unsummarized_entries(world, keep_recent=0)
     if not entries:

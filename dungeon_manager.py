@@ -54,6 +54,7 @@ from dungeon.navigation import (
     is_room_safe,
     mark_room_cleared,
     move_player,
+    enter_room,
     normalize_new_location,
     register_new_location,
     validate_new_location,

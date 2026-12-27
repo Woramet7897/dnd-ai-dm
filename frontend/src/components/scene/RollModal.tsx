@@ -84,7 +84,7 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
         action_text: prepared.action_text,
         stat: chk.stat,
         difficulty: chk.difficulty,
-        skill: chk.skill_name,
+        skill: chk.skill,
         advantage: hasAdv,
         bonus_dice: null,
         bonus_ids: selectedBonusIds.filter((id) => visibleBonusOptions.some((b) => b.id === id)),
