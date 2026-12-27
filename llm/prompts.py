@@ -162,7 +162,7 @@ def build_system_prompt_tiers(
         for k, v in prefs_override.items():
             if v is not None:
                 prefs[k] = v
-    rule_num = 6
+    rule_num = 7
     if prefs.get("thai_language_strict", True):
         extra_rules.append(
             f"{rule_num}. THAI LANGUAGE PURITY: Write natural, idiomatic Thai prose exclusively. "
@@ -189,7 +189,8 @@ def build_system_prompt_tiers(
         f"2. PRIORITIZE EXPRESSIVE DIALOGUE & ROLEPLAY: When NPCs or party companions are present, write vivid, direct spoken dialogue in quotation marks (\"...\") with distinct voices, mannerisms, body language, secrets, humor, or hidden motives — never summarize conversations dryly.\n"
         f"3. REACT TO PLAYER IDENTITY: Have NPCs notice and react to {char_name}'s race ({char_race}), class ({char_class}{sub_str}), and background ({bg_name}). Reward clever banter, bluffing, intimidation, empathy, or unorthodox tabletop problem-solving.\n"
         f"4. ACTIVE COMPANION BANTER: If companions are in the party, let them chime in with short remarks, banter, advice, or emotional reactions during conversations and exploration.\n"
-        f"5. Always write rich, immersive, multi-paragraph responses (2-4 paragraphs) and conclude non-combat scenes with clear hooks, NPC questions, or intriguing choices."
+        f"5. Always write rich, immersive, multi-paragraph responses (2-4 paragraphs) and conclude non-combat scenes with clear hooks, NPC questions, or intriguing choices.\n"
+        f"6. ADVANCE THE PLOT EVERY TURN (NO LOOPING OR VERBATIM REPETITION): Never copy, paraphrase, or re-enact paragraphs, dialogue, or props already presented in earlier turns (e.g. never re-offer the same bottle/item or re-state the same fear twice). Once a threat is defeated or a player succeeds on a check/helps an NPC, IMMEDIATELY deliver concrete new progress (specific names, destinations, actionable leads, or scene transitions) instead of stalling or teasing."
         f"{extra_block}"
     )
 

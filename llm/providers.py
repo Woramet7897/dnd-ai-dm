@@ -1028,6 +1028,8 @@ def stream_groq_api(
         "messages": messages,
         "temperature": temperature,
         "max_tokens": _groq_max_tokens(chosen_model, is_stream=True),
+        "frequency_penalty": 0.35,
+        "presence_penalty": 0.3,
         "stream": True,
     }
 
@@ -1492,6 +1494,8 @@ def stream_openai_compat_api(
         "messages": messages,
         "temperature": temperature,
         "max_tokens": 2048,
+        "frequency_penalty": 0.35,
+        "presence_penalty": 0.3,
         "stream": True,
     }
 

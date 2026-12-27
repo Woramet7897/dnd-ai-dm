@@ -13,6 +13,7 @@ import {
 import { ActionChips } from '../components/combat/ActionChips';
 import { BattlemapGrid } from '../components/combat/BattlemapGrid';
 import { CombatActionPanel } from '../components/combat/CombatActionPanel';
+import { CombatDiceOverlay } from '../components/combat/CombatDiceOverlay';
 import { DeathSaveCard } from '../components/combat/DeathSaveCard';
 import { DefeatOutcomeView } from '../components/combat/DefeatOutcomeView';
 import { EnemyGrid } from '../components/combat/EnemyGrid';
@@ -37,12 +38,14 @@ export function CombatPage() {
   const [endTurnConfirmOpen, setEndTurnConfirmOpen] = useState(false);
 
   const [victory, setVictory] = useState<CombatVictoryDTO | null>(null);
+  const [pendingVictory, setPendingVictory] = useState<CombatVictoryDTO | null>(null);
   const [defeat, setDefeat] = useState<CombatDefeatDTO | null>(null);
   const [lastDeathSaveRoll, setLastDeathSaveRoll] = useState<DeathSaveRollDTO | null>(null);
   const [deathSaveRollKey, setDeathSaveRollKey] = useState(0);
   const [lastCombatRoll, setLastCombatRoll] = useState<CombatLastRollDTO | null>(null);
   const [combatRollKey, setCombatRollKey] = useState(0);
   const [rollingAttack, setRollingAttack] = useState(false);
+  const [diceOverlayOpen, setDiceOverlayOpen] = useState(false);
 
   const syncDefaultTarget = useCallback((nextCombat: CombatStateDTO | null) => {
     if (!nextCombat) return;
@@ -74,6 +77,15 @@ export function CombatPage() {
     }
   }, [session?.active, loadCombat]);
 
+  const handleCloseDiceOverlay = useCallback(() => {
+    setDiceOverlayOpen(false);
+    if (pendingVictory) {
+      setVictory(pendingVictory);
+      setPendingVictory(null);
+      setCombat(null);
+    }
+  }, [pendingVictory]);
+
   const applyResponse = useCallback(
     (res: CombatActionResponse) => {
       // Immediately synchronize StatusBar & SideRail combat lock (§9.6)
@@ -86,18 +98,27 @@ export function CombatPage() {
       if (res.last_roll) {
         setLastCombatRoll(res.last_roll);
         setCombatRollKey((k) => k + 1);
+        setDiceOverlayOpen(true);
         // Avoid duplicating the same roll message above CombatRollBanner
         setToast(null);
       } else if (res.message_th) {
         setLastCombatRoll(null);
+        setDiceOverlayOpen(false);
         setToast(res.message_th);
       }
       if (res.combat_ended) {
-        setCombat(null);
         if (res.outcome === 'player_victory' && res.victory) {
+          if (res.last_roll) {
+            setPendingVictory(res.victory);
+            return;
+          }
+          setCombat(null);
           setVictory(res.victory);
         } else if (res.outcome === 'player_defeat' && res.defeat) {
+          setCombat(null);
           setDefeat(res.defeat);
+        } else {
+          setCombat(null);
         }
         return;
       }
@@ -117,12 +138,15 @@ export function CombatPage() {
       req.action_type === 'weapon_action' ||
       req.action_type === 'shove';
     if (usesDie) {
+      setLastCombatRoll(null);
       setRollingAttack(true);
+      setDiceOverlayOpen(true);
     }
     try {
       const res = await apiClient.performCombatAction(req);
       applyResponse(res);
     } catch (err) {
+      setDiceOverlayOpen(false);
       setErrorMsg(err instanceof Error ? err.message : 'ดำเนินการไม่สำเร็จ');
     } finally {
       setRollingAttack(false);
@@ -153,7 +177,11 @@ export function CombatPage() {
       (actionType === 'class_skill' && (ally?.class_skill_needs_enemy ?? true));
     setBusy(true);
     setErrorMsg(null);
-    if (needsEnemy) setRollingAttack(true);
+    if (needsEnemy) {
+      setLastCombatRoll(null);
+      setRollingAttack(true);
+      setDiceOverlayOpen(true);
+    }
     try {
       const res = await apiClient.performCompanionCombatAction(
         selectedActorId,
@@ -162,6 +190,7 @@ export function CombatPage() {
       );
       applyResponse(res);
     } catch (err) {
+      setDiceOverlayOpen(false);
       setErrorMsg(err instanceof Error ? err.message : 'สั่งสหายไม่สำเร็จ');
     } finally {
       setRollingAttack(false);
@@ -334,6 +363,58 @@ export function CombatPage() {
           </div>
         )}
 
+        {/* Player combat status strip */}
+        <div className="combat-player-strip">
+          <div className="combat-player-strip__main">
+            <strong className="en-display">{combat.player_name}</strong>
+            <span className="tabular-nums">
+              HP {combat.player_hp_current}/{combat.player_hp_max}
+              {combat.player_hp_temp > 0 ? ` (+${combat.player_hp_temp} Temp)` : ''} · AC {combat.player_ac}
+            </span>
+            {combat.player_concentration && (
+              <span className="tag-pill">สมาธิ: {combat.player_concentration}</span>
+            )}
+            {combat.player_conditions.map((c) => (
+              <span key={c.id} className="combat-cond-pill">
+                {c.label_th}
+                {c.duration ? ` ${c.duration}` : ''}
+              </span>
+            ))}
+          </div>
+          {!isDowned && <ActionChips economy={combat.action_economy} />}
+        </div>
+
+        {combat.battlemap && (() => {
+          const ctrlAlly =
+            selectedActorId !== 'player'
+              ? combat.allies.find((a) => a.id === selectedActorId && !a.downed) ?? null
+              : null;
+          return (
+            <BattlemapGrid
+              battlemap={combat.battlemap}
+              selectedTargetId={selectedTargetId}
+              busy={busy}
+              canMove={ctrlAlly ? true : !isDowned}
+              onMoveTile={(x, y) => void handleMoveTile(x, y)}
+              onSelectTarget={setSelectedTargetId}
+              reachableOverride={ctrlAlly ? combat.battlemap.companion_reachable?.[ctrlAlly.id] ?? [] : undefined}
+              movementRemainingOverride={ctrlAlly ? ctrlAlly.movement_ft ?? 30 : undefined}
+              activeActorLabel={ctrlAlly ? ctrlAlly.name : undefined}
+            />
+          );
+        })()}
+
+        <EnemyGrid
+          enemies={combat.enemies}
+          selectedTargetId={selectedTargetId}
+          onSelectTarget={setSelectedTargetId}
+        />
+
+        <RoundSummary
+          roundSummary={combat.round_summary}
+          pendingActions={combat.pending_actions_summary}
+        />
+
         {(lastCombatRoll || rollingAttack) && (
           <div
             className={`combat-roll-banner ${
@@ -399,58 +480,6 @@ export function CombatPage() {
           </div>
         )}
 
-        {/* Player combat status strip */}
-        <div className="combat-player-strip">
-          <div className="combat-player-strip__main">
-            <strong className="en-display">{combat.player_name}</strong>
-            <span className="tabular-nums">
-              HP {combat.player_hp_current}/{combat.player_hp_max}
-              {combat.player_hp_temp > 0 ? ` (+${combat.player_hp_temp} Temp)` : ''} · AC {combat.player_ac}
-            </span>
-            {combat.player_concentration && (
-              <span className="tag-pill">สมาธิ: {combat.player_concentration}</span>
-            )}
-            {combat.player_conditions.map((c) => (
-              <span key={c.id} className="combat-cond-pill">
-                {c.label_th}
-                {c.duration ? ` ${c.duration}` : ''}
-              </span>
-            ))}
-          </div>
-          {!isDowned && <ActionChips economy={combat.action_economy} />}
-        </div>
-
-        {combat.battlemap && (() => {
-          const ctrlAlly =
-            selectedActorId !== 'player'
-              ? combat.allies.find((a) => a.id === selectedActorId && !a.downed) ?? null
-              : null;
-          return (
-            <BattlemapGrid
-              battlemap={combat.battlemap}
-              selectedTargetId={selectedTargetId}
-              busy={busy}
-              canMove={ctrlAlly ? true : !isDowned}
-              onMoveTile={(x, y) => void handleMoveTile(x, y)}
-              onSelectTarget={setSelectedTargetId}
-              reachableOverride={ctrlAlly ? combat.battlemap.companion_reachable?.[ctrlAlly.id] ?? [] : undefined}
-              movementRemainingOverride={ctrlAlly ? ctrlAlly.movement_ft ?? 30 : undefined}
-              activeActorLabel={ctrlAlly ? ctrlAlly.name : undefined}
-            />
-          );
-        })()}
-
-        <EnemyGrid
-          enemies={combat.enemies}
-          selectedTargetId={selectedTargetId}
-          onSelectTarget={setSelectedTargetId}
-        />
-
-        <RoundSummary
-          roundSummary={combat.round_summary}
-          pendingActions={combat.pending_actions_summary}
-        />
-
         {isDowned ? (
           <>
             <DeathSaveCard
@@ -503,6 +532,14 @@ export function CombatPage() {
         busy={busy}
         onCancel={() => setEndTurnConfirmOpen(false)}
         onConfirm={() => void executeEndTurn()}
+      />
+
+      <CombatDiceOverlay
+        open={diceOverlayOpen}
+        rolling={rollingAttack}
+        roll={lastCombatRoll}
+        rollKey={combatRollKey}
+        onClose={handleCloseDiceOverlay}
       />
     </div>
   );

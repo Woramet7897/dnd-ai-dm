@@ -3955,6 +3955,94 @@ button.tag-pill:hover:not(:disabled),
   color: var(--text-muted);
 }
 
+.combat-dice-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background-color: rgba(8, 9, 13, 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  cursor: pointer;
+}
+
+.combat-dice-stage {
+  min-width: 260px;
+  max-width: 360px;
+  width: 100%;
+  padding: 22px 24px 18px;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border-gold-muted);
+  background-color: var(--bg-panel);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.58);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.combat-dice-stage--hit {
+  border-color: var(--border-safe);
+}
+
+.combat-dice-stage--miss,
+.combat-dice-stage--fumble {
+  border-color: var(--border-danger);
+}
+
+.combat-dice-stage--crit {
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 32px rgba(201, 169, 106, 0.32), 0 18px 48px rgba(0, 0, 0, 0.6);
+}
+
+.combat-dice-stage__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.combat-dice-stage__verdict {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.combat-dice-stage--hit .combat-dice-stage__verdict {
+  color: var(--color-safe);
+}
+
+.combat-dice-stage--miss .combat-dice-stage__verdict,
+.combat-dice-stage--fumble .combat-dice-stage__verdict {
+  color: var(--color-hp);
+}
+
+.combat-dice-stage--crit .combat-dice-stage__verdict {
+  color: var(--accent-gold);
+}
+
+.combat-dice-stage__math {
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.combat-dice-stage__dmg {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-gold);
+  padding: 4px 12px;
+  border-radius: var(--radius-md);
+  background-color: rgba(201, 169, 106, 0.12);
+  border: 1px solid var(--border-gold-muted);
+}
+
+.combat-dice-stage__hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .d20-die--spinning .d20-die__svg,
   .d20-die--landed,
