@@ -143,6 +143,8 @@ def build_system_prompt_tiers(
     char_level = player_state.get("level", 1)
     bg_name = player_state.get("background", "")
     bg_hook = player_state.get("background_hook", bg_name)
+    opening_scenario = str(world_state.get("opening_scenario") or "").strip()[:600]
+    opening_line = f"Opening Adventure Premise: {opening_scenario}\n" if opening_scenario else ""
     tone = world_state.get("campaign_tone", world_state.get("tone", "High fantasy, responsive RPG adventure."))
 
     gt = world_state.get("game_time", {})
@@ -184,6 +186,7 @@ def build_system_prompt_tiers(
         f"Player Character: {char_name} (Level {char_level} {char_race} {char_class}{sub_str}, Background: {bg_name}).\n"
         f"Time: Day {day}, {period} | Weather: {weather_str}.\n"
         f"Background / Motivation: {bg_hook}\n"
+        f"{opening_line}"
         f"DM Role, Dialogue & Roleplay Guidelines (MANDATORY):\n"
         f"1. You are a master Tabletop D&D 5e Dungeon Master (DM) narrating an interactive, character-driven fantasy adventure in Thai (ภาษาไทย).\n"
         f"2. PRIORITIZE EXPRESSIVE DIALOGUE & ROLEPLAY: When NPCs or party companions are present, write vivid, direct spoken dialogue in quotation marks (\"...\") with distinct voices, mannerisms, body language, secrets, humor, or hidden motives — never summarize conversations dryly.\n"

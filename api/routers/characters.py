@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 
 import character_creator
 import state_manager
+import validation
 from api.schemas import (
     CharacterPreviewRequest,
     CharacterPreviewResponse,
@@ -136,6 +137,7 @@ def create_new_character(req: CreateCharacterRequest) -> GameSessionDTO:
     world = {
         "schema_version": state_manager.SUPPORTED_SCHEMA_VERSION,
         "character_name": char_name,
+        "campaign_tone": req.campaign_tone or "classic",
         "current_location": "town_riverside",
         "visited_rooms": ["town_riverside"],
         "cleared_rooms": [],
@@ -143,10 +145,34 @@ def create_new_character(req: CreateCharacterRequest) -> GameSessionDTO:
         "dynamic_rooms": {},
         "game_time": {"day": 1, "period": "morning", "steps_since_period_start": 0},
         "quest_log": {"main": [], "side": []},
+        "party": {"companions": [], "former_companions": []},
         "combat_state": None,
         "narrative_log": [],
         "action_suggestions": [],
     }
+
+    clean_scenario = (
+        validation.sanitize_text(req.opening_scenario, max_len=600, allow_newlines=True)
+        if req.opening_scenario
+        else ""
+    )
+    if clean_scenario:
+        world["opening_scenario"] = clean_scenario
+        world["pending_narration"] = {
+            "user_input": "",
+            "roll_result": None,
+            "round_result": (
+                f"[System: Opening Adventure Scenario / เหตุการณ์เริ่มต้นของแคมเปญ]\n"
+                f"{clean_scenario}\n"
+                "เริ่มเปิดฉากการผจญภัยตามเหตุการณ์เริ่มต้นนี้ทันทีเป็นภาษาไทยอย่างละเอียดและมีชีวิตชีวา "
+                "หากในเหตุการณ์เริ่มต้นมีตัวละครหรือผู้รอดชีวิตที่ร่วมเดินทาง/ร่วมปาร์ตี้กับผู้เล่น "
+                "ให้สร้างตัวละครนั้นใน generated_npcs (พร้อมชื่อ คลาส เลเวล 1 บุคลิก และค่าพลังที่เหมาะสม) "
+                "ใส่ใน scene_npcs และหากตกลงร่วมปาร์ตี้แล้วให้ใส่ alias ใน state_updates.recruit_companion_id ทันที "
+                "พร้อมสร้างภารกิจเริ่มต้น (quest_updates.new_quest) หากเหมาะสม และปิดท้ายด้วยตัวเลือก 3 ข้อแรก"
+            ),
+            "auto_narrate": True,
+            "label_th": "เปิดฉากเริ่มต้นตามเหตุการณ์ที่กำหนด",
+        }
 
     state_manager.save_character(char_name, player)
     state_manager.save_world(char_name, world)

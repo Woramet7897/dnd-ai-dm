@@ -280,6 +280,7 @@ export interface CreateCharacterRequest {
   chosen_skills: string[];
   chosen_cantrips: string[];
   campaign_tone?: string;
+  opening_scenario?: string | null;
 }
 
 // ── Phase 3: Scene, Check Lifecycle, SSE, & 4-Tab Drawer DTOs ──────────────

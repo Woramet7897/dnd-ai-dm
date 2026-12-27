@@ -299,6 +299,7 @@ class CreateCharacterRequest(BaseModel):
     chosen_skills: List[str]
     chosen_cantrips: List[str] = Field(default_factory=list)
     campaign_tone: str = "classic"
+    opening_scenario: Optional[str] = None
 
 
 # ── Phase 3: Main Scene, Check Flow, SSE, and 4-Tab Drawer DTOs ────────────

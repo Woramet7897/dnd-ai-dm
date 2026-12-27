@@ -11,6 +11,20 @@ import { CurrencyBadge } from '../components/shared/CurrencyBadge';
 import { useGame } from '../context/GameContext';
 
 const STEP_LABELS = ['ตัวตน', 'สายอาชีพ', 'ค่าพลัง', 'ทักษะ & เวท', 'สรุป'] as const;
+const OPENING_SCENARIO_PRESETS = [
+  {
+    label: 'คาราวานถูกซุ่มโจมตี (ร่วมตี้ผู้รอดชีวิต)',
+    text: 'ฉันเดินทางมากับกองคาราวานสินค้าแล้วถูกกลุ่มโจรซุ่มโจมตีกลางป่า เหลือรอดเพียงฉันกับหญิงสาวนักรบคนหนึ่ง พวกเราจึงตกลงร่วมปาร์ตี้และออกเดินทางไปด้วยกันเพื่อเอาตัวรอดและสืบหาตัวการ',
+  },
+  {
+    label: 'หนีคำสาปซากโบราณสถาน',
+    text: 'ฉันรับจ้างสำรวจซากวิหารโบราณแต่เกิดเหตุคำสาปจนคณะแตกกระเจิง เหลือรอดเพียงฉันกับจอมเวทลึกลับที่ช่วยชีวิตไว้และตกลงร่วมเดินทางต่อด้วยกัน',
+  },
+  {
+    label: 'จดหมายลับคืนฝนตก',
+    text: 'ฉันเพิ่งเดินทางมาถึงหมู่บ้านริเวอร์ไซด์ในคืนฝนตกหนัก พร้อมจดหมายลับที่คนแปลกหน้าฝากไว้ก่อนสิ้นใจ',
+  },
+] as const;
 const STAT_ORDER = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] as const;
 const DEFAULT_STATS: Record<string, number> = {
   STR: 8,
@@ -49,7 +63,7 @@ function modColorClass(mod: number): string {
 
 export function CharacterCreatePage() {
   const navigate = useNavigate();
-  const { setSession } = useGame();
+  const { setSession, setSceneState } = useGame();
 
   const [catalog, setCatalog] = useState<CreationCatalogResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -65,6 +79,7 @@ export function CharacterCreatePage() {
   const [chosenSkills, setChosenSkills] = useState<string[]>([]);
   const [chosenCantrips, setChosenCantrips] = useState<string[]>([]);
   const [campaignTone, setCampaignTone] = useState<string>('classic');
+  const [openingScenario, setOpeningScenario] = useState<string>('');
 
   const [preview, setPreview] = useState<CharacterPreviewResponse | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -249,7 +264,9 @@ export function CharacterCreatePage() {
         chosen_skills: chosenSkills,
         chosen_cantrips: preview?.spell_options?.has_spells ? chosenCantrips : [],
         campaign_tone: campaignTone,
+        opening_scenario: openingScenario.trim() || null,
       });
+      setSceneState(null);
       setSession(sessionData);
       navigate('/scene');
     } catch (err) {
@@ -847,6 +864,52 @@ export function CharacterCreatePage() {
                       </option>
                     ))}
                   </select>
+                </div>
+
+                <div className="form-field">
+                  <div className="form-field__hint-row">
+                    <label htmlFor="opening-scenario-input" className="form-field__label">
+                      เหตุการณ์เริ่มต้นการผจญภัย (ไม่บังคับ)
+                    </label>
+                    <span className="muted tabular-nums" style={{ fontSize: 12 }}>
+                      {openingScenario.length} / 600
+                    </span>
+                  </div>
+
+                  <div className="scenario-presets">
+                    {OPENING_SCENARIO_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        className="btn-ghost btn-sm scenario-preset-btn"
+                        onClick={() => setOpeningScenario(preset.text)}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                    {openingScenario.trim() && (
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => setOpeningScenario('')}
+                      >
+                        ล้างข้อความ
+                      </button>
+                    )}
+                  </div>
+
+                  <textarea
+                    id="opening-scenario-input"
+                    className="form-input form-textarea"
+                    rows={4}
+                    maxLength={600}
+                    placeholder="เช่น ฉันเดินทางมากับกองคาราวานแล้วถูกโจมตี เหลือรอดเพียงฉันกับหญิงสาวคนหนึ่ง จนได้ร่วมปาร์ตี้และออกเดินทางด้วยกัน..."
+                    value={openingScenario}
+                    onChange={(e) => setOpeningScenario(e.target.value)}
+                  />
+                  <span className="form-field__desc">
+                    เว้นว่างไว้เพื่อเริ่มแบบมาตรฐานที่หมู่บ้านริเวอร์ไซด์ · หรือพิมพ์เหตุการณ์เริ่มต้นเองได้เลย (หากมีเพื่อนร่วมทาง AI จะสร้างและดึงเข้าปาร์ตี้ให้ในฉากเปิด)
+                  </span>
                 </div>
               </div>
             )}
