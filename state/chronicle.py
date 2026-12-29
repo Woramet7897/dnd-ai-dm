@@ -7,7 +7,8 @@ narrative_log slices into chapters and compacting old chapters into grand_summar
 
 from typing import Any, Dict, List, Tuple
 
-AUTO_SUMMARIZE_MESSAGE_INTERVAL = 16  # 8 player turns (user + assistant pairs)
+AUTO_SUMMARIZE_TURNS = 8
+AUTO_SUMMARIZE_MESSAGE_INTERVAL = AUTO_SUMMARIZE_TURNS * 2  # legacy export
 KEEP_RECENT_MESSAGES = 6
 MAX_UNCOMPACTED_CHAPTERS = 8
 COMPACT_BATCH_SIZE = 4
@@ -36,6 +37,28 @@ def ensure_campaign_chronicle(world_state: Dict[str, Any]) -> Dict[str, Any]:
     return chron
 
 
+def _action_indexes(world):
+    # Match the filtered message indexes used by the chronicle cursor.
+    messages = (e for e in world.get("narrative_log") or [] if isinstance(e, dict))
+    return [i for i, e in enumerate(messages) if e.get("role") == "user"]
+
+
+def unsummarized_turn_count(world):
+    cursor = ensure_campaign_chronicle(world)["last_summarized_log_index"]
+    return sum(i >= cursor for i in _action_indexes(world))
+
+
+def chapter_turn_range(world, start, end):
+    """Convert an exclusive message slice to inclusive player turn numbers."""
+    actions = _action_indexes(world)
+    first = sum(i < start for i in actions)
+    # An older save may resume in the middle of a reply.
+    if start in actions:
+        first += 1
+    first = max(1, first)
+    return first, max(first, sum(i < end for i in actions))
+
+
 def get_unsummarized_entries(
     world_state: Dict[str, Any],
     keep_recent: int = KEEP_RECENT_MESSAGES,
@@ -48,6 +71,12 @@ def get_unsummarized_entries(
     log = [e for e in (world_state.get("narrative_log") or []) if isinstance(e, dict)]
     start_idx = int(chron["last_summarized_log_index"])
     end_idx = min(start_idx + 24, len(log) - max(0, int(keep_recent)))
+    if 0 < end_idx < len(log) and log[end_idx].get("role") != "user":
+        # Keep a reply and its companion dialogue with the action that caused it.
+        boundary = next((i for i in range(end_idx - 1, start_idx, -1)
+                         if log[i].get("role") == "user"), None)
+        if boundary is not None:
+            end_idx = boundary
     if end_idx <= start_idx:
         return [], start_idx, start_idx
     slice_entries: List[Dict[str, str]] = []
@@ -96,10 +125,8 @@ def append_chronicle_chapter(
 
 
 def should_auto_summarize(world_state: Dict[str, Any]) -> bool:
-    """True when enough new messages have accumulated beyond KEEP_RECENT_MESSAGES."""
-    chron = ensure_campaign_chronicle(world_state)
-    log_len = len(world_state.get("narrative_log") or [])
-    return (log_len - int(chron["last_summarized_log_index"])) >= AUTO_SUMMARIZE_MESSAGE_INTERVAL
+    """Extra party dialogue and scene descriptions do not advance the turn clock."""
+    return unsummarized_turn_count(world_state) >= AUTO_SUMMARIZE_TURNS
 
 
 def should_compact_chapters(world_state: Dict[str, Any]) -> bool:

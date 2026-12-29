@@ -196,6 +196,8 @@ from state.chronicle import (
     KEEP_RECENT_MESSAGES,
     MAX_UNCOMPACTED_CHAPTERS,
     append_chronicle_chapter,
+    chapter_turn_range,
+    unsummarized_turn_count,
     apply_compacted_grand_summary,
     build_chronicle_prompt_block,
     ensure_campaign_chronicle,

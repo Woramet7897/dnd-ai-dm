@@ -2095,8 +2095,7 @@ def serialize_drawer_codex(world: Dict[str, Any]) -> DrawerCodexDTO:
     chron = state_manager.ensure_campaign_chronicle(world)
     log = [e for e in (world.get("narrative_log") or []) if isinstance(e, dict)]
     total_turns = max(0, sum(1 for e in log if e.get("role") == "user"))
-    unsummarized_msgs = max(0, len(log) - int(chron.get("last_summarized_log_index", 0) or 0))
-    unsummarized_turns = (unsummarized_msgs + 1) // 2
+    unsummarized_turns = state_manager.unsummarized_turn_count(world)
 
     chapters_dto = [
         ChronicleChapterDTO(

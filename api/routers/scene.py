@@ -153,8 +153,7 @@ def _maybe_auto_summarize_chronicle(
             world_state=world,
             model=active_model,
         )
-        turn_start = max(1, (start_idx // 2) + 1)
-        turn_end = max(turn_start, end_idx // 2)
+        turn_start, turn_end = state_manager.chapter_turn_range(world, start_idx, end_idx)
         state_manager.append_chronicle_chapter(
             world,
             res.get("summary", ""),
@@ -788,8 +787,7 @@ def summarize_chronicle_now() -> DrawerActionResponse:
             world_state=draft,
             model=active_model,
         )
-        turn_start = max(1, (start_idx // 2) + 1)
-        turn_end = max(turn_start, end_idx // 2)
+        turn_start, turn_end = state_manager.chapter_turn_range(draft, start_idx, end_idx)
         state_manager.append_chronicle_chapter(
             draft,
             res.get("summary", ""),
