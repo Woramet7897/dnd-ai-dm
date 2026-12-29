@@ -522,7 +522,7 @@ def prepare_check(req: PrepareCheckRequest) -> PrepareCheckResponse:
 @router.post("/scene/check/begin", response_model=PendingCheckResultDTO)
 @_turn_transition
 def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
-    _, player, world = _require_session()
+    char_name, player, world = _require_session()
     roller_state = None
     roller_id = None
     roller_name = None
@@ -573,13 +573,14 @@ def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
     dto = serialize_pending_check(world.get("pending_check"), player)
     if dto is None:
         raise HTTPException(status_code=500, detail="เริ่มทอยเต๋าไม่สำเร็จ")
+    state_manager.save_game_pair(char_name, player, world)
     return dto
 
 
 @router.post("/scene/check/reroll", response_model=PendingCheckResultDTO)
 @_turn_transition
 def reroll_check() -> PendingCheckResultDTO:
-    _, player, world = _require_session()
+    char_name, player, world = _require_session()
     pending = world.get("pending_check")
     if not isinstance(pending, dict) or not isinstance(pending.get("result"), dict):
         raise HTTPException(status_code=400, detail="ไม่มีการทอยเต๋าที่รอยืนยันอยู่ในขณะนี้")
@@ -594,6 +595,7 @@ def reroll_check() -> PendingCheckResultDTO:
     dto = serialize_pending_check(world.get("pending_check"), player)
     if dto is None:
         raise HTTPException(status_code=500, detail="ทอยซ้ำไม่สำเร็จ")
+    state_manager.save_game_pair(char_name, player, world)
     return dto
 
 

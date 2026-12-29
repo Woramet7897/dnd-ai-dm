@@ -103,7 +103,8 @@ def _rotate_backup(character_name: str, state: Dict[str, Any], prefix="backup"):
         if isinstance(previous, dict) and previous.get("character_name") == character_name:
             prior_world = previous.get("world")
             if isinstance(prior_world, dict) and (
-                prior_world.get("pending_narration") or prior_world.get("pending_state_extraction")
+                prior_world.get("pending_check") or prior_world.get("pending_narration")
+                or prior_world.get("pending_state_extraction")
             ):
                 _atomic_write(latest, state)
                 return

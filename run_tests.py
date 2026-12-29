@@ -12,6 +12,7 @@ import sys
 import time
 import argparse
 import subprocess
+import tempfile
 from typing import List, Tuple
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -90,10 +91,17 @@ def find_test_files(target_phases: List[str]) -> List[str]:
 
 def run_single_suite(test_file: str, verbose: bool = False) -> Tuple[bool, float, str]:
     """Run an isolated test suite in a subprocess with Python -X utf8."""
+    # Fixtures can have the same names as live characters. Isolate each child.
+    with tempfile.TemporaryDirectory(prefix="dnd-suite-") as save_root:
+        return _run_isolated_suite(test_file, save_root)
+
+
+def _run_isolated_suite(test_file: str, save_root: str) -> Tuple[bool, float, str]:
     test_path = os.path.join(TESTS_DIR, test_file)
     cmd = [sys.executable, "-X", "utf8", "-m", "unittest", test_file]
     env = os.environ.copy()
     env["PYTHONPATH"] = PROJECT_ROOT
+    env["DND_DEV_SAVE_ROOT"] = save_root
 
     t0 = time.time()
     proc = subprocess.run(
