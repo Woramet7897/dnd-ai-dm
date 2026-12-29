@@ -674,6 +674,11 @@ def _validate_extraction_output_inner(
                     gen_npcs = world_state.setdefault("generated_npcs", {})
                     if existing_id in gen_npcs and isinstance(gen_npcs[existing_id], dict):
                         cur_entry = gen_npcs[existing_id]
+                        if not cur_entry.get("auto_build") and cur_entry.get("combat_style") in (None, "class"):
+                            if valid_npc.get("combat_style") in ("archer", "melee"):
+                                cur_entry["combat_style"] = valid_npc["combat_style"]
+                            if (n_data.get("class") or n_data.get("class_name")) and not cur_entry.get("base_attacks"):
+                                cur_entry["class_name"] = valid_npc["class_name"]
                         if valid_npc.get("secret") and not cur_entry.get("secret"):
                             cur_entry["secret"] = valid_npc["secret"]
                         cur_seed = str(cur_entry.get("persona_seed") or "")
@@ -969,6 +974,34 @@ def _validate_extraction_output_inner(
             if nid not in merged:
                 merged.append(nid)
         cleaned["scene_npcs"] = merged
+
+    memory = raw.get("npc_memory")
+    if isinstance(memory, dict):
+        from state.social import witnesses
+        who = memory.get("npc_id")
+        kind = memory.get("kind")
+        if (isinstance(who, str) and kind in ("help", "lie", "promise", "kept", "broken")
+                and who in witnesses(world_state)):
+            cleaned["npc_memory"] = {"npc_id": who, "kind": kind}
+    moment = raw.get("party_moment")
+    if moment in ("mercy", "threat", "deceive", "protect"):
+        cleaned["party_moment"] = moment
+    clues = raw.get("observations")
+    if isinstance(clues, list):
+        cleaned["observations"] = list(dict.fromkeys(
+            " ".join(s.split())[:90] for s in clues[:6] if isinstance(s, str) and s.strip()
+        ))[:3]
+    facts = raw.get("npc_facts")
+    if isinstance(facts, list):
+        for entry in facts[:3]:
+            if not isinstance(entry, dict):
+                continue
+            key, fact = entry.get("id"), entry.get("fact")
+            if not isinstance(key, str) or not isinstance(fact, str) or not fact.strip():
+                continue
+            cid = alias_to_real_npc_id.get(key, alias_to_real_npc_id.get(key.lower(), key))
+            if validate_npc_id(cid, world_state):
+                cleaned.setdefault("npc_facts", []).append(dict(id=cid, fact=" ".join(fact.split())[:110]))
 
     # ── npc_relationship_change ───────────────────────────────────────────────
     if "npc_relationship_change" in raw:

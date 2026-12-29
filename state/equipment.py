@@ -566,6 +566,10 @@ def attempt_shop_haggle(
     s_name = shop.get("name", shop_id.replace("_", " ").title())
     cur_day = int(world_state.get("game_time", {}).get("day", 1))
 
+    hours = shop.get("open_periods")
+    period = (world_state.get("game_time") or {}).get("period", "morning")
+    if hours and period not in hours:
+        return {"success": False, "closed": True, "message": "ร้านปิดอยู่ ลองมาต่อรองในเวลาเปิดร้าน"}
     haggle_map = world_state.setdefault("shop_haggle_state", {})
     existing = haggle_map.get(shop_id, {})
     if existing.get("haggled_day") == cur_day and roll_override is None:
@@ -684,7 +688,8 @@ def buy_item(
         if open_periods and period not in open_periods:
             return False, f"The shop '{shop.get('name', shop_id)}' is closed for the {period}."
 
-    haggle_info = (world_state or {}).get("shop_haggle_state", {}).get(shop_id, {})
+    from state.economy import market_terms, stock, adjust_sold
+    haggle_info, sell_mult, _ = market_terms(world_state, shop_id, shop)
     sell_items = list(shop.get("sell_items", []))
     if haggle_info.get("secret_unlocked") and haggle_info.get("secret_item_id"):
         if haggle_info["secret_item_id"] not in sell_items:
@@ -702,9 +707,8 @@ def buy_item(
     if not item_info:
         return False, f"Item '{item_id}' not found in catalog."
 
-    guild_rep = int(((world_state or {}).get("faction_reputation") or {}).get("merchants_guild", 0) or 0)
-    guild_mult = 0.90 if guild_rep >= 20 else 1.0
-    sell_mult = shop.get("sell_multiplier", 1.0) * float(haggle_info.get("discount_multiplier", 1.0)) * guild_mult
+    if not stock(world_state, shop_id, item_id, item_info):
+        return False, "สินค้าหมด รอเติมของวันพรุ่งนี้"
     cost_info = get_item_price_breakdown(item_info, sell_mult)
 
     _ensure_currency(character_state)
@@ -712,13 +716,16 @@ def buy_item(
         return False, f"Not enough funds. Costs {cost_info['text']}, you have {format_currency(character_state)}."
     subtract_currency(character_state, gp=cost_info["gp"], sp=cost_info["sp"], cp=cost_info["cp"])
 
+    adjust_sold(world_state, shop_id, item_id, 1)
     inventory = character_state.setdefault("inventory", [])
-    existing = next((i for i in inventory if isinstance(i, dict) and i.get("item_id") == item_id), None)
-    if existing and existing.get("quantity") is not None:
-        existing["quantity"] = existing.get("quantity", 1) + 1
-    elif not existing:
+    existing = next((i for i in inventory if isinstance(i, dict) and i.get("item_id") == item_id
+                     and not i.get("equipped") and "freshness_days" not in i), None)
+    if existing:
+        existing["quantity"] = int(existing.get("quantity", 1) or 0) + 1
+    else:
         new_inv_entry: Dict[str, Any] = {"item_id": item_id, "equipped": False, "quantity": 1}
         if item_id not in catalog and isinstance(item_info, dict):
+            new_inv_entry["definition"] = copy.deepcopy(item_info)
             new_inv_entry["name"] = item_info.get("name", item_id)
             new_inv_entry["type"] = item_info.get("type", "wearable")
             if "slot" in item_info:
@@ -753,6 +760,8 @@ def sell_item(
     target_item = None
     for item in inventory:
         if isinstance(item, dict) and item.get("item_id") == item_id:
+            if item.get("equipped") or int(item.get("quantity", 1) or 0) <= 0:
+                continue
             target_item = item
             break
 
@@ -762,7 +771,12 @@ def sell_item(
     catalog = _get_item_catalog()
     item_info = _inventory_item_info(target_item, catalog)
     buy_mult = shop.get("buy_multiplier", 0.5)
+    if item_info.get("cursed") or item_info.get("cannot_unequip"):
+        return False, "ไม่สามารถขายไอเทมต้องสาปได้"
+    from state.economy import adjust_sold
     gain_info = get_item_sell_breakdown(item_info, buy_mult)
+    if not any(gain_info[k] for k in ("gp", "sp", "cp")):
+        return False, "ร้านไม่รับซื้อของชิ้นนี้"
 
     qty = target_item.get("quantity", 1)
     if qty > 1:
@@ -770,6 +784,7 @@ def sell_item(
     else:
         inventory.remove(target_item)
 
+    adjust_sold(world_state, shop_id, item_id, -1)
     add_currency(character_state, gp=gain_info["gp"], sp=gain_info["sp"], cp=gain_info["cp"])
     character_state["ac"] = _compute_ac(character_state)
 

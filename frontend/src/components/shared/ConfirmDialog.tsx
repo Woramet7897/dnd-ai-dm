@@ -4,6 +4,7 @@ export interface ConfirmDialogProps {
   open: boolean;
   title: string;
   description: string;
+  children?: React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   confirmVariant?: 'gold' | 'danger' | 'secondary';
@@ -18,6 +19,7 @@ export function ConfirmDialog({
   open,
   title,
   description,
+  children,
   confirmLabel = 'ยืนยัน',
   cancelLabel = 'ยกเลิก',
   confirmVariant = 'gold',
@@ -80,6 +82,7 @@ export function ConfirmDialog({
         <p id="confirm-dialog-desc" className="confirm-dialog__desc">
           {description}
         </p>
+        {children}
         <div className="confirm-dialog__actions">
           <button
             ref={cancelBtnRef}

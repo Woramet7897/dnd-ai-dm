@@ -181,6 +181,7 @@ from llm.prompts import (
 )
 
 from llm.generator import (
+    describe_battle,
     NarrativeStreamFilter,
     ask_dm_out_of_character,
     compact_campaign_chapters,

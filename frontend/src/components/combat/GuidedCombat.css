@@ -1,0 +1,136 @@
+.gc { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
+.combat-container:has(.gc) { min-width:0; max-width:1030px; }
+.gc-row { display:flex; justify-content:space-between; gap:10px; align-items:center; }
+.gc-row > :first-child { min-width:0; }
+.gc-row > :last-child { flex-shrink:0; }
+.gc h1 { font-size:20px; margin:0; color:#f4e7cb; }
+.gc h1 span, .gc-story strong, .gc-budget, .gc summary { color:#eac17b; }
+.gc h1 span { margin-right:10px; font-size:16px; }
+.gc-intro { padding:8px 14px; border-left:3px solid #bb904c; background:linear-gradient(100deg,#342c22,transparent); }
+.gc-story, .gc-hint, .gc small, .gc-end span { color:#bfc4d0; font-size:13px; }
+.gc small { display:block; }
+.gc-party, .gc-tabs { display:flex; gap:6px; }
+.gc-party button, .gc-tabs button, .gc-choice, .gc select, .gc input {
+  color:#ede7d9; font:inherit; background:#1d222d; border:1px solid #383f4e; border-radius:9px; padding:6px 10px;
+}
+.gc-party button, .gc-tabs button { flex:1; min-width:0; position:relative; overflow:hidden; }
+.gc-party button { text-align:left; font-size:13px; }
+.gc-party button strong { color:#e4decd; font-size:14px; }
+.gc-party button span { height:3px; background:#65b596; position:absolute; bottom:0; left:0; }
+.gc button:is(.gc-choice, [aria-pressed]):enabled:hover, .gc button[aria-pressed=true] {
+  border-color:#cba560; background:#352e24; color:#f6d597;
+}
+.gc button:disabled { opacity:.55; cursor:default; }
+.gc button:enabled, .gc summary, .gc select { cursor:pointer; }
+.gc-columns { display:grid; grid-template-columns:1.05fr 1fr; gap:14px; align-items:start; }
+.gc-columns > * { min-width:0; }
+.gc-jump, .gc-mobile-cues { display:none; }
+.gc, .gc-panel { scroll-margin-top:80px; }
+.gc-panel { display:grid; grid-template-columns:minmax(0, 1fr); gap:7px; border:1px solid #343b49; border-radius:14px; background:var(--bg-panel); padding:12px; }
+.gc select, .gc input { flex:1; width:100%; }
+.gc select { color:#ffbbb0; }
+.gc-budget { padding:0 3px; }
+.gc-choice { display:flex; width:100%; align-items:center; justify-content:space-between; text-align:left; gap:8px; }
+.gc-choice b { color:#8fdfbc; margin-left:4px; }
+.gc-cost { color:#e8c88c; font-size:12px; white-space:nowrap; }
+.gc-choice[data-choice^="object:"] { background:#243132; border-color:#42635f; }
+.gc-choice[data-choice^="attack:"] { background:#382725; border-color:#845446; }
+.gc-ask { display:grid; gap:6px; }
+.gc-ask input { font-size:14px; }
+.gc [role=alert] { color:#ffaca4; }
+.gc-feedback { color:#a9e1c5; }
+.gc input[type=checkbox] { width:auto; accent-color:#eac17b; }
+.gc .battlemap-card { padding:8px; gap:5px; margin-bottom:6px; }
+.gc .battlemap-card__kicker, .gc .battlemap-card__title-row > .tag-pill:not(.tabular-nums), .gc .battlemap-legend { display:none; }
+.gc .battlemap-grid { min-width:0; max-width:470px; }
+.gc .bm-tile { min-height:0; min-width:0; }
+.gc .bm-tile--actor { outline:2px solid #68dcae; outline-offset:-2px; }
+.gc .battlemap-hover-bar { min-height:0; padding:4px; font-size:12px; }
+@media(max-width:800px) {
+  .combat-page:has(.gc) { padding:10px 9px 84px; }
+  .gc-columns { grid-template-columns:minmax(0,1fr); gap:4px; }
+  .gc h1 { font-size:15px; }
+  .gc-jump { display:inline-flex; }
+  .gc-map-cues { display:none; }
+  .gc-mobile-cues { display:block; }
+  .gc .gc-panel { gap:5px; }
+  .gc header .gc-row { gap:4px; }
+  .gc header button { padding:4px 7px; min-height:36px; }
+  .gc .battlemap-hover-bar { line-height:1.35; }
+  .gc .battlemap-card__header button { min-height:30px; }
+  .gc .battlemap-card { gap:2px; }
+  .gc .gc-hint { font-size:12px; }
+  .gc .gc-tabs button { font-size:13px; }
+  .gc .gc-intro { padding:5px 9px; }
+  .gc .gc-party small { white-space:nowrap; font-size:12px; }
+  .gc { gap:6px; }
+  .gc .battlemap-card, .gc-panel { padding:6px; }
+  .gc .battlemap-grid { max-width:clamp(270px, 35svh, 315px); padding:2px; }
+  .gc .bm-token__text { font-size:10px; }
+  .gc-party button, .gc-tabs button { padding:5px; }
+  .gc-party button strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .gc-ask input { font-size:16px; }
+}
+
+.battlemap-grid .bm-tile.bm-tile--danger {
+  outline: 2px solid #ff9958;
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 60px #db60274a;
+}
+.gc-preview {
+  padding: 12px;
+  margin: 8px 0;
+  background: #2c1e16;
+  border: 1px solid #d88c53;
+  color: #ffe0be;
+  border-radius: 10px;
+  line-height: 1.6;
+}
+.gc-preview .gc-row { margin-top: 8px; flex-wrap: wrap; }
+
+.gc-turn, .gc-budget, .gc-switch, .gc-targets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gc-turn { justify-content: space-between; color: #e9c480; }
+.gc-turn strong { font-size: 16px; }
+.gc-turn > span { color: #ccd6e4; white-space: nowrap; }
+.gc-budget { flex-wrap: wrap; padding: 0; }
+.gc-budget span {
+  font-size: 13px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: #a0e4ca;
+  background: #1b3532;
+}
+.gc-budget [data-spent=true] { color: #a6abb8; background: #292c36; }
+.gc-targets { overflow-x: auto; align-items: stretch; padding: 2px 0; }
+.gc-targets button, .gc-switch button {
+  background: #23252e;
+  color: #ebded7;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid #48404a;
+  font: inherit;
+}
+.gc-targets button { flex: 1 0 128px; text-align: left; }
+.gc-targets button[aria-pressed=true] { background: #3a2528; border-color: #ef927e; color: #ffd5c9; }
+.gc-targets small { font-size: 12px; }
+.gc-targets .gc-odds { color: #f1ceb4; }
+.gc-focus { color: #ffb5a6; font-size: 13px; }
+.gc-switch { display: none; }
+@media(max-width:800px) {
+  .gc-switch { display: flex; }
+  .gc-switch button { flex: 1; min-height: 40px; }
+  .gc[data-map=false] .gc-board { display: none; }
+  .gc[data-map=true] .gc-panel { display: none; }
+  .gc[data-map=true] .gc-map-cues { display: block; }
+  .gc .gc-intro { max-height: 18dvh; overflow-y: auto; }
+  .gc-budget { gap: 4px; }
+  .gc-budget span { font-size: 12px; padding: 3px 6px; }
+  .gc .gc-party button { min-height: 46px; }
+  .gc .gc-tabs button { min-height: 40px; }
+  .gc .gc-end { flex-wrap: wrap; }
+  .gc .gc-end span { flex: 1; }
+}

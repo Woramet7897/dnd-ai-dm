@@ -13,11 +13,14 @@ import copy
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
+from rules import resolve_spell, spell_action_cost, spell_target_mode
 
 import character_creator
 import combat_manager
 import state_manager
+from api import llm_service
 from api.schemas import (
+    BattleDMRequest, BattleDMResponse,
     CombatActionRequest,
     CombatActionResponse,
     CombatLastRollDTO,
@@ -120,8 +123,7 @@ def _persist_combat_session(char_name: str, player: Dict[str, Any], world: Dict[
         _sync_combat_to_player(player, cs)
         saved_ref = player_c.pop("_player_state", None)
     try:
-        state_manager.save_world(char_name, world)
-        state_manager.save_character(char_name, player)
+        state_manager.save_game_pair(char_name, player, world)
     finally:
         if isinstance(player_c, dict) and saved_ref is not None:
             player_c["_player_state"] = saved_ref
@@ -137,6 +139,14 @@ def _find_enemy(cs: Dict[str, Any], target_id: Optional[str], require_alive: boo
     if require_alive:
         return next((e for e in enemies if int((e.get("hp") or {}).get("current", 0) or 0) > 0), None)
     return enemies[0] if enemies else None
+
+
+def _require_ally(cs, target_id):
+    allies = [cs["player_combatant"], *(cs.get("companions") or [])]
+    for ally in allies:
+        if isinstance(ally, dict) and target_id and str(ally.get("id") or "") == target_id:
+            return ally
+    raise HTTPException(status_code=400, detail="ไม่พบผู้รับเวทในกลุ่ม กรุณาเลือกตัวเองหรือสหายใหม่")
 
 
 def _require_range(cs, actor, target, attack, movement_ft=None):
@@ -170,15 +180,15 @@ def _extract_last_roll(results: List[Dict[str, Any]]) -> Optional[CombatLastRoll
     if r.get("action_type") == "shove" and "attacker_roll" in r:
         raw = int(r["attacker_roll"])
         return CombatLastRollDTO(
-            label="ผลักล้มคว่ำ (Shove)" if r.get("shove_type") == "prone" else "ผลัก 5 ฟุต (Shove)",
+            label="ใช้เชือกเกี่ยวขา" if r.get("rope") else ("ผลักล้มคว่ำ" if r.get("shove_type") == "prone" else "ผลัก 5 ฟุต"),
             raw_roll=raw,
             modifier=int(r.get("attacker_mod", 0) or 0),
             total=int(r.get("attacker_total", 0) or 0),
-            target_number=int(r.get("target_total", 10) or 10),
+            target_number=int(r.get("target_total") or 0),
             target_label=str(r.get("target_skill") or "DC"),
             success=bool(r.get("success")),
-            critical=(raw == 20),
-            fumble=(raw == 1),
+            # Opposed checks use the engine's strict total comparison, even on 1 and 20.
+            opposed=True,
             damage=int(r.get("damage", 0) or 0),
             damage_type=str(r.get("damage_type") or ""),
         )
@@ -222,6 +232,8 @@ def _build_post_combat_recap(
     parts = [
         f"สรุปการต่อสู้ ({rounds} รอบ): {party_label} {'เอาชนะ' if outcome_kind == 'victory' else 'พ่ายแพ้ต่อ'} {enemy_label}"
     ]
+    if cs.get("tactical_events"):
+        parts.append("เหตุการณ์ในฉาก " + " · ".join(cs["tactical_events"][-5:]))
     clean_last = (last_message_th or "").strip()
     if clean_last and clean_last != (summary_th or "").strip():
         parts.append(f"ปิดฉาก: {clean_last}")
@@ -407,6 +419,68 @@ def get_combat_state() -> CombatStateDTO:
     return serialize_combat_state(char_name, player, world)
 
 
+@router.post("/guide", response_model=BattleDMResponse)
+def battle_dm(req: BattleDMRequest):
+    char_name, player, world = _require_session()
+    cs = _require_active_combat(world)
+    if cs.get("encounter_id", "") != req.encounter_id or cs.get("round", 1) != req.round:
+        raise HTTPException(status_code=409, detail="สถานการณ์เปลี่ยนแล้ว กรุณาเลือกใหม่")
+    # Work on a private snapshot. A slow DM response must never rewind the campaign.
+    p, w = copy.deepcopy((player, world))
+    state = serialize_combat_state(char_name, p, w)
+    guide = state.guide
+    target = next((e for e in state.enemies if e.id == req.target_id and not e.downed), None)
+    if not guide or not state.battlemap or (req.target_id and not target):
+        raise HTTPException(status_code=409, detail="ไม่พบฉากหรือเป้าหมายแล้ว")
+    options = {}
+    econ = state.action_economy
+    for opt in guide.options:
+        if opt.target_id and opt.target_id != req.target_id:
+            continue
+        if (opt.cost == "action" and not econ.actions_remaining) or (opt.cost == "bonus_action" and not econ.bonus_remaining):
+            continue
+        options[opt.key] = f"{opt.label} · {opt.hint}"
+    for spell in state.spells:
+        if not spell.available:
+            continue
+        description = spell.name + " " + spell.target_mode
+        if spell.touch_walk_ft is not None and spell.target_mode == "self_or_ally":
+            description += " · สัมผัสได้ " + ", ".join(spell.touch_walk_ft)
+        elif spell.touch_walk_ft is not None:
+            if not target or target.id not in spell.touch_walk_ft:
+                continue
+            description += f" · สัมผัส 5 ฟุต เดิน {spell.touch_walk_ft[target.id]} ฟุต"
+        options["spell:" + spell.spell_id] = description
+    for item in state.consumables:
+        if item.available:
+            options["item:" + item.item_id] = item.name
+    # Give the narrator the last scene and the actual grid, including disconnected hazards.
+    last_scene = next((str(e.get("content") or "")[-550:] for e in reversed(w.get("narrative_log") or [])
+                       if isinstance(e, dict) and e.get("role") == "assistant"), "")
+    terrain = {}
+    for y, row in enumerate(state.battlemap.terrain):
+        for x, tile in enumerate(row):
+            if tile != "floor":
+                terrain.setdefault(tile, []).append([x, y])
+    if {c.id for c in state.player_conditions} & {"stunned", "held", "paralyzed", "sleeping"}:
+        options.clear()
+    facts = {
+        "scene": last_scene if state.round == 1 else "", "tiles": terrain,
+        "location": guide.location, "round": state.round, "situation": guide.summary,
+        "terrain": guide.cues, "surface": state.room_surface, "smoke": state.smoke_active,
+        "actors": [[c.id, c.name, c.side, c.x, c.y, c.hp_current, c.hp_max] for c in state.battlemap.entities],
+        "target": [target.id, target.name] if target else None,
+        "objects": [[o.name, o.x, o.y] for o in state.battlemap.props if o.interactive and not o.used],
+        "used": [o.name for o in state.battlemap.props if o.used],
+        "options": options, "previous": state.round_summary.paragraph[:750] if state.round_summary else "",
+        "current": state.pending_actions_summary[-5:],
+    }
+    try:
+        return llm_service.describe_api_battle(facts, req.question.strip())
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)[:450]) from exc
+
+
 @router.post("/action", response_model=CombatActionResponse)
 def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
     char_name, player, world = _require_session()
@@ -424,6 +498,11 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
     econ = get_combat_action_economy(player_c, player, cs)
     a_type = (req.action_type or "").strip().lower()
     results_to_queue: List[Dict[str, Any]] = []
+    if a_type in ("shove", "tactic"):
+        if not (cs.get("battlemap") or {}).get("terrain"):
+            combat_manager.init_battlemap(cs, world)
+        else:
+            combat_manager.sync_battlemap_state(cs)
 
     if a_type == "attack":
         if econ.actions_remaining <= 0:
@@ -527,26 +606,31 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
         if not target:
             raise HTTPException(status_code=400, detail="ไม่พบศัตรูที่ยังมีชีวิตอยู่")
         goal = "prone" if req.shove_type == "prone" else "push"
+        push = combat_manager.preview_push(cs, target, econ.movement_ft) if cs.get("battlemap") else None
+        if goal == "push" and push and push["blocked"]:
+            raise HTTPException(status_code=400, detail="ด้านหลังศัตรูมีสิ่งกีดขวาง ลองผลักให้ล้มแทน")
         _require_range(cs, player_c, target, {}, econ.movement_ft)
+        # A room tag alone is insufficient. Only the actual landing tile can cause a fall.
+        hazards = None if not push else (["near_chasm"] if push["pushed_into_chasm"] else [])
         shove_res = combat_manager.resolve_shove(
-            attacker=player_c,
-            target=target,
-            combat_state=cs,
-            shove_type=goal,
+            attacker=player_c, target=target, combat_state=cs, shove_type=goal, room_hazards=hazards,
         )
-        if shove_res.get("success") and goal == "push":
-            push_res = combat_manager.push_entity_away(cs, "player", str(target.get("id")), tiles=1)
-            if push_res.get("pushed_into_chasm"):
-                t_hp = target.setdefault("hp", {"current": 0, "max": 1})
-                t_hp["current"] = 0
-                shove_res["target_hp_after"] = 0
-                shove_res["target_downed"] = True
-                shove_res["hazard_triggered"] = "chasm"
-                shove_res["narration"] = (
-                    f"{shove_res.get('narration', '')} ศัตรูกระเด็นตกเหวลึก!"
-                ).strip()
+        if shove_res.get("success") and goal == "push" and push:
+            if not push["pushed_into_chasm"] or shove_res.get("target_downed"):
+                combat_manager.push_entity_away(cs, "player", str(target["id"]), tiles=1)
         results_to_queue.append(shove_res)
         cs["bonus_actions_used"] = int(cs.get("bonus_actions_used", 0) or 0) + 1
+
+    elif a_type == "tactic":
+        if econ.actions_remaining <= 0:
+            raise HTTPException(status_code=400, detail="Action ในเทิร์นนี้ใช้ไปแล้ว")
+        target = _find_enemy(cs, req.target_id, require_alive=True) if req.target_id else None
+        try:
+            event = combat_manager.use_tactic(cs, world, econ.movement_ft, req.tactic_id, target)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        results_to_queue.append(event)
+        cs["actions_used"] = int(cs.get("actions_used", 0) or 0) + 1
 
     elif a_type == "class_ability":
         ca_id = str(req.class_action_id or "").strip()
@@ -616,26 +700,30 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
         sid = str(req.spell_id or "").strip()
         if not sid or sid not in (player.get("known_spells") or []):
             raise HTTPException(status_code=400, detail="ตัวละครยังไม่รู้จักเวทมนตร์นี้")
-        spell_cat = state_manager.get_spell_catalog(world)
-        sp = spell_cat.get(sid)
+        sp = resolve_spell(sid, world_state=world)
         if not isinstance(sp, dict):
             raise HTTPException(status_code=404, detail=f"ไม่พบเวทมนตร์ '{sid}'")
 
-        raw_cost = str(sp.get("action_cost") or "action").strip().lower()
-        cost = "bonus_action" if raw_cost in ("bonus_action", "reaction") else "action"
+        cost = spell_action_cost(sp)
+        if cost == "reaction" and econ.reaction_remaining <= 0:
+            raise HTTPException(status_code=400, detail="ไม่สามารถใช้ Reaction ในรอบนี้ได้")
         if cost == "action" and econ.actions_remaining <= 0:
             raise HTTPException(status_code=400, detail="Action ในเทิร์นนี้ใช้ไปแล้ว")
         if cost == "bonus_action" and econ.bonus_remaining <= 0:
             raise HTTPException(status_code=400, detail="Bonus Action ในเทิร์นนี้ใช้ไปแล้ว")
 
-        s_type = str(sp.get("type") or "attack_save").strip().lower()
-        if s_type in ("heal", "buff"):
+        mode = spell_target_mode(sp)
+        if mode == "self_or_ally":
+            target = player_c if req.target_id is None else _require_ally(cs, req.target_id)
+        elif mode in ("self", "all_allies"):
             target = player_c
         else:
             target = _find_enemy(cs, req.target_id, require_alive=True)
             if target is None:
                 raise HTTPException(status_code=400, detail="ไม่พบเป้าหมายที่ยังมีชีวิต")
 
+        if combat_manager.requires_spell_touch(sp) and not (cs.get("battlemap") or {}).get("terrain"):
+            combat_manager.init_battlemap(cs, world)
         cast_res = state_manager.cast_spell(
             caster=player_c,
             target=target,
@@ -647,9 +735,12 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
         if cast_res.get("success") is False:
             raise HTTPException(status_code=400, detail=cast_res.get("reason") or "ร่ายเวทไม่สำเร็จ")
         results_to_queue.append(cast_res)
+        if cast_res.get("water_shock"):
+            results_to_queue.append(cast_res["water_shock"])
+        # cast_spell records reactions for all combat clients.
         if cost == "action":
             cs["actions_used"] = int(cs.get("actions_used", 0) or 0) + 1
-        else:
+        elif cost == "bonus_action":
             cs["bonus_actions_used"] = int(cs.get("bonus_actions_used", 0) or 0) + 1
 
     else:
@@ -663,6 +754,8 @@ def perform_combat_action(req: CombatActionRequest) -> CombatActionResponse:
 
     cs.setdefault("pending_player_actions", []).extend(results_to_queue)
     msg_th = " · ".join(format_combat_event_th(r)[0] for r in results_to_queue)
+    if a_type in ("tactic", "shove") or any(r.get("water_shock") for r in results_to_queue):
+        cs.setdefault("tactical_events", []).append(msg_th)
     last_roll_dto = _extract_last_roll(results_to_queue)
 
     # Check immediate victory (all enemies defeated by this action)
@@ -808,10 +901,9 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
             raise HTTPException(status_code=400, detail="โควตารักษาของสหายหมดแล้วในไฟต์นี้")
 
         candidates = [player_c] + [c for c in (cs.get("companions") or []) if isinstance(c, dict)]
-        target_ally = None
-        if req.target_id:
-            target_ally = next((c for c in candidates if str(c.get("id") or "") == str(req.target_id)), None)
-        if target_ally is None:
+        if req.target_id is not None:
+            target_ally = _require_ally(cs, req.target_id)
+        else:
             target_ally = min(
                 candidates,
                 key=lambda c: int((c.get("hp") or {}).get("current", 0) or 0) / max(1, int((c.get("hp") or {}).get("max", 1) or 1)),
@@ -820,15 +912,8 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
         cast_stat = "CHA" if cls_key in ("bard", "paladin") else "WIS"
         mod = max(0, state_manager.get_modifier(int(stats.get(cast_stat, 10) or 10)))
         healed = max(1, state_manager._roll_dice("1d8") + mod)
-        thp = target_ally.setdefault("hp", {"current": 10, "max": 10})
-        old_hp = int(thp.get("current", 0) or 0)
-        thp["current"] = min(int(thp.get("max", 10) or 10), old_hp + healed)
-        if old_hp <= 0 and thp["current"] > 0:
-            target_ally.pop("_out_of_fight", None)
-            target_ally["death_saves"] = {"success": 0, "fail": 0}
-            target_ally["status"] = "normal"
-            if target_ally is player_c:
-                cs["player_stabilized"] = False
+        healed = state_manager.restore_combat_hp(target_ally, healed, cs)
+        thp = target_ally["hp"]
         heals_used[cid] = int(heals_used.get(cid, 0) or 0) + 1
         actions_used[cid] = 1
         t_name = str(target_ally.get("name") or "พันธมิตร")
@@ -857,10 +942,9 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
 
         if effect_kind == "self_heal":
             healed = max(1, state_manager._roll_dice("1d10") + lvl)
-            chp = comp.setdefault("hp", {"current": 10, "max": 10})
-            old_hp = int(chp.get("current", 0) or 0)
-            max_hp = max(1, int(chp.get("max", 10) or 10))
-            chp["current"] = min(max_hp, old_hp + healed)
+            healed = state_manager.restore_combat_hp(comp, healed, cs)
+            chp = comp["hp"]
+            max_hp = chp["max"]
             skills_used[cid] = int(skills_used.get(cid, 0) or 0) + 1
             actions_used[cid] = 1
             msg_th = f"{comp_name} ใช้ {sk_name} ฟื้นฟู {healed} HP (เหลือ {chp['current']}/{max_hp})"
@@ -932,6 +1016,7 @@ def perform_companion_combat_action(req: CompanionCombatActionRequest) -> Combat
                 "damage_type": str(skill.get("damage_type") or "force"),
                 "applies_condition": skill.get("applies_condition"),
                 "ranged": True,
+                "spell": True,
             }
             atk_res = combat_manager.resolve_attack(comp, target, attack=atk, combat_state=cs)
             msgs = [format_combat_event_th(atk_res)[0]]

@@ -12,12 +12,19 @@ import json
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
+from rules import CLASS_PRIORITY, bardic_die, inspired_die, resolve_spell, spell_action_cost, spell_target_mode
 import character_creator
 import check_manager
 import combat_manager
 import dungeon_manager
+from dungeon import calendar_events as calendar
 import paths
 import state_manager
+from api.activity import activity_lock
+from state.gear_preview import comparison
+from state.continuity import open_goals, recent_events
+from state.social import advise_scene, memories, relief_advice
+from dungeon.road import encounter
 from api.schemas import (
     ActionEconomyDTO,
     BattlemapDTO,
@@ -169,15 +176,12 @@ def format_gsc(gp: int, sp: int = 0, cp: int = 0, compact_zero_sub: bool = True)
 def serialize_currency(player: Optional[Dict[str, Any]]) -> CurrencyDTO:
     if not isinstance(player, dict):
         return CurrencyDTO(gp=0, sp=0, cp=0, text="0 G")
+    # Use the transaction rules (including legacy gold) without mutating a GET caller.
+    purse = player.copy()
     if isinstance(player.get("currency"), dict):
-        c = player["currency"]
-        gp = int(c.get("gp", 0) or 0)
-        sp = int(c.get("sp", 0) or 0)
-        cp = int(c.get("cp", 0) or 0)
-    else:
-        gp = int(player.get("gold", 0) or 0)
-        sp = 0
-        cp = 0
+        purse["currency"] = player["currency"].copy()
+    coins = state_manager._ensure_currency(purse)
+    gp, sp, cp = (int(coins[key] or 0) for key in ("gp", "sp", "cp"))
     return CurrencyDTO(gp=gp, sp=sp, cp=cp, text=format_gsc(gp, sp, cp))
 
 
@@ -371,6 +375,7 @@ def serialize_game_session(
     )
 
     flags_dto = ShellContextFlagsDTO(
+        turn_pending=bool(world.get("pending_state_extraction") or world.get("pending_narration") or world.get("pending_check")),
         has_spells=spells_flag,
         can_access_town_services=svc["can_access_town_services"],
         has_shops=svc["has_shops"],
@@ -427,20 +432,6 @@ ARMOR_PROF_LABELS_TH: Dict[str, str] = {
     "shields": "โล่",
 }
 
-CLASS_PRIORITY: Dict[str, List[str]] = {
-    "fighter": ["STR", "CON", "DEX", "WIS", "INT", "CHA"],
-    "wizard": ["INT", "DEX", "CON", "WIS", "CHA", "STR"],
-    "rogue": ["DEX", "CON", "INT", "CHA", "WIS", "STR"],
-    "cleric": ["WIS", "CON", "STR", "DEX", "CHA", "INT"],
-    "bard": ["CHA", "DEX", "CON", "WIS", "INT", "STR"],
-    "paladin": ["STR", "CHA", "CON", "WIS", "DEX", "INT"],
-    "barbarian": ["STR", "CON", "DEX", "WIS", "CHA", "INT"],
-    "warlock": ["CHA", "CON", "DEX", "WIS", "INT", "STR"],
-    "druid": ["WIS", "CON", "DEX", "INT", "CHA", "STR"],
-    "sorcerer": ["CHA", "CON", "DEX", "WIS", "INT", "STR"],
-    "ranger": ["DEX", "WIS", "CON", "STR", "INT", "CHA"],
-    "monk": ["DEX", "WIS", "CON", "STR", "INT", "CHA"],
-}
 
 DEFAULT_CAMPAIGN_TONES: List[CampaignToneOptionDTO] = [
     CampaignToneOptionDTO(id="classic", name="แฟนตาซีคลาสสิก (Classic Fantasy)"),
@@ -484,19 +475,19 @@ SPELL_DESC_TH: Dict[str, str] = {
     "healing_word": "[Bonus Action] ฟื้นฟู HP ให้สหายในระยะสายตา 1d4 + โบนัสเวท",
     "cure_wounds": "สัมผัสสหายเพื่อฟื้นฟู HP 1d8 + โบนัสเวท",
     "magic_missile": "ยิงศรเวท 3 ดอก โดนเป้าหมายแน่นอน (ดอกละ 1d4+1 ความเสียหาย Force; +1 ดอกต่อระดับอัปคาสต์)",
-    "shield_spell": "[Bonus Action / Reaction] สร้างเกราะเวทล่องหน เพิ่ม +5 AC นาน 2 รอบ",
-    "shield": "[Bonus Action / Reaction] สร้างเกราะเวทล่องหน เพิ่ม +5 AC นาน 2 รอบ",
+    "shield_spell": "[Reaction] สร้างเกราะเวทล่องหน เพิ่ม +5 AC นาน 2 รอบ",
+    "shield": "[Reaction] สร้างเกราะเวทล่องหน เพิ่ม +5 AC นาน 2 รอบ",
     "detect_magic": "รับรู้การมีอยู่ของพลังเวทมนตร์รอบตัวในรัศมี 30 ฟุต",
     "bless": "[สมาธิ] อวยพรทั้งปาร์ตี้ เพิ่ม +1d4 ให้ทุกการทอยโจมตีและทอยป้องกันนาน 5 รอบ",
     "divine_favor": "[Bonus Action, สมาธิ] เคลือบอาวุธด้วยแสงศักดิ์สิทธิ์ สร้างความเสียหายแสงเพิ่ม +1d4",
     "thunderous_smite": "[Bonus Action] ฟาดอาวุธพร้อมเสียงฟ้าร้อง สร้าง 2d6 Thunder และทอย STR ไม่ผ่านจะล้ม (Prone)",
     "hex": "[Bonus Action, สมาธิ] สาปศัตรู สร้าง 1d6 Necrotic และโจมตีเป้าหมายนั้นได้ดาเมจเพิ่ม +1d6 Necrotic",
-    "hellish_rebuke": "[Bonus Action / Reaction] โต้กลับด้วยเปลวเพลิงนรก 2d10 ความเสียหายไฟ (ทอย DEX ลดครึ่งหนึ่ง)",
+    "hellish_rebuke": "[Reaction] โต้กลับด้วยเปลวเพลิงนรก 2d10 ความเสียหายไฟ (ทอย DEX ลดครึ่งหนึ่ง)",
     "armor_of_agathys": "คลุมกายด้วยเกราะน้ำแข็ง รับ +5 HP ชั่วคราว (+5 ต่อระดับอัปคาสต์), +1 AC และสะท้อนความเย็น 5",
     "arms_of_hadar": "[หมู่] หนวดเงามืดพุ่งโจมตีศัตรูรอบตัว 2d6 Necrotic และทำให้มึนงง (Dazed)",
     "burning_hands": "[หมู่] พ่นเปลวไฟแผดเผาศัตรูทั้งหมดด้านหน้า 3d6 ความเสียหายไฟ (ทอย DEX ลดครึ่งหนึ่ง)",
     "inflict_wounds": "สัมผัสโจมตีระยะประชิด สร้างความเสียหายมืด (Necrotic) รุนแรงถึง 3d10",
-    "sleep": "ทำให้เป้าหมายหลับใหล 2 รอบ ข้ามเทิร์นและถูกโจมตีระยะประชิดติด Critical Hit อัตโนมัติ",
+    "sleep": "ทำให้เป้าหมายหลับใหล 2 รอบ ข้ามเทิร์น เมื่อโจมตีโดนจากระยะไม่เกิน 5 ฟุตจะติดคริติคอล",
     "thunderwave": "[หมู่] ปล่อยคลื่นกระแทกเสียงฟ้าร้อง 2d8 Thunder (ทอย CON ไม่ผ่านจะล้ม Prone)",
     "guiding_bolt": "ยิงลำแสงศักดิ์สิทธิ์ 4d6 Radiant และทำให้การโจมตีครั้งถัดไปใส่เป้าหมายได้เปรียบ (Advantage)",
     "charm_person": "[สมาธิ] พยายามสะกดใจมนุษย์ ทอย WIS ไม่ผ่านจะติดเสน่ห์และมึนงงนาน 3 รอบ",
@@ -511,7 +502,7 @@ SPELL_DESC_TH: Dict[str, str] = {
     "scorching_ray": "ยิงลำแสงไฟ 3 เส้น (ทอยโจมตีแยกกัน เส้นละ 2d6 ความเสียหายไฟ)",
     "misty_step": "[Bonus Action] วาร์ปผ่านหมอกสีเงินไปยังพื้นที่สูง (+2 โจมตีไกล และ +2 AC)",
     "shatter": "[หมู่] ระเบิดคลื่นเสียงกัมปนาท 3d8 Thunder (ทอย CON ลดครึ่งหนึ่ง)",
-    "hold_person": "[สมาธิ] ทำให้ศัตรูเป็นอัมพาต (Held) ข้ามเทิร์นและโจมตีใส่ติด Critical Hit อัตโนมัติ",
+    "hold_person": "[สมาธิ] ทำให้ศัตรูเป็นอัมพาต (Held) ข้ามเทิร์น เมื่อโจมตีโดนจากระยะไม่เกิน 5 ฟุตจะติดคริติคอล",
     "spiritual_weapon": "[Bonus Action] สร้างอาวุธวิญญาณลอยโจมตีศัตรู 1d8+3 Force",
     "invisibility": "[สมาธิ] ล่องหน! ได้เปรียบในการโจมตีครั้งถัดไป และศัตรูเสียเปรียบเมื่อโจมตีคุณ",
     "mirror_image": "สร้างร่างแยกมายา 3 ร่าง เพิ่ม +3 AC นาน 3 รอบโดยไม่ต้องใช้สมาธิ",
@@ -528,7 +519,7 @@ SPELL_DESC_TH: Dict[str, str] = {
     "revivify": "ฟื้นพลังชีวิตให้สหายที่ล้มลงหรือบาดเจ็บสาหัส (3d8+4 HP)",
     "hypnotic_pattern": "[หมู่ Lv.3, สมาธิ] แสงสีหมุนวนทำให้ศัตรูที่ทอย WIS ไม่ผ่านติดสถานะมึนงงหมดสติ (Stunned)",
     "hunger_of_hadar": "[หมู่ Lv.3, สมาธิ] เปิดประตูสู่ความมืดแห่งอวกาศ สร้าง 4d6 Cold และลดความเร็วศัตรูทั้งหมด",
-    "counterspell": "[Reaction / Bonus Action] ขัดขวางเวทศัตรูและสร้างเกราะป้องกัน +4 AC นาน 2 รอบ",
+    "counterspell": "[Reaction] ขัดขวางเวทศัตรูและสร้างเกราะป้องกัน +4 AC นาน 2 รอบ",
 }
 
 
@@ -1113,8 +1104,8 @@ COMBAT_ONLY_SPELL_REASON_TH = "ใช้ในการต่อสู้"
 SUGGESTIONS_EMPTY_NOTICE_TH = "ไม่มีตัวเลือกแนะนำ พิมพ์เองได้"
 
 ITEM_DESC_TH: Dict[str, str] = {
-    "trail_rations": "เนื้อตากแห้ง ขนมปังกรอบ และถุงน้ำ เพียงพอสำหรับเดินทาง 1 วัน",
-    "rations": "เสบียงอาหารแห้งสำหรับพกพาเดินทางไกล",
+    "trail_rations": "อาหารแห้งสำหรับ 1–2 คนต่อมื้อ ใช้เมื่อเปลี่ยนช่วงเวลาหรือพักยาวนอกเมือง",
+    "rations": "เสบียงสำหรับ 1–2 คนต่อมื้อ ใช้เมื่อเปลี่ยนช่วงเวลาหรือพักยาวนอกเมือง",
     "healing_potion": "ขวดยาของเหลวสีแดง ช่วยฟื้นฟู HP เมื่อดื่ม",
     "greater_healing_potion": "ยารักษาสูตรเข้มข้น ฟื้นฟู HP ได้มากกว่าปกติ",
     "cloak_of_protection": "ผ้าคลุมระยิบระยับที่ช่วยเบี่ยงเบนอันตราย (+1 AC และทอยป้องกัน)",
@@ -1149,7 +1140,7 @@ ITEM_DESC_TH: Dict[str, str] = {
     "raw_meat": "เนื้อสัตว์สด เน่าเสียใน 5 วันหากไม่ปรุงหรือกิน",
     "wild_vegetables": "พืชหัว ผักป่า และเห็ดสด เน่าเสียใน 5 วันหากไม่ปรุง",
     "rotten_food": "อาหารเน่าเสีย หากนำไปทำอาหารต้องทอย CON DC 13 กันพิษ",
-    "hearty_stew": "สตูว์ร้อนๆ ชามโต เพิ่ม +5 HP ชั่วคราว และลดความเหนื่อยล้า 1 ระดับ",
+    "hearty_stew": "เลี้ยงทั้งทีมได้ 1 มื้อ ใช้ก่อนเสบียงแห้งเมื่ออยู่นอกเมือง",
     "herbs": "สมุนไพรแห้งกลิ่นหอม ใช้ปรุงยาและรักษาอาการบาดเจ็บ",
     "antitoxin": "ยาขวดเล็กช่วยรักษาสถานะติดพิษ (Poisoned)",
     "potion_of_invisibility": "ยาทำให้ล่องหนนาน 10 รอบ หรือจนกว่าจะโจมตี",
@@ -1283,18 +1274,19 @@ def get_available_check_bonuses(
     if bi_cur > 0 or "bardic_inspired" in conds:
         lvl = int(player.get("level", 1) or 1)
         recharge_th = "ฟื้นเมื่อพักสั้น/ยาว" if lvl >= 5 else "ฟื้นเมื่อพักยาว"
+        die = inspired_die(player)
         bi_label = (
-            f"Bardic Inspiration (+1d6) · เหลือ {bi_cur}/{bi_max}"
+            f"Bardic Inspiration (+{die}) · เหลือ {bi_cur}/{bi_max}"
             if bi_max > 0
-            else "Bardic Inspiration (+1d6)"
+            else f"Bardic Inspiration (+{die})"
         )
         options.append(
             CheckBonusOptionDTO(
                 id="bardic_inspiration",
                 label=bi_label,
-                description=f"บวกเต๋า 1d6 จากแรงบันดาลใจกวี ({recharge_th})",
+                description=f"บวกเต๋า {die} จากแรงบันดาลใจกวี ({recharge_th})",
                 kind="bonus_dice",
-                value="1d6",
+                value=die,
                 remaining=bi_cur if bi_max > 0 else None,
                 max_charges=bi_max if bi_max > 0 else None,
             )
@@ -1354,7 +1346,7 @@ def get_check_roller_options(
         if not isinstance(comp, dict) or not comp.get("id"):
             continue
         rec = state_manager.get_companion_record(world, str(comp["id"]))
-        if not rec or not isinstance(rec.get("stats"), dict):
+        if not rec or not isinstance(rec.get("stats"), dict) or (rec.get("hp") or {}).get("current", 1) <= 0:
             continue
         m = state_manager.companion_check_modifiers(rec, skill_id, stat, int(player.get("level", 1) or 1))
         options.append(
@@ -1366,7 +1358,7 @@ def get_check_roller_options(
                 proficiency=m["proficiency"],
                 total_modifier=m["total_modifier"],
                 chance_pct=int(state_manager.calculate_check_success_chance(m["total_modifier"], dc)),
-                note_th="บัพ Guidance (+1d4) หรือ Bardic Inspiration (+1d6) จากตัวคุณให้สหายได้",
+                note_th=f"บัพ Guidance (+1d4) หรือ Bardic Inspiration (+{inspired_die(player)}) จากตัวคุณให้สหายได้",
             )
         )
     return options if len(options) > 1 else []
@@ -1635,11 +1627,9 @@ def serialize_drawer_inventory(
             else str(entry.get("unidentified_description") or "ยังไม่รู้คุณสมบัติ ต้องตรวจสอบก่อน")
         )
 
-        # Sell price preview (half base value, minimum 1 SP / 1 C or G/S/C)
-        val_gp = int(cat_info.get("value_gold") or 0)
-        sell_price_text = None
-        if val_gp > 0:
-            sell_price_text = format_gsc(max(1, val_gp // 2))
+        # Indicative base price. The selected shop applies its own multiplier.
+        gain = state_manager.get_item_sell_breakdown(cat_info)
+        sell_price_text = format_gsc(gain["gp"], gain["sp"], gain["cp"]) if identified else None
 
         can_equip = (itype in ("weapon", "wearable")) and (not equipped)
         can_unequip = equipped and (not cannot_unequip)
@@ -1653,6 +1643,7 @@ def serialize_drawer_inventory(
 
         items_dto.append(
             DrawerItemDTO(
+                comparison=comparison(player, iid, cat_info, item_cat, identified=identified) if can_equip and identified else "",
                 item_id=iid,
                 name=display_name,
                 type=itype,
@@ -1670,7 +1661,7 @@ def serialize_drawer_inventory(
                 can_use=can_use,
                 use_disabled_reason=use_disabled_reason,
                 can_identify=can_identify,
-                can_sell=can_sell_here and (not cannot_unequip),
+                can_sell=can_sell_here and not (equipped or cannot_unequip or cat_info.get('cursed')),
                 can_drop=can_drop,
                 drop_disabled_reason=drop_reason,
             )
@@ -1708,7 +1699,7 @@ def serialize_drawer_quests(
                 continue
             objs = [
                 QuestObjectiveDTO(
-                    description=str(o.get("description") or ""),
+                    description=str(o.get("description") or o.get("text") or ""),
                     done=bool(o.get("done", False)),
                 )
                 for o in (q.get("objectives") or [])
@@ -1738,6 +1729,7 @@ def serialize_drawer_quests(
 
             quests.append(
                 DrawerQuestDTO(
+                    deadline=calendar.deadline_label(q, world),
                     id=str(q.get("id") or q.get("title") or ""),
                     title=str(q.get("title") or "ภารกิจ"),
                     category=cat,
@@ -1849,6 +1841,7 @@ def serialize_drawer_party(player: Dict[str, Any], world: Dict[str, Any]) -> Dra
     bond_summary = state_manager.get_party_bond_bonuses(world, player)
     companions_raw = (world.get("party") or {}).get("companions") or []
 
+    from state.journeys import story_view
     comp_dtos: List[PartyCompanionDTO] = []
     for comp in companions_raw:
         if not isinstance(comp, dict):
@@ -1933,6 +1926,7 @@ def serialize_drawer_party(player: Dict[str, Any], world: Dict[str, Any]) -> Dra
 
         comp_dtos.append(
             PartyCompanionDTO(
+                story=story_view(world, comp),
                 id=cid,
                 name=str(comp.get("name") or cid.replace("_", " ").title()),
                 role=role_txt,
@@ -1949,6 +1943,7 @@ def serialize_drawer_party(player: Dict[str, Any], world: Dict[str, Any]) -> Dra
                 approval=approval,
                 approval_label_th=_approval_tier_label_th(approval),
                 persona_seed=str(comp.get("persona_seed") or ""),
+                memories=(comp.get("memories") or [])[-4:],
                 bond_perk=perk_dto,
                 can_dismiss=not combat_active,
                 dismiss_disabled_reason=COMBAT_LOCK_REASON_TH if combat_active else None,
@@ -2008,13 +2003,16 @@ def _serialize_scene_npcs_split(
     rels = world.get("npc_relationships") if isinstance(world.get("npc_relationships"), dict) else {}
     companions = (world.get("party") or {}).get("companions") or []
     comp_ids = {str(c.get("id") or "") for c in companions if isinstance(c, dict) and c.get("id")}
-    room_npc_ids = list(room.get("npcs") or [])
+    room_npc_ids = calendar.inhabitants(world, room)
 
     def _resolve_summary(raw_nid: Any) -> Optional[SceneNpcSummaryDTO]:
         resolved_id = str(raw_nid or "").strip()
         if not resolved_id:
             return None
         n_data = npc_cat.get(resolved_id) or gen_npcs.get(resolved_id)
+        if not n_data:
+            n_data = next((c for c in (world.get("party") or {}).get("former_companions", [])
+                           if c.get("id") == resolved_id), None)
         if not isinstance(n_data, dict):
             for gk, gv in gen_npcs.items():
                 if isinstance(gv, dict) and str(gv.get("name") or "") == resolved_id:
@@ -2061,7 +2059,7 @@ def _serialize_scene_npcs_split(
     if isinstance(raw_scene_npcs, list):
         for nid in raw_scene_npcs:
             dto = _resolve_summary(nid)
-            if dto is None or dto.id in present_seen:
+            if dto is None or dto.id in present_seen or not calendar.present(world, dto.id, room.get("id")):
                 continue
             present_seen.add(dto.id)
             present.append(dto)
@@ -2166,6 +2164,7 @@ def serialize_drawer_codex(world: Dict[str, Any]) -> DrawerCodexDTO:
             )
 
     return DrawerCodexDTO(
+        archived_facts=chron.get("archived_facts") or [],
         grand_summary=str(chron.get("grand_summary") or ""),
         chapters=chapters_dto,
         total_turns=total_turns,
@@ -2211,6 +2210,7 @@ def serialize_scene_state(
     if sugg_status == "ok" and not raw_suggs:
         sugg_status = "missing"
     choices = serialize_scene_choices(raw_suggs, player) if sugg_status == "ok" else []
+    advise_scene(world, choices)
     sugg_notice = SUGGESTIONS_EMPTY_NOTICE_TH if sugg_status != "ok" else None
 
     pn_raw = world.get("pending_narration")
@@ -2243,11 +2243,20 @@ def serialize_scene_state(
     undo_last_action = session_store.peek_undo_label(character_name)
     trap_evt = world.get("last_trap_event")
     last_trap_msg = str(trap_evt.get("message_th")) if isinstance(trap_evt, dict) and trap_evt.get("message_th") else None
+    from state.exploration import exploration_options
     return SceneStateDTO(
+        schedule=calendar.timetable(world),
+        due_today=calendar.urgent(world),
+        world_news=(world.get("world_news") or [])[-3:],
+        patrol_note=calendar.patrol_state(world)[0] if calendar.active_patrol(world) else "",
+        observations=(world.get("scene_clues") or {}).get(world.get("current_location"), []),
+        exit_labels=exploration_options(world, room),
         session=session_dto,
         is_safe_location=is_safe,
         location_type_th=loc_type_th,
         room_description=room_desc,
+        goals=open_goals(world),
+        recent_events=recent_events(world),
         recap_text=recap_text,
         narrative_log=narrative_log,
         choices=choices,
@@ -2386,6 +2395,7 @@ def get_combat_action_economy(
         actions_max=max_actions,
         bonus_remaining=max(0, max_bonus - used_ba),
         bonus_max=max_bonus,
+        reaction_remaining=int(combat_manager.reaction_available(cs, player_c)),
         movement_ft=max(0, base_speed - used_move),
     )
 
@@ -2673,7 +2683,7 @@ def serialize_combat_class_abilities(
             _add(
                 "bardic_inspiration",
                 "Bardic Inspiration",
-                "มอบโบนัส +1d6 สำหรับการทอยโจมตีครั้งถัดไป",
+                f"มอบโบนัส +{bardic_die(player)} สำหรับการทอยโจมตีครั้งถัดไป",
                 "bonus_action",
                 bi,
             )
@@ -2772,7 +2782,8 @@ def serialize_combat_spells(
     if not state_manager.has_spells(player):
         return []
 
-    spell_cat = state_manager.get_spell_catalog(world)
+    cs = world.get("combat_state") or {}
+    touch_by_side = {}
     slots_raw = player.get("spell_slots") if isinstance(player.get("spell_slots"), dict) else {}
     available_by_lvl: Dict[int, int] = {}
     for k, v in slots_raw.items():
@@ -2785,18 +2796,15 @@ def serialize_combat_spells(
         if sid in seen:
             continue
         seen.add(sid)
-        sp = spell_cat.get(sid) or {}
+        sp = resolve_spell(sid, world_state=world) or {}
+        touch = combat_manager.requires_spell_touch(sp)
+        friendly = spell_target_mode(sp) == "self_or_ally"
+        if touch and friendly not in touch_by_side and cs.get("battlemap"):
+            touch_by_side[friendly] = combat_manager.touch_walk_costs(cs, econ.movement_ft, friendly)
+        touch_costs = touch_by_side.get(friendly)
         lvl = int(sp.get("level", 0) or 0)
-        raw_cost = str(sp.get("action_cost") or "action").strip().lower()
-        cost = "bonus_action" if raw_cost in ("bonus_action", "reaction") else "action"
-        s_type = str(sp.get("type") or "attack_save").strip().lower()
-        t_type = str(sp.get("target_type") or "single_enemy").strip().lower()
-        if s_type in ("heal", "buff"):
-            target_mode = "self_or_ally"
-        elif t_type == "aoe_enemies":
-            target_mode = "aoe_enemies"
-        else:
-            target_mode = "single_enemy"
+        cost = spell_action_cost(sp)
+        target_mode = spell_target_mode(sp)
 
         eff = sp.get("effect") if isinstance(sp.get("effect"), dict) else {}
         parts: List[str] = []
@@ -2824,6 +2832,9 @@ def serialize_combat_spells(
         if lvl > 0 and not avail_lvls:
             available = False
             reason = "สล็อตเวทหมด"
+        elif cost == "reaction" and econ.reaction_remaining <= 0:
+            available = False
+            reason = "Reaction ไม่พร้อม"
         elif cost == "action" and econ.actions_remaining <= 0:
             available = False
             reason = "Action ใช้ไปแล้ว"
@@ -2833,6 +2844,7 @@ def serialize_combat_spells(
 
         out.append(
             CombatSpellOptionDTO(
+                touch_walk_ft=touch_costs if touch else None,
                 spell_id=str(sid),
                 name=str(sp.get("name") or sid.replace("_", " ").title()),
                 level=lvl,
@@ -2864,6 +2876,8 @@ def format_combat_event_th(ev: Dict[str, Any]) -> Tuple[str, str]:
     attacker = str(ev.get("attacker_name") or ev.get("caster_name") or "ผู้กระทำ")
     target = str(ev.get("target_name") or "เป้าหมาย")
 
+    if a_type == "tactic":
+        return ev["narration"], ev["narration"]
     if a_type == "shove":
         if ev.get("success"):
             goal = "ล้มคว่ำ" if ev.get("shove_type") == "prone" else "ถอยหลัง 5 ฟุต"
@@ -2872,6 +2886,11 @@ def format_combat_event_th(ev: Dict[str, Any]) -> Tuple[str, str]:
             short = f"{attacker} ผลัก {target} {goal}สำเร็จ{extra}"
         else:
             short = f"{attacker} ผลัก {target} แต่ไม่สำเร็จ"
+        if ev.get("rope"):
+            short = ev["narration"]
+        elif ev.get("hazard_triggered") == "near_chasm":
+            outcome = "เกาะขอบไว้ได้" if ev.get("hazard_saved") else ("ตกเหว" if ev.get("target_downed") else "บาดเจ็บจากการตก")
+            short = f"{attacker} ผลัก {target} ไปที่ขอบเหว · {outcome}"
         detail = (
             f"Athletics {ev.get('attacker_roll', '?')}+{ev.get('attacker_mod', 0)}={ev.get('attacker_total', '?')} "
             f"vs {ev.get('target_skill', 'Athletics')} {ev.get('target_roll', '?')}+{ev.get('target_mod', 0)}={ev.get('target_total', '?')}"
@@ -2926,7 +2945,7 @@ def format_combat_event_th(ev: Dict[str, Any]) -> Tuple[str, str]:
         sp_name = str(ev.get("spell_name"))
         healed = int(ev.get("healed", 0) or 0)
         dmg = int(ev.get("damage", 0) or 0)
-        if healed > 0:
+        if "healed" in ev:
             short = f"{attacker} ร่าย {sp_name} ฟื้นฟู {healed} HP ให้ {target}"
             return short, short
         if dmg > 0 or ev.get("aoe_results"):
@@ -3306,6 +3325,7 @@ def serialize_combat_state(
         maneuvers=maneuvers_list,
         can_defensive_flourish=(cls_id == "bard" and sub_id == "college_of_swords" and lvl >= 3 and bi_cur > 0),
         bardic_inspiration_current=bi_cur,
+        bardic_die=bardic_die(player),
     )
 
     econ = get_combat_action_economy(player_c, player, cs)
@@ -3346,7 +3366,9 @@ def serialize_combat_state(
         sp_cat = state_manager.get_spell_catalog(world)
         conc_name = str((sp_cat.get(conc_id) or {}).get("name") or str(conc_id).replace("_", " ").title())
 
+    battlemap = serialize_battlemap(cs, player, world, econ)
     return CombatStateDTO(
+        guide=combat_manager.battle_guide(cs, world, econ.movement_ft),
         active=True,
         round=int(cs.get("round", 1) or 1),
         turn_order=turn_chips,
@@ -3374,7 +3396,7 @@ def serialize_combat_state(
         pending_actions_summary=pending_summary,
         round_summary=round_summary_dto,
         death_save=ds_dto,
-        battlemap=serialize_battlemap(cs, player, world, econ),
+        battlemap=battlemap,
         session=session_dto,
     )
 
@@ -3409,6 +3431,7 @@ BOARD_TYPE_LABELS_TH: Dict[str, str] = {
 }
 
 BOARD_STATUS_LABELS_TH: Dict[str, str] = {
+    "expired": "หมดเวลา",
     "available": "รับได้",
     "accepted": "กำลังทำ",
     "completed": "สำเร็จแล้ว",
@@ -3564,6 +3587,7 @@ def serialize_npc_detail(
         dismiss_reason = None
 
     return NpcDetailDTO(
+        memories=memories(world, npc_id),
         id=str(npc_id),
         name=name,
         role=role,
@@ -3618,13 +3642,13 @@ def serialize_town_state(
     session_dto = serialize_game_session(character_name, player, world)
     room = dungeon_manager.get_current_room(world) or {}
     svc = compute_room_service_flags(room)
-    combat_active = session_dto.context_flags.is_combat_active
+    lock_reason = activity_lock(player, world)
     currency = serialize_currency(player)
 
-    if combat_active:
+    if lock_reason:
         return TownStateDTO(
             accessible=False,
-            unavailable_reason=COMBAT_LOCK_REASON_TH,
+            unavailable_reason=lock_reason,
             location_name=session_dto.location_name,
             period_th=session_dto.period_th,
             currency=currency,
@@ -3661,12 +3685,10 @@ def serialize_town_state(
             else None
         )
 
-        haggle_info = (world.get("shop_haggle_state") or {}).get(sid) or {}
-        haggled_today = (haggle_info.get("haggled_day") == cur_day)
-        disc_mult = float(haggle_info.get("discount_multiplier", 1.0)) if haggled_today else 1.0
-        guild_rep = dungeon_manager.get_faction_reputation(world).get("merchants_guild", 0)
-        guild_discount = (guild_rep >= 20)
-        eff_sell_mult = float(s_data.get("sell_multiplier", 1.0)) * disc_mult * (0.90 if guild_discount else 1.0)
+        from state.economy import market_terms, stock
+        haggle_info, eff_sell_mult, market_note = market_terms(world, sid, s_data)
+        haggled_today = haggle_info.get("haggled_day") == cur_day
+        guild_discount = dungeon_manager.get_faction_reputation(world).get("merchants_guild", 0) >= 20
         sell_ids = list(s_data.get("sell_items") or [])
         if haggle_info.get("secret_unlocked") and haggle_info.get("secret_item_id"):
             if haggle_info["secret_item_id"] not in sell_ids:
@@ -3675,6 +3697,8 @@ def serialize_town_state(
         items_for_sale: List[ShopItemDTO] = []
         for iid in sell_ids:
             i_info = item_cat.get(iid) or (world.get("generated_items") or {}).get(iid) or {}
+            if not i_info and iid == haggle_info.get("secret_item_id"):
+                i_info = haggle_info.get("secret_item") or {}
             cost = state_manager.get_item_price_breakdown(i_info, eff_sell_mult)
             c_gp = int(cost.get("gp", 0) or 0)
             c_sp = int(cost.get("sp", 0) or 0)
@@ -3687,10 +3711,13 @@ def serialize_town_state(
                 shortage_text = f"เงินไม่พอ (ขาดอีก {diff_dto.text})"
             items_for_sale.append(
                 ShopItemDTO(
+                    type=str(i_info.get("type") or "other"),
+                    comparison=comparison(player, iid, i_info, item_cat),
                     item_id=str(iid),
                     name=_item_display_name(str(iid), item_cat),
                     description_th=ITEM_DESC_TH.get(str(iid), str(i_info.get("description") or "")),
                     price=CurrencyDTO(gp=c_gp, sp=c_sp, cp=c_cp, text=format_gsc(c_gp, c_sp, c_cp)),
+                    stock=stock(world, sid, iid, i_info),
                     can_afford=affordable,
                     shortage_text=shortage_text,
                     is_secret=(iid == haggle_info.get("secret_item_id")),
@@ -3698,7 +3725,7 @@ def serialize_town_state(
             )
 
         buy_mult = float(s_data.get("buy_multiplier", 0.5))
-        sellable_items: List[SellableItemDTO] = []
+        sellable_items: Dict[str, SellableItemDTO] = {}
         for inv_it in player.get("inventory") or []:
             if not isinstance(inv_it, dict) or inv_it.get("equipped"):
                 continue
@@ -3709,17 +3736,21 @@ def serialize_town_state(
             i_info = state_manager._inventory_item_info(inv_it, item_cat)
             if bool(i_info.get("cursed")) or bool(i_info.get("cannot_unequip")):
                 continue
+            # Trade requests select by id, including food stacks of different ages.
+            if iid in sellable_items:
+                sellable_items[iid].quantity += qty
+                continue
             gain = state_manager.get_item_sell_breakdown(i_info, buy_mult)
             g_gp = int(gain.get("gp", 0) or 0)
             g_sp = int(gain.get("sp", 0) or 0)
             g_cp = int(gain.get("cp", 0) or 0)
-            sellable_items.append(
-                SellableItemDTO(
-                    item_id=iid,
-                    name=_item_display_name(iid, item_cat),
-                    quantity=qty,
-                    sell_price=CurrencyDTO(gp=g_gp, sp=g_sp, cp=g_cp, text=format_gsc(g_gp, g_sp, g_cp)),
-                )
+            if not (g_gp or g_sp or g_cp):
+                continue
+            sellable_items[iid] = SellableItemDTO(
+                item_id=iid,
+                name=_item_display_name(iid, item_cat),
+                quantity=qty,
+                sell_price=CurrencyDTO(gp=g_gp, sp=g_sp, cp=g_cp, text=format_gsc(g_gp, g_sp, g_cp)),
             )
 
         shops_dto.append(
@@ -3730,8 +3761,9 @@ def serialize_town_state(
                 is_open=is_open,
                 open_periods_th=open_periods_th,
                 closed_reason=closed_reason,
+                market_note=market_note,
                 items_for_sale=items_for_sale,
-                sellable_items=sellable_items,
+                sellable_items=list(sellable_items.values()),
                 can_haggle_today=(not haggled_today),
                 haggle_discount_pct=int(haggle_info.get("discount_percent", 0) or 0) if haggled_today else 0,
                 secret_unlocked=bool(haggle_info.get("secret_unlocked", False)),
@@ -3746,7 +3778,7 @@ def serialize_town_state(
         inv_ids = {
             str(it.get("item_id"))
             for it in (player.get("inventory") or [])
-            if isinstance(it, dict) and int(it.get("quantity", 1) or 0) > 0
+            if isinstance(it, dict) and not it.get("equipped") and int(it.get("quantity", 1) or 0) > 0
         }
         cleared = set(world.get("cleared_rooms") or [])
         gen_npcs = world.get("generated_npcs") or {}
@@ -3795,6 +3827,9 @@ def serialize_town_state(
             loc_name = str(entry.get("target_room_name") or "").strip() or None
             board_dto.append(
                 NoticeBoardCardDTO(
+                    advice=relief_advice(world) if can_complete and r_gold else [],
+                    outcome=str(entry.get("outcome") or ""),
+                    deadline=calendar.deadline_label(entry, world),
                     id=str(entry.get("id") or ""),
                     type=e_type,
                     type_label_th=BOARD_TYPE_LABELS_TH.get(e_type, e_type),
@@ -3813,7 +3848,10 @@ def serialize_town_state(
                 )
             )
 
+    note, allowed = calendar.patrol_state(world)
     return TownStateDTO(
+        patrol_note=note,
+        can_patrol=allowed,
         accessible=True,
         location_name=session_dto.location_name,
         period_th=session_dto.period_th,
@@ -3832,7 +3870,7 @@ def serialize_travel_state(
     world: Dict[str, Any],
 ) -> TravelStateDTO:
     session_dto = serialize_game_session(character_name, player, world)
-    combat_active = session_dto.context_flags.is_combat_active
+    lock_reason = activity_lock(player, world)
     cur_room_id = str(world.get("current_location") or "")
     cur_room = dungeon_manager.get_current_room(world) or {}
     cur_type = str(cur_room.get("type") or "town")
@@ -3841,6 +3879,11 @@ def serialize_travel_state(
     cleared_set = set(world.get("cleared_rooms") or [])
 
     exits_raw = dungeon_manager.get_available_exits(world) or {}
+    from state.camp import camp_plan, meal_note
+    after = state_manager.preview_rest_time(world)["short_rest_after"]
+    outdoor_note = ""
+    if after["period_changed"]:
+        outdoor_note = f"เข้าสู่ช่วง{after['period_th']} · " + meal_note(camp_plan(player, world, False))
     exits_dto: List[TravelExitDTO] = []
     for direction in ("north", "east", "south", "west"):
         dest_id = exits_raw.get(direction)
@@ -3852,6 +3895,8 @@ def serialize_travel_state(
         d_type = str(dest.get("type") or "wilderness")
         d_safe = bool(dest.get("is_safe", d_type == "town"))
         d_cleared = str(dest_id) in cleared_set
+        food = outdoor_note if d_type != "town" else ""
+        event = encounter(world, dest)
         exits_dto.append(
             TravelExitDTO(
                 direction=direction,
@@ -3863,7 +3908,9 @@ def serialize_travel_state(
                 is_safe=d_safe,
                 is_cleared=d_cleared,
                 is_visited=(str(dest_id) in visited_set),
-                requires_confirm=(not d_safe) and (not d_cleared),
+                meal_note=food,
+                encounter=event,
+                requires_confirm=bool(food or event) or (not d_safe and not d_cleared),
             )
         )
 
@@ -3884,15 +3931,9 @@ def serialize_travel_state(
             )
         )
 
-    is_captive = str(player.get("status") or "") == "captive"
-    can_travel = (not combat_active) and (not is_captive)
-    lock_reason = (
-        COMBAT_LOCK_REASON_TH
-        if combat_active
-        else ("ไม่สามารถเดินทางได้ขณะถูกจับเป็นเชลย" if is_captive else None)
-    )
-
+    can_travel = not lock_reason
     return TravelStateDTO(
+        arrival_th=f"วันที่ {after['day']} · {after['period_th']}",
         can_travel=can_travel,
         locked_reason=lock_reason,
         current_room_id=cur_room_id,
@@ -3914,10 +3955,11 @@ def serialize_rest_preview(
 ) -> RestPreviewDTO:
     """D3: Deterministic rest preview strictly derived from preview_rest_time() & player state."""
     session_dto = serialize_game_session(character_name, player, world)
-    combat_active = session_dto.context_flags.is_combat_active
+    lock_reason = activity_lock(player, world)
     room = dungeon_manager.get_current_room(world) or {}
     is_town = room.get("type") == "town"
-    is_safe = bool(room.get("is_safe", is_town))
+    protected = bool(calendar.active_patrol(world) and calendar.active_patrol(world) == world.get("current_location"))
+    is_safe = is_town or protected or bool(room.get("is_safe"))
     is_cleared = str(world.get("current_location") or "") in set(world.get("cleared_rooms") or [])
     has_sp = bool(state_manager.has_spells(player))
 
@@ -3931,7 +3973,7 @@ def serialize_rest_preview(
     hp_max = max(1, int(hp.get("max", 10) or 10))
     short_heal = max(1, hp_max // 2)
 
-    short_effects: List[str] = [f"ฟื้นฟู HP +{short_heal} (ไม่เกิน {hp_max})", "รีชาร์จท่าไม้ตายอาวุธ"]
+    short_effects: List[str] = [f"ฟื้นฟู HP +{short_heal} (ไม่เกิน {hp_max})", "สหายที่ยังมีสติฟื้นครึ่งหนึ่งของ HP สูงสุด", "รีชาร์จท่าไม้ตายอาวุธ"]
     cls_id = str(player.get("class") or "").strip().lower()
     resources = player.get("class_resources") or {}
     short_res_names = {
@@ -3947,7 +3989,16 @@ def serialize_rest_preview(
     if has_sp and (cls_id == "warlock" or resources.get("pact_magic")):
         short_effects.append("รีชาร์จสล็อตเวทมนตร์ Pact Magic")
 
-    long_effects: List[str] = [f"ฟื้นฟู HP เต็ม ({hp_max}/{hp_max})", "ล้างสถานะอ่อนล้าและรีชาร์จท่าไม้ตายอาวุธ"]
+    from state.camp import camp_plan, meal_note
+    camp = camp_plan(player, world, is_town)
+    long_effects = [f"ฟื้นฟู HP เต็ม ({hp_max}/{hp_max})", "รีชาร์จท่าไม้ตายอาวุธ"]
+    if not is_town:
+        meal = meal_note(camp)
+        long_effects.append(meal)
+        if short_after["period_changed"]:
+            short_effects.append(meal)
+    if is_town or camp["stews"] or camp["rations"] >= camp["needed"]:
+        long_effects.append("ล้างสถานะอ่อนล้า")
     if has_sp:
         long_effects.append("ฟื้นฟูสล็อตเวทมนตร์ทั้งหมด")
     if resources:
@@ -3985,8 +4036,8 @@ def serialize_rest_preview(
         ambush_risk_pct=short_ambush_pct,
         ambush_warning_th=f"เสี่ยงถูกซุ่มโจมตี {short_ambush_pct}%" if short_ambush_pct > 0 else None,
         recommended=False,
-        available=(not combat_active),
-        disabled_reason=COMBAT_LOCK_REASON_TH if combat_active else None,
+        available=not lock_reason,
+        disabled_reason=lock_reason,
     )
     long_dto = RestOptionDTO(
         kind="long",
@@ -3997,8 +4048,8 @@ def serialize_rest_preview(
         ambush_risk_pct=long_ambush_pct,
         ambush_warning_th=f"เสี่ยงถูกซุ่มโจมตี {long_ambush_pct}%" if long_ambush_pct > 0 else None,
         recommended=needs_long_rest,
-        available=(not combat_active),
-        disabled_reason=COMBAT_LOCK_REASON_TH if combat_active else None,
+        available=not lock_reason,
+        disabled_reason=lock_reason,
     )
 
     loc_badge = (
@@ -4032,13 +4083,16 @@ def serialize_rest_preview(
             if isinstance(raw_dlg, dict) and raw_dlg.get("statement")
             else None
         )
+        from state.journeys import story_view
         camp_dtos.append(
             RestCampCompanionDTO(
+                invitation=story_view(world, comp)["invitation"],
                 id=cid,
                 name=str(comp.get("name") or cid),
                 role=str(comp.get("role") or ""),
                 approval=app_val,
                 approval_label_th=_approval_tier_label_th(app_val),
+                talked_today=app_info.get("last_camp_day") == (world.get("game_time") or {}).get("day", 1),
                 camp_dialogue_pending=bool(app_info.get("camp_dialogue_pending", False)),
                 secret_unlocked=bool(app_info.get("secret_unlocked", False) or app_val >= 65),
                 personal_quest_title=(str(pq.get("title")) if isinstance(pq, dict) and pq.get("title") else None),
@@ -4047,8 +4101,11 @@ def serialize_rest_preview(
         )
 
     return RestPreviewDTO(
-        can_rest=(not combat_active),
-        locked_reason=COMBAT_LOCK_REASON_TH if combat_active else None,
+        camp=camp,
+        due_today=calendar.urgent(world),
+        patrol_note=calendar.patrol_state(world)[0] if protected else "",
+        can_rest=not lock_reason,
+        locked_reason=lock_reason,
         location_name=session_dto.location_name,
         location_badge_th=loc_badge,
         is_town=is_town,

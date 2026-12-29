@@ -141,7 +141,7 @@ export function Drawer() {
                 <QuestsTab quests={sceneState.drawer_quests} onNotice={setToast} />
               )}
               {drawerTab === 'spells' && hasSpells && sceneState.drawer_spells && (
-                <SpellsTab
+                <SpellsTab party={sceneState.drawer_party?.companions ?? []}
                   spells={sceneState.drawer_spells}
                   onStateUpdated={handleStateUpdated}
                   onNotice={setToast}

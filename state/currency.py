@@ -3,7 +3,7 @@ state/currency.py — Tri-Denomination Currency System (Gold / Silver / Copper).
 D&D 5e standard: 1 GP = 10 SP = 100 CP.
 """
 
-import math
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from typing import Any, Dict
 
 CP_PER_SP = 10
@@ -123,34 +123,23 @@ def gold_to_mixed_currency(gp_amount: int) -> Dict[str, int]:
     return {"gp": gp_amount, "sp": 0, "cp": 0}
 
 
-def get_item_price_breakdown(item_info: Dict[str, Any], multiplier: float = 1.0) -> Dict[str, Any]:
-    """
-    Calculate buy cost breakdown based on currency denomination.
-    Priority: price_cp -> price_sp -> value_gold (GP).
-    Returns dict: {'gp': int, 'sp': int, 'cp': int, 'text': str, 'total_cp': int}
-    """
-    if "price_cp" in item_info:
-        cp = math.ceil(item_info["price_cp"] * multiplier)
-        return {"gp": 0, "sp": 0, "cp": cp, "text": f"{cp} CP", "total_cp": cp}
-    elif "price_sp" in item_info:
-        sp = math.ceil(item_info["price_sp"] * multiplier)
-        return {"gp": 0, "sp": sp, "cp": 0, "text": f"{sp} SP", "total_cp": sp * CP_PER_SP}
+def _quote(item_info, multiplier, rounding):
+    for key, unit in (("price_cp", 1), ("price_sp", CP_PER_SP), ("value_gold", CP_PER_GP)):
+        if key in item_info:
+            base = Decimal(str(item_info[key])) * unit
+            break
     else:
-        gp = math.ceil(item_info.get("value_gold", 0) * multiplier)
-        return {"gp": gp, "sp": 0, "cp": 0, "text": f"{gp} GP", "total_cp": gp * CP_PER_GP}
+        base = Decimal(0)
+    amount = base * Decimal(str(multiplier))
+    return _from_copper(int(amount.to_integral_value(rounding=rounding)))
+
+
+def get_item_price_breakdown(item_info: Dict[str, Any], multiplier: float = 1.0) -> Dict[str, Any]:
+    coins = _quote(item_info, multiplier, ROUND_CEILING)
+    total = coins["gp"] * CP_PER_GP + coins["sp"] * CP_PER_SP + coins["cp"]
+    return {**coins, "text": format_currency(coins), "total_cp": total}
 
 
 def get_item_sell_breakdown(item_info: Dict[str, Any], multiplier: float = 0.5) -> Dict[str, Any]:
-    """
-    Calculate sell gain breakdown based on currency denomination.
-    Returns dict: {'gp': int, 'sp': int, 'cp': int, 'text': str}
-    """
-    if "price_cp" in item_info:
-        cp = math.floor(item_info["price_cp"] * multiplier)
-        return {"gp": 0, "sp": 0, "cp": cp, "text": f"{cp} CP"}
-    elif "price_sp" in item_info:
-        sp = math.floor(item_info["price_sp"] * multiplier)
-        return {"gp": 0, "sp": sp, "cp": 0, "text": f"{sp} SP"}
-    else:
-        gp = math.floor(item_info.get("value_gold", 0) * multiplier)
-        return {"gp": gp, "sp": 0, "cp": 0, "text": f"{gp} GP"}
+    coins = _quote(item_info, multiplier, ROUND_FLOOR)
+    return {**coins, "text": format_currency(coins)}

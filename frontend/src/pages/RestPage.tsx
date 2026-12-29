@@ -17,6 +17,7 @@ export function RestPage() {
 
   const [preview, setPreview] = useState<RestPreviewDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const [watch, setWatch] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -42,12 +43,33 @@ export function RestPage() {
     }
   }, [session?.active, loadPreview]);
 
+  const camp = preview?.camp;
+  const guard = camp?.guards.find(g => g.id === watch);
+  const risk = (pct: number) => 'เสี่ยงถูกซุ่มโจมตี ' + Math.max(0, pct - (guard?.reduction ?? 0)) + '%';
+
+  const activity = async (recipe?: [string, string]) => {
+    setBusy(true);
+    setErrorMsg(null);
+    setToast(null);
+    try {
+      const res = await (recipe ? apiClient.cook(...recipe) : apiClient.forage());
+      setPreview(res.preview);
+      setSceneState(res.state);
+      setSession(res.state.session);
+      setToast(res.message_th);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ทำกิจกรรมไม่สำเร็จ');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleShortRest = async () => {
     setBusy(true);
     setErrorMsg(null);
     setToast(null);
     try {
-      const res = await apiClient.takeShortRest();
+      const res = await apiClient.takeShortRest(guard?.id);
       setPreview(res.preview);
       setSceneState(res.state);
       setSession(res.state.session);
@@ -68,7 +90,7 @@ export function RestPage() {
     setErrorMsg(null);
     setToast(null);
     try {
-      const res = await apiClient.takeLongRest();
+      const res = await apiClient.takeLongRest(guard?.id);
       setPreview(res.preview);
       setSceneState(res.state);
       setSession(res.state.session);
@@ -130,7 +152,14 @@ export function RestPage() {
     );
   }
 
-  if (!preview) return null;
+  if (!preview || !camp) return null;
+  const shortRisk = risk(preview.short_rest.ambush_risk_pct);
+  const longRisk = risk(preview.long_rest.ambush_risk_pct);
+  const shortage = !camp.stews && camp.needed > camp.rations;
+  const recipes = camp.ingredients.flatMap((a, index) =>
+    camp.ingredients.slice(index).filter(b => a.id !== b.id || a.quantity >= 2)
+      .map(b => ({a, b}))
+  );
 
   return (
     <div className="page-wrap">
@@ -219,6 +248,41 @@ export function RestPage() {
           </div>
         </section>
 
+        {!!preview.due_today?.length && <div className="world-notice" role="alert">
+          <strong>พักข้ามวันแล้วงานต่อไปนี้จะหมดเวลา</strong>
+          {preview.due_today.map((q, i) => <div key={i}>{q}</div>)}
+        </div>}
+        {preview.patrol_note && <div className="world-notice">{preview.patrol_note}</div>}
+        <section className="world-notice" aria-label="เสบียงและเวรยาม">
+          <strong>เสบียง {camp.rations} ชุด · สตูว์ {camp.stews} หม้อ</strong>
+          <div>{preview.is_town ? 'ในเมืองพักได้โดยไม่เสียเสบียง' :
+            'เมื่อเปลี่ยนช่วงเวลาหรือพักยาว ใช้สตูว์ก่อน 1 หม้อ หรือเสบียง ' + camp.needed + ' ชุด'}</div>
+          {shortage && <span className="tag-pill tag-pill--danger">อาหารไม่พอ เสี่ยงอ่อนล้า</span>}
+          {!preview.is_safe && camp.guards.length > 0 && (
+            <div className="world-notice__actions">
+              <label>เวรยาม{' '}
+                <select className="slot-select" disabled={busy || !preview.can_rest}
+                  value={guard?.id ?? ''} onChange={e => setWatch(e.target.value)}>
+                  <option value="">ไม่จัดเวร</option>
+                  {camp.guards.map(g => <option key={g.id} value={g.id}>{g.name} (ลด {g.reduction} จุดเปอร์เซ็นต์)</option>)}
+                </select>
+              </label>
+            </div>
+          )}
+          <div className="world-notice__actions">
+            {!preview.is_town && <button className="btn-ghost btn-sm" disabled={busy || !preview.can_rest || !camp.can_forage}
+              onClick={() => activity()}>{camp.can_forage ? 'เก็บผักป่า 2 หน่วย' : 'วันนี้เก็บผักแล้ว'}</button>}
+            {camp.ingredients.map(i => <span key={i.id} className="tag-pill">{i.name} × {i.quantity}</span>)}
+          </div>
+          {recipes.length > 0 ? <>
+            <div>ปรุงสตูว์ · Survival DC 12 · สำเร็จได้ HP ชั่วคราว 5 · พลาดเสียวัตถุดิบ</div>
+            <div className="world-notice__actions">
+              {recipes.map(({a, b}) => <button key={a.id + ':' + b.id}
+                className="btn-ghost btn-sm" disabled={busy || !preview.can_rest}
+                onClick={() => activity([a.id, b.id])}>ปรุง {a.name} + {b.name}</button>)}
+            </div>
+          </> : <div>ใช้เนื้อหรือผักรวม 2 หน่วยเพื่อปรุงสตูว์</div>}
+        </section>
         <div className="rest-cards-grid">
           {/* Short Rest Card */}
           <article className="panel-card rest-card">
@@ -228,7 +292,7 @@ export function RestPage() {
               </h2>
               {preview.short_rest.ambush_warning_th && (
                 <span className="tag-pill tag-pill--danger">
-                  {preview.short_rest.ambush_warning_th}
+                  {shortRisk}
                 </span>
               )}
             </div>
@@ -258,7 +322,7 @@ export function RestPage() {
               </h2>
               {preview.long_rest.ambush_warning_th && (
                 <span className="tag-pill tag-pill--danger">
-                  {preview.long_rest.ambush_warning_th}
+                  {longRisk}
                 </span>
               )}
             </div>
@@ -296,7 +360,7 @@ export function RestPage() {
                       {comp.role && <div className="party-card__role">{comp.role}</div>}
                     </div>
                     <div className="camp-badges">
-                      {comp.camp_dialogue_pending && (
+                      {!comp.talked_today && (comp.camp_dialogue_pending || comp.invitation) && (
                         <span className="tag-pill tag-pill--gold">อยากคุยด้วย</span>
                       )}
                       {comp.personal_quest_title && (
@@ -322,7 +386,8 @@ export function RestPage() {
                     <div className="camp-quest-note">ภารกิจส่วนตัว: {comp.personal_quest_title}</div>
                   )}
 
-                  {comp.active_dialogue ? (
+                  {comp.invitation && <p className="party-card__persona">{comp.invitation}</p>}
+                  {comp.talked_today ? <div>วันนี้คุยกันแล้ว · คุยได้อีกครั้งพรุ่งนี้</div> : comp.active_dialogue ? (
                     <div className="camp-dialogue-box">
                       <div className="camp-dialogue-box__topic">{comp.active_dialogue.topic}</div>
                       <p className="camp-dialogue-box__text th-prose">
@@ -373,7 +438,7 @@ export function RestPage() {
         open={confirmLongOpen}
         title={preview.is_town ? 'พักยาวที่โรงเตี๊ยม?' : 'ตั้งแคมป์พักยาวกลางแจ้ง?'}
         description={`${preview.long_rest.time_summary_th}${
-          preview.long_rest.ambush_warning_th ? ` · ${preview.long_rest.ambush_warning_th}` : ''
+          (preview.long_rest.ambush_warning_th ? ' · ' + longRisk : '') + (shortage ? ' · อาหารไม่พอ หลังพักจะอ่อนล้า' : '')
         }`}
         cancelLabel="ยกเลิก"
         confirmLabel="พักยาว"

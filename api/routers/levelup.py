@@ -27,8 +27,7 @@ def _persist(char_name: str, player, world) -> None:
     player_c = cs.get("player_combatant") if isinstance(cs, dict) else None
     saved_ref = player_c.pop("_player_state", None) if isinstance(player_c, dict) else None
     try:
-        state_manager.save_world(char_name, world)
-        state_manager.save_character(char_name, player)
+        state_manager.save_game_pair(char_name, player, world)
     finally:
         if isinstance(player_c, dict) and saved_ref is not None:
             player_c["_player_state"] = saved_ref

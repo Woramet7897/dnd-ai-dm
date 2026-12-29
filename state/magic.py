@@ -14,7 +14,10 @@ import copy
 import logging
 from typing import Any, Dict, List, Optional
 
-from rules import get_modifier, resolve_spell
+from combat.attack_rules import cover_ac, attack_modifiers, attack_outcome, requires_spell_touch
+from combat.grid import approach_for_attack
+from combat.conditions import consume_inspired_roll, reaction_available
+from rules import get_modifier, resolve_spell, spell_action_cost, spell_target_mode
 from state.equipment import apply_condition_to_state, remove_curse
 
 logger = logging.getLogger("state_manager")
@@ -238,6 +241,15 @@ def resolve_spell_save(
     }
 
 
+def _approach_for_spell(caster, target, spell, combat_state):
+    if not requires_spell_touch(spell):
+        return True
+    return bool(target) and approach_for_attack(combat_state, caster, target, {})
+
+
+_TOUCH_ERROR = "เวทสัมผัสต้องอยู่ในระยะ 5 ฟุต ตอนนี้เดินไปไม่ถึงเป้าหมาย"
+
+
 def resolve_spell_attack(
     caster: Dict[str, Any],
     target: Dict[str, Any],
@@ -252,12 +264,13 @@ def resolve_spell_attack(
     Supports multi-projectile spells and condition modifiers.
     """
     import state_manager
+    if not _approach_for_spell(caster, target, spell, combat_state):
+        return {"success": False, "hit": False, "skipped": True, "damage": 0, "reason": _TOUCH_ERROR}
     caster_prof = caster.get("proficiency_bonus", 2)
     _, cast_mod = _get_caster_stat_and_mod(caster)
     to_hit_bonus = caster_prof + cast_mod
 
     caster_high_ground = caster.get("has_high_ground", False)
-    target_high_ground = target.get("has_high_ground", False)
 
     if caster_high_ground:
         to_hit_bonus += 2
@@ -265,22 +278,12 @@ def resolve_spell_attack(
     caster_conds = set(c.get("condition") if isinstance(c, dict) else str(c) for c in caster.get("active_conditions", []))
     target_conds = set(c.get("condition") if isinstance(c, dict) else str(c) for c in target.get("active_conditions", []))
 
-    has_disadvantage = target_high_ground or any(
-        c in caster_conds for c in ("poisoned", "restrained", "exhausted", "frightened", "dazed", "disadvantage_next_attack")
-    ) or any(c in target_conds for c in ("dodging", "invisible", "hidden"))
-
-    has_advantage = any(
-        c in caster_conds for c in ("invisible", "hidden", "vow_of_enmity")
-    ) or any(
-        c in target_conds for c in ("prone", "restrained", "stunned", "held", "paralyzed", "sleeping", "guiding_bolt_marked")
-    )
-
-    if has_advantage and has_disadvantage:
-        has_advantage = has_disadvantage = False
+    melee = requires_spell_touch(spell) or spell.get("name") == "Spiritual Weapon"
+    has_advantage, has_disadvantage, close = attack_modifiers(combat_state, caster, target, not melee)
 
     eff = spell.get("effect", {})
     dtype = eff.get("damage_type", "")
-    target_ac = target.get("ac", 10)
+    target_ac = target.get("ac", 10) + (0 if melee else cover_ac(combat_state, caster, target))
     if "dazed" in target_conds:
         target_ac -= 1
     if "slowed" in target_conds:
@@ -345,15 +348,10 @@ def resolve_spell_attack(
                 raw_roll = state_manager._roll_d20()
 
             bless_bonus = state_manager._roll_dice("1d4") if "blessed" in caster_conds else 0
-            crit = (raw_roll >= spell_crit_threshold) or ("held" in target_conds) or ("paralyzed" in target_conds) or ("sleeping" in target_conds)
-            fumble = (raw_roll == 1)
-            total_to_hit = raw_roll + to_hit_bonus + bless_bonus
-            if crit:
-                hit = True
-            elif fumble:
-                hit = False
-            else:
-                hit = total_to_hit >= target_ac
+            fumble = raw_roll == 1
+            inspiration = consume_inspired_roll(caster, state_manager._roll_dice) if p_idx == 0 else 0
+            total_to_hit = raw_roll + to_hit_bonus + bless_bonus + inspiration
+            hit, crit = attack_outcome(raw_roll, total_to_hit, target_ac, spell_crit_threshold, target_conds, close)
 
         if p_idx == 0:
             first_raw_roll = raw_roll
@@ -445,6 +443,23 @@ def resolve_spell_attack(
     }
 
 
+def restore_combat_hp(ally, amount, combat_state=None):
+    """Return HP actually restored. Clear downed state only when crossing zero."""
+    hp = ally.setdefault("hp", {"current": 10, "max": 10})
+    old = int(hp.get("current") or 0)
+    restored = min(max(0, int(amount)), max(0, int(hp.get("max", 10)) - old))
+    hp["current"] = old + restored
+    if old <= 0 < hp["current"]:
+        if combat_state and ally.get("auto_build") and ally.get("id") not in combat_state.get("rescued_allies", []):
+            combat_state.setdefault("rescued_allies", []).append(ally["id"])
+        ally.pop("_out_of_fight", None)
+        ally["death_saves"] = {"success": 0, "fail": 0}
+        ally["status"] = "normal"
+        if combat_state and ally is combat_state.get("player_combatant"):
+            combat_state["player_stabilized"] = False
+    return restored
+
+
 def cast_spell(
     caster: Dict[str, Any],
     target: Dict[str, Any],
@@ -464,6 +479,17 @@ def cast_spell(
     if not spell:
         return {"success": False, "reason": f"Unknown spell '{spell_id}'."}
 
+    combat_state = world_state.get("combat_state") if world_state else None
+    mode = spell_target_mode(spell)
+    if mode in ("self", "all_allies"):
+        target = caster
+    elif mode == "self_or_ally" and target and target.get("side") == "enemy":
+        return {"success": False, "reason": "ต้องเลือกตัวเองหรือสหายเป็นผู้รับเวท"}
+    cost = spell_action_cost(spell)
+    actor_id = str(caster.get("id") or "player")
+    if cost == "reaction" and combat_state is not None and not reaction_available(combat_state, caster):
+        return {"success": False, "reason": "ไม่สามารถใช้ Reaction ในรอบนี้ได้"}
+
     base_lvl = spell.get("level", 0)
     cast_lvl = upcast_level if (upcast_level is not None and upcast_level >= base_lvl) else base_lvl
 
@@ -475,6 +501,10 @@ def cast_spell(
         slot_info = slots.get(lvl_str, {"max": 0, "current": 0})
         if slot_info.get("current", 0) <= 0:
             return {"success": False, "reason": f"No level {cast_lvl} spell slots remaining."}
+    # Check slots before auto-walking, and reach before spending a slot or applying buffs.
+    if not _approach_for_spell(caster, target, spell, combat_state):
+        return {"success": False, "reason": _TOUCH_ERROR}
+    if base_lvl > 0:
         slot_info["current"] -= 1
 
     level_diff = max(0, cast_lvl - base_lvl)
@@ -501,7 +531,6 @@ def cast_spell(
         p_hp["temp"] = max(p_hp.get("temp", 0), ward_hp)
         caster.setdefault("hp", p_hp)["temp"] = p_hp["temp"]
 
-    combat_state = world_state.get("combat_state") if world_state else None
     s_type = spell.get("type")
     target_type = spell.get("target_type", "single_enemy")
     eff = spell.get("effect", {})
@@ -551,7 +580,9 @@ def cast_spell(
         )
 
     elif s_type == "heal":
-        if target_type == "all_allies" and combat_state:
+        if target_type == "all_allies" and not combat_state:
+            allies = [caster, *((world_state or {}).get("party") or {}).get("companions", [])]
+        elif target_type == "all_allies" and combat_state:
             allies = [combat_state.get("player_combatant", caster)] + [
                 c for c in combat_state.get("companions", []) if c.get("hp", {}).get("current", 0) > 0
             ]
@@ -569,16 +600,15 @@ def cast_spell(
             if c_class == "cleric" and c_subclass == "life_domain":
                 heal_val += 2 + cast_lvl
 
-            t_hp = ally.setdefault("hp", {"current": 10, "max": 10})
-            t_hp["current"] = min(t_hp.get("max", 10), t_hp.get("current", 0) + heal_val)
-            total_healed += heal_val
+            total_healed += restore_combat_hp(ally, heal_val, combat_state)
 
         main_t = target if target else caster
         res = {
             "attacker_id":     caster.get("id", "player"),
             "attacker_name":   caster.get("name", "Caster"),
             "caster_name":     caster.get("name", "Caster"),
-            "target_name":     main_t.get("name", "Target"),
+            "target_id":       main_t.get("id") if mode != "all_allies" else None,
+            "target_name":     "ทั้งกลุ่ม" if mode == "all_allies" else main_t.get("name", "Target"),
             "spell_name":      spell.get("name", "Spell"),
             "attack_name":     spell.get("name", "Spell"),
             "healed":          total_healed,
@@ -702,6 +732,16 @@ def cast_spell(
             "effect":      eff,
         }
 
+    # A room-wide reaction is handled above. Local pools only conduct once per cast.
+    if combat_state and (combat_state.get("room_surface") or {}).get("type") not in ("water", "electrified_water"):
+        struck = [r["target_id"] for r in res.get("aoe_results", [res])
+                  if r.get("damage_type") == "lightning" and r.get("damage", 0) > 0 and r.get("target_id")]
+        if struck:
+            from combat.conditions import shock_water_tiles
+            shock = shock_water_tiles(combat_state, struck)
+            if shock:
+                res["water_shock"] = shock
+
     # Trigger surface combos for fire spells (Fire Bolt, Burning Hands, Scorching Ray, Fireball)
     if spell.get("surface") and combat_state:
         import combat_manager
@@ -717,7 +757,9 @@ def cast_spell(
         caster.setdefault("hp", p_hp)["temp"] = p_hp["temp"]
         res["dark_ones_blessing_temp_hp"] = blessing_thp
 
-    res["action_cost"] = spell.get("action_cost", "action")
+    if cost == "reaction" and combat_state is not None:
+        combat_state.setdefault("reaction_round", {})[actor_id] = combat_state.get("round", 1)
+    res["action_cost"] = cost
     res["upcast_level"] = cast_lvl
     res["success"] = True
     return res

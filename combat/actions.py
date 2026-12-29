@@ -7,8 +7,12 @@ import logging
 import re
 from typing import Any, Dict, Optional
 
+from rules import bardic_die
+from state.checks import _consume_bardic_inspiration
+from combat.attack_rules import cover_ac, attack_modifiers, attack_outcome, can_sneak_attack, is_ranged_attack
 from combat.grid import approach_for_attack
 from combat.conditions import (
+    consume_inspired_roll,
     CONDITIONS,
     _get_condition_set,
     _get_stat_mod,
@@ -45,6 +49,33 @@ def _out_of_range(attacker, target):
             "attacker_name": attacker.get("name"), "reason": "out_of_range"}
 
 
+def weapon_numbers(attacker, target, attack, cs=None):
+    """Use the same static modifiers for the preview and the actual attack."""
+    owner = attacker.get("_player_state", attacker)
+    feats = attacker.get("feats", owner.get("feats", []))
+    ranged = is_ranged_attack(attack)
+    bonus = attack.get("attack_bonus", 0)
+    if ranged and attacker.get("has_high_ground"):
+        bonus += 2
+    if ranged and attacker.get("fighting_style", owner.get("fighting_style")) == "archery":
+        bonus += 2
+    if not ranged and "sentinel" in feats:
+        bonus += 2
+    conditions = _get_condition_set(target)
+    ac = target.get("ac", 10) + (cover_ac(cs, attacker, target) if ranged else 0)
+    ac += sum(delta for cond, delta in (("dazed", -1), ("slowed", -2), ("hasted", 2), ("mirror_image", 3))
+              if cond in conditions)
+    if "shielded" in conditions:
+        ac += next((int(c["ac_bonus"]) for c in target.get("active_conditions", [])
+                    if isinstance(c, dict) and (c.get("condition") or c.get("name")) == "shielded"
+                    and "ac_bonus" in c), 5)
+    cls = str(attacker.get("class") or attacker.get("class_name") or owner.get("class", "")).strip().lower()
+    sub = str(attacker.get("subclass", owner.get("subclass", ""))).strip().lower()
+    expanded = ((cls == "fighter" and sub == "champion" and attacker.get("level", owner.get("level", 1)) >= 3)
+                or (cls == "warlock" and sub == "the_hexblade"))
+    return bonus, ac, 19 if expanded else 20
+
+
 def resolve_attack(
     attacker: Dict[str, Any],
     target: Dict[str, Any],
@@ -59,12 +90,12 @@ def resolve_attack(
     Resolve a single attack from attacker -> target.
     Python decides hit/miss, damage, crits, fumbles, and conditions.
     Includes BG3 Class & Condition Mechanics:
-      - Rogue Sneak Attack (+1d6 to +3d6 automatic when Advantage, hidden, target incapacitated, or ally in combat)
+      - Rogue Sneak Attack (once per turn with an eligible weapon and advantage or nearby ally)
       - Paladin Divine Smite (+2d8 radiant damage using a spell slot)
       - Barbarian Rage (+2 melee damage, physical damage resistance on target) & Reckless Attack (Advantage)
       - Fighter Champion Improved Critical (19-20), Battle Master Maneuvers (Menacing/Trip/Precision +1d8)
-      - Bard College of Swords Defensive Flourish (+1d6 damage & +4 AC via shielded/mirror_image)
-      - Conditions: Paralyzed/Sleeping auto-crit, Bless (+1d4 to hit), Bardic Inspiration (+1d6), Hex (+1d6 necrotic),
+      - Bard College of Swords Defensive Flourish (Bardic die damage & +3 AC via shielded/mirror_image)
+      - Conditions: Paralyzed/Sleeping critical on hits within 5 ft, Bless (+1d4 to hit), Bardic Inspiration (level-scaled), Hex (+1d6 necrotic),
         Divine Favor (+1d4 radiant), Guiding Bolt Marked (Advantage), Vow of Enmity (Advantage), Dodging (Disadvantage).
     """
     import combat_manager
@@ -74,52 +105,19 @@ def resolve_attack(
     target_conditions = _get_condition_set(target)
 
     real_attacker = attacker.get("_player_state", attacker)
-    a_class = str(attacker.get("class", real_attacker.get("class", ""))).strip().lower()
+    a_class = str(attacker.get("class") or attacker.get("class_name") or real_attacker.get("class", "")).strip().lower()
     a_subclass = str(attacker.get("subclass", real_attacker.get("subclass", ""))).strip().lower()
     a_level = attacker.get("level", real_attacker.get("level", 1))
     a_feats = attacker.get("feats", real_attacker.get("feats", []))
 
-    has_advantage = False
-    has_disadvantage = False
-
-    if any(c in target_conditions for c in ("prone", "restrained", "stunned", "held", "paralyzed", "sleeping", "guiding_bolt_marked")):
-        has_advantage = True
-    if any(c in attacker_conditions for c in ("invisible", "hidden", "vow_of_enmity")) or use_reckless_attack:
-        has_advantage = True
-
-    if any(c in attacker_conditions for c in ("poisoned", "restrained", "exhausted", "frightened", "dazed", "disadvantage_next_attack")):
-        has_disadvantage = True
-    if any(c in target_conditions for c in ("dodging", "invisible", "hidden")):
-        has_disadvantage = True
-
-    is_ranged = attack.get("ranged", False) or any(k in attack.get("name", "").lower() for k in ("bow", "crossbow", "ranged"))
-    if is_ranged and combat_state and combat_state.get("smoke_active"):
-        has_disadvantage = True
-
-    attacker_high_ground = attacker.get("has_high_ground", False)
-    target_high_ground = target.get("has_high_ground", False)
-
-    if is_ranged and target_high_ground:
-        has_disadvantage = True
-
-    # Rogue Sneak Attack eligibility check (Swashbuckler can Sneak Attack solo in melee!)
-    has_active_ally = False
-    if combat_state and attacker.get("side") == "player":
-        has_active_ally = any(c.get("hp", {}).get("current", 0) > 0 for c in combat_state.get("companions", []))
-    is_swashbuckler_solo = (a_class == "rogue" and a_subclass == "swashbuckler" and not is_ranged)
-    sneak_attack_eligible = (
-        a_class == "rogue"
-        and not has_disadvantage
-        and (
-            is_swashbuckler_solo
-            or has_advantage
-            or has_active_ally
-            or any(c in target_conditions for c in ("prone", "restrained", "stunned", "held", "paralyzed", "sleeping", "dazed"))
-        )
+    is_ranged = is_ranged_attack(attack)
+    has_advantage, has_disadvantage, close = attack_modifiers(
+        combat_state, attacker, target, is_ranged, reckless=use_reckless_attack
     )
-
-    if has_advantage and has_disadvantage:
-        has_advantage = has_disadvantage = False
+    sneak_attack_eligible = a_class == "rogue" and can_sneak_attack(
+        combat_state, attacker, target, attack, is_ranged, has_advantage, has_disadvantage,
+        a_subclass == "swashbuckler",
+    )
 
     if has_advantage:
         raw_roll = max(combat_manager._roll_d20(), combat_manager._roll_d20())
@@ -128,26 +126,13 @@ def resolve_attack(
     else:
         raw_roll = combat_manager._roll_d20()
 
-    attack_bonus = attack.get("attack_bonus", 0)
-    if is_ranged and attacker_high_ground:
-        attack_bonus += 2
+    attack_bonus, target_ac, crit_threshold = weapon_numbers(attacker, target, attack, combat_state)
 
-    # Fighting Style: Archery (+2 to ranged attack rolls) & Sentinel Feat (+2 melee attack roll)
-    fighting_style = attacker.get("fighting_style", real_attacker.get("fighting_style"))
-    if is_ranged and fighting_style == "archery":
-        attack_bonus += 2
-    if not is_ranged and "sentinel" in a_feats:
-        attack_bonus += 2
-
-    # Bless (+1d4) & Bardic Inspiration (+1d6) & Precision Attack (+1d8)
+    # Bless (+1d4) & Bardic Inspiration & Precision Attack (+1d8)
     extra_to_hit = 0
     if "blessed" in attacker_conditions:
         extra_to_hit += combat_manager.roll_dice("1d4")
-    if "bardic_inspired" in attacker_conditions:
-        extra_to_hit += combat_manager.roll_dice("1d6")
-        remove_condition(attacker, "bardic_inspired")
-        if "_player_state" in attacker:
-            remove_condition(real_attacker, "bardic_inspired")
+    extra_to_hit += consume_inspired_roll(attacker, combat_manager.roll_dice)
 
     maneuver_used = None
     if maneuver == "precision_attack":
@@ -158,35 +143,8 @@ def resolve_attack(
             maneuver_used = "precision_attack"
 
     total_to_hit = raw_roll + attack_bonus + extra_to_hit
-    target_ac = target.get("ac", 10)
-    if "dazed" in target_conditions:
-        target_ac -= 1
-    if "slowed" in target_conditions:
-        target_ac -= 2
-    if "shielded" in target_conditions:
-        shield_ac = 5
-        for c_entry in target.get("active_conditions", []):
-            if isinstance(c_entry, dict) and (c_entry.get("condition") == "shielded" or c_entry.get("name") == "shielded"):
-                if "ac_bonus" in c_entry:
-                    shield_ac = int(c_entry["ac_bonus"])
-                    break
-        target_ac += shield_ac
-    if "hasted" in target_conditions:
-        target_ac += 2
-    if "mirror_image" in target_conditions:
-        target_ac += 3
-
-    # Champion Fighter (Lv3+) or Hexblade Warlock (Hexblade's Curse) crit on 19-20
-    has_expanded_crit = (
-        (a_class == "fighter" and a_subclass == "champion" and a_level >= 3)
-        or (a_class == "warlock" and a_subclass == "the_hexblade")
-    )
-    crit_threshold = 19 if has_expanded_crit else 20
-    crit = (raw_roll >= crit_threshold) or (
-        raw_roll > 1 and ("held" in target_conditions or "paralyzed" in target_conditions or "sleeping" in target_conditions)
-    )
-    fumble = (raw_roll == 1)
-    hit = crit or (not fumble and total_to_hit >= target_ac)
+    fumble = raw_roll == 1
+    hit, crit = attack_outcome(raw_roll, total_to_hit, target_ac, crit_threshold, target_conditions, close)
 
     # Consume one-shot attacker conditions
     if "disadvantage_next_attack" in attacker_conditions:
@@ -249,6 +207,8 @@ def resolve_attack(
             sa_expr = f"{sa_dice * (2 if crit else 1)}d6"
             sneak_attack_damage = combat_manager.roll_dice(sa_expr)
             damage += sneak_attack_damage
+            if combat_state is not None:
+                combat_state.setdefault("sneak_attack_round", {})[attacker.get("id")] = combat_state.get("round", 1)
 
         # Paladin Divine Smite (+(1+slot)d8 radiant damage using a spell slot 1-6)
         if use_divine_smite and not is_ranged:
@@ -276,12 +236,10 @@ def resolve_attack(
                 apply_condition(target, m_cond, duration=2)
                 condition_applied = m_cond
 
-        # Bard College of Swords: Defensive Flourish (+1d6 damage & +3 AC via mirror_image)
+        # Defensive Flourish uses the Bard's die and retains the existing AC bonus.
         if use_flourish and a_class == "bard":
-            bi = real_attacker.get("bardic_inspiration", {})
-            if bi.get("current", 0) > 0:
-                bi["current"] -= 1
-                damage += combat_manager.roll_dice("1d6")
+            if _consume_bardic_inspiration(real_attacker):
+                damage += combat_manager.roll_dice(bardic_die(real_attacker))
                 apply_condition(attacker, "mirror_image", duration=1)
 
         # Divine Favor (+1d4 radiant) & Hex (+1d6 necrotic)
@@ -361,7 +319,7 @@ def resolve_class_action(
       - channel_divinity_preserve_life (Life Cleric Action: heals player & allies for 3 * level HP)
       - channel_divinity_radiance (Light Cleric Action: deals 2d10 + level radiant damage to all enemies)
       - turn_undead (Cleric Action: frightens/dazes undead or all enemies)
-      - bardic_inspiration (Bard Bonus Action: grants 'bardic_inspired' +1d6 to self or ally)
+      - bardic_inspiration (Bard Bonus Action: grants 'bardic_inspired' to self or ally)
       - lay_on_hands (Paladin Action/Bonus: heals 5 * level HP from Lay on Hands pool)
       - vow_of_enmity (Vengeance Paladin Bonus Action: grants 'vow_of_enmity' Advantage for 3 rounds)
       - rage (Barbarian Bonus Action: enters 'raging' for 5 rounds -> +2 melee dmg & physical resistance)
@@ -501,14 +459,18 @@ def resolve_class_action(
         }
 
     elif action_id == "bardic_inspiration":
-        bi = real_p.setdefault("bardic_inspiration", {"current": 1, "max": 1})
-        if bi.get("current", 0) <= 0:
+        if not _consume_bardic_inspiration(real_p):
             return {"success": False, "reason": "No Bardic Inspiration charges remaining."}
-        bi["current"] -= 1
         t = target if (target and target.get("side") == "player") else actor
-        apply_condition(t, "bardic_inspired", duration=3)
-        if t.get("id") == "player" and "_player_state" in actor:
-            apply_condition(real_p, "bardic_inspired", duration=3)
+        die = bardic_die(actor)
+        recipients = [t]
+        if t is actor and actor is not real_p:
+            recipients.append(real_p)
+        for recipient in recipients:
+            apply_condition(recipient, "bardic_inspired", duration=3)
+            for entry in recipient["active_conditions"]:
+                if isinstance(entry, dict) and (entry.get("condition") or entry.get("name")) == "bardic_inspired":
+                    entry["die"] = die
         return {
             "success": True,
             "action_type": "class_action",
@@ -517,7 +479,7 @@ def resolve_class_action(
             "attacker_id": actor.get("id", "player"),
             "attacker_name": actor_name,
             "condition_applied": "bardic_inspired",
-            "narration": f"{actor_name} inspires {t.get('name', actor_name)} with Bardic Inspiration (+1d6 to next attack roll)!",
+            "narration": f"{actor_name} inspires {t.get('name', actor_name)} with Bardic Inspiration (+{die} to next attack roll)!",
         }
 
     elif action_id == "lay_on_hands":
@@ -618,6 +580,7 @@ def resolve_shove(
     room_hazards: Optional[Any] = None,
     combat_state: Optional[Dict[str, Any]] = None,
     shove_type: str = "push",
+    *, rope: bool = False,
 ) -> Dict[str, Any]:
     """Resolve a Shove action (Module A §2 / Phase 11.2)."""
     import combat_manager
@@ -637,7 +600,7 @@ def resolve_shove(
     else:
         room_hazards = list(room_hazards)
 
-    if not approach_for_attack(combat_state, attacker, target, {}):
+    if not rope and not approach_for_attack(combat_state, attacker, target, {}):
         return _out_of_range(attacker, target)
     attacker_conds = _get_condition_set(attacker)
     target_conds = _get_condition_set(target)
@@ -856,10 +819,7 @@ def resolve_combat_parley(
 
     a_conds = _get_condition_set(actor)
     bless_bonus = combat_manager.roll_dice("1d4") if ("blessed" in a_conds or "guidance" in a_conds) else 0
-    bi_bonus = 0
-    if "bardic_inspired" in a_conds:
-        bi_bonus = combat_manager.roll_dice("1d6")
-        remove_condition(actor, "bardic_inspired")
+    bi_bonus = consume_inspired_roll(actor, combat_manager.roll_dice)
 
     has_social_adv = any(c in a_conds for c in ("friends_advantage", "thaumaturgy", "detect_thoughts", "disguised"))
     if has_social_adv:

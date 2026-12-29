@@ -172,6 +172,14 @@ def compact_api_campaign_chapters(
     )
 
 
+def describe_api_battle(facts: Dict[str, Any], question: str = "") -> Dict[str, Any]:
+    """Read-only structured combat narration with provider errors preserved."""
+    try:
+        return llm_handler.describe_battle(facts, question)
+    except Exception as exc:
+        raise RuntimeError(llm_handler._redact(str(exc)) or type(exc).__name__) from exc
+
+
 def generate_api_camp_dialogue(
     companion_id: str,
     player_state: Dict[str, Any],

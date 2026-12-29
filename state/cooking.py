@@ -237,7 +237,7 @@ def cook_meal(
     active_eff = get_active_effects(player_state)
     skill_bonus = active_eff.get("skill_bonus", {}).get("Survival", 0)
 
-    cond_names = [c["condition"] if isinstance(c, dict) else c for c in player_state.get("active_conditions", [])]
+    cond_names = [(c.get("condition") or c.get("name")) if isinstance(c, dict) else c for c in player_state.get("active_conditions", [])]
     has_disadvantage = any(c in ("poisoned", "exhausted") for c in cond_names)
 
     if survival_roll is not None:

@@ -374,7 +374,7 @@ def validate_generated_npc(npc_data: Any, player_level: int = 1) -> Optional[Dic
     raw_ac = npc_data.get("ac")
     if raw_ac is None:
         ac = 12
-    elif isinstance(raw_ac, bool) or not isinstance(raw_ac, (int, float)):
+    elif type(raw_ac) not in (int, float) or not 8 <= raw_ac <= bounds["max_ac"]:
         logger.debug(f"validate_generated_npc: invalid ac ({raw_ac!r}) — dropped.")
         return None
     else:
@@ -385,11 +385,13 @@ def validate_generated_npc(npc_data: Any, player_level: int = 1) -> Optional[Dic
 
     raw_stats = npc_data.get("stats")
     clean_stats: Dict[str, int] = {}
+    complete_stats = isinstance(raw_stats, dict)
     default_stats = {"STR": 10, "DEX": 10, "CON": 10, "INT": 10, "WIS": 10, "CHA": 10}
     if isinstance(raw_stats, dict):
         for st in ("STR", "DEX", "CON", "INT", "WIS", "CHA"):
-            v = raw_stats.get(st, 10)
-            if not isinstance(v, (int, float)) or int(v) < 3 or int(v) > 20:
+            v = raw_stats.get(st)
+            if type(v) not in (int, float) or not 3 <= v <= 20 or int(v) != v:
+                complete_stats = False
                 clean_stats[st] = 10
             else:
                 clean_stats[st] = int(v)
@@ -404,7 +406,7 @@ def validate_generated_npc(npc_data: Any, player_level: int = 1) -> Optional[Dic
                 continue
             atk_name = sanitize_text(atk.get("name", "Attack"), max_len=30) or "Attack"
             bonus = atk.get("attack_bonus", 2)
-            if not isinstance(bonus, (int, float)) or not (-2 <= int(bonus) <= bounds["max_attack_bonus"]):
+            if type(bonus) not in (int, float) or not (-2 <= bonus <= bounds["max_attack_bonus"]):
                 bonus = 2
             else:
                 bonus = int(bonus)
@@ -441,7 +443,7 @@ def validate_generated_npc(npc_data: Any, player_level: int = 1) -> Optional[Dic
     npc_class = sanitize_text(raw_class, max_len=30) if raw_class else ""
     if not npc_class:
         npc_class = infer_npc_class(role, name)
-    npc_level = max(1, min(12, _safe_int(npc_data.get("level"), lvl)))
+    npc_level = max(1, min(lvl, _safe_int(npc_data.get("level"), lvl)))
 
     npc_dict: Dict[str, Any] = {
         "name": name,
@@ -458,6 +460,13 @@ def validate_generated_npc(npc_data: Any, player_level: int = 1) -> Optional[Dic
         "side": "player",
         "death_saves": {"success": 0, "fail": 0},
     }
+    # A civilian keeps the normal validator defaults until recruited. Only trust
+    # a style hint, never arbitrary AI-supplied combat bonuses for a new build.
+    style = npc_data.get("combat_style")
+    if isinstance(style, str) and style.lower().strip() in ("archer", "melee", "class"):
+        npc_dict["combat_style"] = style.lower().strip()
+    elif not complete_stats or len(set(clean_stats.values())) == 1 or sum(clean_stats.values()) > 80:
+        npc_dict["combat_style"] = "class"
     raw_secret = npc_data.get("secret")
     if isinstance(raw_secret, str) and raw_secret.strip():
         npc_dict["secret"] = sanitize_text(raw_secret, max_len=200)

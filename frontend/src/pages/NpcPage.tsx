@@ -433,6 +433,10 @@ export function NpcPage() {
               </div>
             </div>
 
+            {npc.memories?.length > 0 && <section className="world-notice">
+              <strong>สิ่งที่{npc.name}จำได้</strong>
+              {npc.memories.map(line => <div key={line}>{line}</div>)}
+            </section>}
             {npc.has_secret && (
               <div className="npc-secret-box">
                 <div className="npc-secret-box__head tabular-nums">
@@ -513,13 +517,14 @@ export function NpcPage() {
                       </span>
                     )}
                     <span className="choice-card__text">{ch.text}</span>
+                    {ch.advice && <span className="world-time">{ch.advice}</span>}
                   </div>
                   {ch.check ? (
                     <span className="choice-card__badge choice-card__badge--dc tabular-nums">
                       DC {ch.check.dc} · {ch.check.chance_pct}%
                     </span>
                   ) : (
-                    <span className="choice-card__badge choice-card__badge--safe">ปลอดภัย</span>
+                    <span className="choice-card__badge choice-card__badge--safe">ไม่ต้องทอย</span>
                   )}
                 </button>
               ))}

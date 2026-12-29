@@ -8,38 +8,24 @@ import {
 import { D20Die } from '../shared/D20Die';
 
 interface RollModalProps {
-  open: boolean;
+  restored: PendingCheckResultDTO | null;
   prepared: PrepareCheckResponse | null;
   onCancel: () => void;
   onConfirmed: (nextState: SceneStateDTO, actionText: string) => void;
 }
 
-export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalProps) {
+export function RollModal({ restored, prepared, onCancel, onConfirmed }: RollModalProps) {
   const [selectedBonusIds, setSelectedBonusIds] = useState<string[]>([]);
-  const [result, setResult] = useState<PendingCheckResultDTO | null>(null);
+  const [result, setResult] = useState<PendingCheckResultDTO | null>(restored);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [rollKey, setRollKey] = useState(0);
   const [animating, setAnimating] = useState(false);
-  const [revealed, setRevealed] = useState(false);
+  const [revealed, setRevealed] = useState(!!restored);
   const [rollerId, setRollerId] = useState<string>('player');
-
-  useEffect(() => {
-    if (open) {
-      setRollerId('player');
-      setSelectedBonusIds([]);
-      setResult(null);
-      setErrorMsg(null);
-      setBusy(false);
-      setAnimating(false);
-      setRevealed(false);
-      setRollKey(0);
-    }
-  }, [open, prepared?.action_text]);
 
   // Esc cancels ONLY before roll (§14)
   useEffect(() => {
-    if (!open) return;
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape' && !result && !busy) {
         ev.preventDefault();
@@ -48,21 +34,20 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, result, busy, onCancel]);
+  }, [result, busy, onCancel]);
 
-  if (!open || !prepared || !prepared.check) {
-    return null;
-  }
-
-  const chk = prepared.check;
-  const rollers = prepared.roller_options ?? [];
+  const chk = prepared?.check;
+  if (!result && !chk) return null;
+  const action = result?.action ?? prepared?.action_text ?? '';
+  const rollers = prepared?.roller_options ?? [];
+  const bestChance = Math.max(...rollers.map(r => r.chance_pct));
   const activeRoller = rollers.find((r) => r.id === rollerId) ?? null;
   const companionRolling = !!activeRoller && !activeRoller.is_player;
-  const shownMod = activeRoller ? activeRoller.total_modifier : chk.total_modifier;
-  const shownChance = activeRoller ? activeRoller.chance_pct : chk.chance_pct;
-  const visibleBonusOptions = companionRolling
-    ? prepared.bonus_options.filter((b) => b.kind === 'bonus_dice')
-    : prepared.bonus_options;
+  const shownMod = result ? result.modifier + result.proficiency : activeRoller?.total_modifier ?? chk?.total_modifier ?? 0;
+  const shownChance = activeRoller?.chance_pct ?? chk?.chance_pct;
+  const bonuses = prepared?.bonus_options ?? [];
+  const visibleBonusOptions = companionRolling ? bonuses.filter(b => b.kind === 'bonus_dice') : bonuses;
+  const adjustment = result ?? chk;
 
   const toggleBonus = (id: string) => {
     setSelectedBonusIds((prev) =>
@@ -71,6 +56,7 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
   };
 
   const handleRoll = async () => {
+    if (!prepared || !chk || result) return;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -127,7 +113,7 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
     setErrorMsg(null);
     try {
       const nextState = await apiClient.confirmCheck();
-      onConfirmed(nextState, prepared.action_text);
+      onConfirmed(nextState, action);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ยืนยันผลทอยไม่สำเร็จ');
     } finally {
@@ -179,19 +165,19 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
             {result ? 'ผลทอยเต๋า' : 'เตรียมทอย'}
           </h2>
           <span className="tag-pill tag-pill--gold tabular-nums">
-            DC {chk.dc} · {shownChance}%
+            DC {result?.dc ?? chk?.dc}{shownChance != null && ' · ' + shownChance + '%'}
           </span>
         </div>
 
-        <div className="roll-modal__action">{prepared.action_text}</div>
+        <div className="roll-modal__action">{action}</div>
         <div className="roll-modal__skill">
-          {chk.skill_label_th} ({chk.skill_name}) · {chk.stat} {shownMod >= 0 ? `+${shownMod}` : shownMod}
+          {chk ? chk.skill_label_th + ' (' + chk.skill_name + ')' : result?.skill || 'ทดสอบ'} · {result?.stat ?? chk?.stat} {shownMod >= 0 ? `+${shownMod}` : shownMod}
         </div>
         {result?.roller_name && (
           <div className="roll-dc-bonus-pill">{result.roller_name} เป็นคนทอยแทนคุณ</div>
         )}
-        {(chk.dc_adjustment ?? 0) < 0 && chk.dc_adjustment_reason && (
-          <div className="roll-dc-bonus-pill">{chk.dc_adjustment_reason}</div>
+        {(adjustment?.dc_adjustment ?? 0) < 0 && adjustment?.dc_adjustment_reason && (
+          <div className="roll-dc-bonus-pill">{adjustment.dc_adjustment_reason}</div>
         )}
 
         {errorMsg && (
@@ -227,6 +213,7 @@ export function RollModal({ open, prepared, onCancel, onConfirmed }: RollModalPr
                     >
                       <span className="roll-roller-btn__name">{r.is_player ? `${r.name} (คุณ)` : r.name}</span>
                       <span className="roll-roller-btn__meta tabular-nums">
+                        {r.chance_pct === bestChance && bestChance > 0 && <strong>โอกาสสูงสุด · </strong>}
                         {r.class_name} · {r.total_modifier >= 0 ? `+${r.total_modifier}` : r.total_modifier}
                         {r.proficiency > 0 ? ' · ชำนาญ' : ''} · {r.chance_pct}%
                       </span>

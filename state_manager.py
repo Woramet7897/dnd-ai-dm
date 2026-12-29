@@ -98,6 +98,8 @@ from state.persistence import (
     load_game_session,
     load_world,
     save_character,
+    save_game_pair,
+    load_backup_pair,
     save_world,
 )
 
@@ -165,6 +167,7 @@ from state.progression import (
 )
 
 from state.magic import (
+    restore_combat_hp,
     _apply_damage_to_target,
     cast_spell,
     has_spells,
@@ -202,6 +205,7 @@ from state.chronicle import (
 )
 
 from state.companions import (
+    initialize_story_companion,
     CLASS_SKILL_PROFICIENCIES,
     COMPANION_CLASS_SKILLS,
     COMPANION_EQUIP_SLOTS,

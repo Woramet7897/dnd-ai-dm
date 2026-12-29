@@ -1,6 +1,9 @@
+import { ShopStock } from '../components/ShopStock';
+import { gameLabel } from '../gameLabels';
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient, TownStateDTO } from '../api/client';
+import { ConfirmDialog } from '../components/shared/ConfirmDialog';
 import { CurrencyBadge } from '../components/shared/CurrencyBadge';
 import { useGame } from '../context/GameContext';
 
@@ -9,6 +12,7 @@ export function TownPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { session, setSession, setSceneState, initializing } = useGame();
 
+  const [donation, setDonation] = useState<string | null>(null);
   const [town, setTown] = useState<TownStateDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -19,9 +23,10 @@ export function TownPage() {
   const initialTab = searchParams.get('tab') === 'board' ? 'board' : 'shops';
   const [mainTab, setMainTab] = useState<'shops' | 'board'>(initialTab);
   const [selectedShopId, setSelectedShopId] = useState<string>('');
-  const [tradeMode, setTradeMode] = useState<'buy' | 'sell'>('buy');
+  const [tradeMode, setTradeMode] = useState<'buy' | 'sell'>(searchParams.get('tab') === 'sell' ? 'sell' : 'buy');
 
   useEffect(() => {
+    if (searchParams.get('tab') === 'sell') setTradeMode('sell');
     setMainTab(searchParams.get('tab') === 'board' ? 'board' : 'shops');
   }, [searchParams]);
 
@@ -54,6 +59,18 @@ export function TownPage() {
     setSceneState(res.state);
     setSession(res.state.session);
     setToast(res.message_th);
+  };
+
+  const dispatch = async (location: 'forest_edge' | 'old_bridge') => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      applyTownResponse(await apiClient.dispatchPatrol(location));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ส่งหน่วยลาดตระเวนไม่สำเร็จ');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleBuy = async (shopId: string, itemId: string) => {
@@ -136,11 +153,12 @@ export function TownPage() {
     }
   };
 
-  const handleCompleteQuest = async (questId: string) => {
+  const handleCompleteQuest = async (questId: string, ending: 'claim' | 'donate' = 'claim') => {
+    setDonation(null);
     setBusy(true);
     setErrorMsg(null);
     try {
-      const res = await apiClient.completeBoardQuest(questId);
+      const res = await apiClient.completeBoardQuest(questId, ending);
       applyTownResponse(res);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ส่งมอบภารกิจไม่สำเร็จ');
@@ -193,7 +211,7 @@ export function TownPage() {
       <div className="page-container">
         <header className="page-header">
           <div>
-            <h1 className="page-title">{town.location_name}</h1>
+            <h1 className="page-title">{gameLabel(town.location_name)}</h1>
             <div className="page-subtitle">ร้านค้า &amp; กระดานภารกิจ · ช่วง{town.period_th}</div>
           </div>
           <CurrencyBadge currency={town.currency} />
@@ -250,6 +268,10 @@ export function TownPage() {
             <div className="empty-box">พื้นที่นี้ไม่มีร้านค้า</div>
           ) : (
             <div className="shop-layout">
+              <select className="shop-picker" aria-label="เลือกร้าน" value={activeShop?.id}
+                onChange={e => setSelectedShopId(e.target.value)}>
+                {town.shops.map(s => <option value={s.id} key={s.id}>{gameLabel(s.name)}{!s.is_open && ' · ปิด'}</option>)}
+              </select>
               <aside className="shop-list" aria-label="รายชื่อร้านค้า">
                 {town.shops.map((shop) => (
                   <button
@@ -258,7 +280,7 @@ export function TownPage() {
                     className={`shop-list-card ${activeShop?.id === shop.id ? 'shop-list-card--active' : ''}`}
                     onClick={() => setSelectedShopId(shop.id)}
                   >
-                    <div className="shop-list-card__name">{shop.name}</div>
+                    <div className="shop-list-card__name">{gameLabel(shop.name)}</div>
                     <span className={`tag-pill ${shop.is_open ? 'tag-pill--safe' : 'tag-pill--danger'}`}>
                       {shop.is_open ? 'เปิดอยู่' : 'ปิดบริการ'}
                     </span>
@@ -270,8 +292,8 @@ export function TownPage() {
                 <section className="shop-detail">
                   <div className="shop-detail__head">
                     <div>
-                      <h2 className="shop-detail__name">{activeShop.name}</h2>
-                      <p className="shop-detail__desc">{activeShop.description}</p>
+                      <h2 className="shop-detail__name">{gameLabel(activeShop.name)}</h2>
+
                     </div>
                     <div className="shop-mode-toggle">
                       <button
@@ -297,12 +319,12 @@ export function TownPage() {
                     </div>
                   ) : (
                     <>
+                      <details className="rule-note" key={activeShop.id}>
+                        <summary>ต่อรองราคา · ข้อมูลร้านและค่าเงิน{activeShop.haggle_discount_pct ? ' · ปรับราคาแล้ว' : ''}</summary>
+                        <p>{gameLabel(activeShop.description)} · 1 ทอง (G) = 10 เงิน (S) = 100 ทองแดง (C)</p>
                       <div className="shop-haggle-bar">
                         <div className="shop-haggle-bar__status">
                           <span className="shop-haggle-bar__label">ต่อรองราคา (วันละ 1 ครั้ง)</span>
-                          {activeShop.guild_discount_active && (
-                            <span className="tag-pill tag-pill--safe">ส่วนลดสมาคมพ่อค้า -10%</span>
-                          )}
                           {(activeShop.haggle_discount_pct ?? 0) > 0 && (
                             <span className="tag-pill tag-pill--gold">ลดราคา {activeShop.haggle_discount_pct}%</span>
                           )}
@@ -341,41 +363,13 @@ export function TownPage() {
                           </button>
                         </div>
                       </div>
+                      </details>
                       {tradeMode === 'buy' ? (
-                    <div className="shop-items-list">
-                      {activeShop.items_for_sale.map((it) => (
-                        <div
-                          key={it.item_id}
-                          className={`shop-item-row ${!it.can_afford ? 'shop-item-row--dim' : ''}`}
-                        >
-                          <div className="shop-item-row__info">
-                            <div className="shop-item-row__title">
-                              <span>{it.name}</span>
-                              {it.is_secret && <span className="tag-pill tag-pill--gold">สินค้าลับ</span>}
-                            </div>
-                            {it.description_th && (
-                              <div className="shop-item-row__desc">{it.description_th}</div>
-                            )}
-                            {!it.can_afford && it.shortage_text && (
-                              <div className="shop-item-row__shortage">{it.shortage_text}</div>
-                            )}
-                          </div>
-                          <div className="shop-item-row__actions">
-                            <CurrencyBadge currency={it.price} showAll={false} compact />
-                            <button
-                              type="button"
-                              className="btn-gold btn-sm"
-                              disabled={busy || !it.can_afford}
-                              aria-disabled={busy || !it.can_afford}
-                              title={!it.can_afford ? it.shortage_text || undefined : undefined}
-                              onClick={() => void handleBuy(activeShop.id, it.item_id)}
-                            >
-                              ซื้อ
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                        <>
+                          <small>เติมสินค้าทุกเช้า{activeShop.market_note && ' · ' + activeShop.market_note}</small>
+                          <ShopStock key={activeShop.id} items={activeShop.items_for_sale} busy={busy}
+                            buy={id => void handleBuy(activeShop.id, id)} />
+                        </>
                   ) : activeShop.sellable_items.length === 0 ? (
                     <div className="empty-box">ไม่มีไอเทมที่ไม่ได้สวมใส่สำหรับขาย</div>
                   ) : (
@@ -384,7 +378,7 @@ export function TownPage() {
                         <div key={it.item_id} className="shop-item-row">
                           <div className="shop-item-row__info">
                             <div className="shop-item-row__title">
-                              <span>{it.name} ×{it.quantity}</span>
+                              <span>{gameLabel(it.name)} ×{it.quantity}</span>
                             </div>
                           </div>
                           <div className="shop-item-row__actions">
@@ -410,6 +404,14 @@ export function TownPage() {
           )
         ) : (
           <section className="board-section">
+            {town.patrol_note && <section className="world-notice">
+              <strong>หน่วยลาดตระเวนริเวอร์ไซด์</strong>
+              <div>{town.patrol_note}</div>
+              {town.can_patrol && <div className="world-notice__actions">
+                <button type="button" className="btn-ghost btn-sm" disabled={busy} onClick={() => void dispatch('forest_edge')}>คุ้มกันชายป่า</button>
+                <button type="button" className="btn-ghost btn-sm" disabled={busy} onClick={() => void dispatch('old_bridge')}>คุ้มกันสะพานหินเก่า</button>
+              </div>}
+            </section>}
             <div className="board-topbar">
               <div className="board-topbar__hint">
                 ประกาศภารกิจประจำหมู่บ้าน (สุ่มเปลี่ยนทุก 3 วัน หรือให้ AI คิดใหม่ได้)
@@ -456,10 +458,12 @@ export function TownPage() {
                     </span>
                   </div>
                   <h3 className="board-card__title">{card.title}</h3>
+                  {card.deadline && <div className="world-time">{card.deadline} · พลาดกำหนดเสียชื่อเสียง 3 แต้ม</div>}
                   {card.description && <p className="board-card__desc">{card.description}</p>}
 
                   {/* D13: Rumor cards strictly omit ALL reward rows */}
-                  {card.type !== 'rumor' && card.reward_text && (
+                  {card.outcome && <div className="world-time">{card.outcome}</div>}
+                  {!card.outcome && card.status !== 'expired' && card.type !== 'rumor' && card.reward_text && (
                     <div className="board-card__meta">
                       <span className="board-card__label">รางวัล:</span>
                       <span>{card.reward_text}</span>
@@ -476,6 +480,9 @@ export function TownPage() {
                     </div>
                   )}
 
+                  {card.advice?.length > 0 && <div className="world-notice">
+                    {card.advice.map(line => <div key={line}>{line}</div>)}
+                  </div>}
                   <div className="board-card__actions">
                     {card.can_accept && (
                       <button
@@ -494,8 +501,12 @@ export function TownPage() {
                         disabled={busy}
                         onClick={() => void handleCompleteQuest(card.id)}
                       >
-                        {card.complete_label_th || 'ส่งมอบภารกิจ'}
+                        {card.complete_label_th || 'ส่งมอบภารกิจ'} · รับค่าจ้าง
                       </button>
+                    )}
+                    {card.can_complete && !!card.reward_gold && (
+                      <button type="button" className="btn-ghost btn-sm" disabled={busy}
+                        onClick={() => setDonation(card.id)}>บริจาคค่าจ้าง · ร้านค้าลด 10% เพิ่ม 2 วัน</button>
                     )}
                   </div>
                 </article>
@@ -504,6 +515,10 @@ export function TownPage() {
           </section>
         )}
       </div>
+      <ConfirmDialog open={!!donation} title="บริจาคให้กองทุนชุมชน?"
+        description="ส่งภารกิจและบริจาคเงินทั้งหมดรวมโบนัส คุณยังได้ XP ตามเดิม ร้านค้าลดราคา 10% นาน 2 วัน หากมีส่วนลดกองทุนอยู่แล้วจะต่อเวลาอีก 2 วัน"
+        confirmLabel="ยืนยันบริจาค" busy={busy} onCancel={() => setDonation(null)}
+        onConfirm={() => donation && void handleCompleteQuest(donation, 'donate')} />
     </div>
   );
 }

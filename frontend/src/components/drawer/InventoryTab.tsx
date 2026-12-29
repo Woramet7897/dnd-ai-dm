@@ -1,3 +1,5 @@
+import { gameLabel } from '../../gameLabels';
+import { GearComparison } from '../shared/GearComparison';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient, DrawerInventoryDTO, DrawerItemDTO, SceneStateDTO } from '../../api/client';
@@ -12,6 +14,11 @@ interface InventoryTabProps {
   onStateUpdated: (next: SceneStateDTO, message?: string) => void;
   onNotice: (msg: string) => void;
 }
+
+const slots = [
+  ['main_hand', 'มือหลัก'], ['chest', 'ลำตัว'], ['off_hand', 'มือรอง'],
+  ['ring', 'แหวน'], ['feet', 'เท้า'], ['cloak', 'ผ้าคลุม'],
+];
 
 const CONSUMABLE_TYPES = new Set(['consumable', 'food', 'ration', 'raw_food', 'rotten_food']);
 
@@ -33,6 +40,7 @@ export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryT
   const [busyId, setBusyId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DrawerItemDTO | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [slot, setSlot] = useState('');
   const [category, setCategory] = useState<InventoryCategory>('all');
 
   const categoryCounts = useMemo(() => {
@@ -49,14 +57,15 @@ export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryT
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return inventory.items.filter((item) => {
+      if (slot && item.slot !== slot) return false;
       if (!matchesCategory(item, category)) return false;
       if (!q) return true;
       return (
-        item.name.toLowerCase().includes(q) ||
+        gameLabel(item.name).includes(q) || item.name.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q)
       );
     });
-  }, [inventory.items, category, searchQuery]);
+  }, [inventory.items, category, searchQuery, slot]);
 
   const runAction = async (
     itemId: string,
@@ -108,6 +117,24 @@ export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryT
         </div>
       ) : (
         <>
+          <div className="gear-slots" role="group" aria-label="เลือกช่องอุปกรณ์">
+            {slots.map(([id, label]) => {
+              const worn = inventory.items.find(i => i.equipped && i.slot === id);
+              return <button key={id} type="button" aria-pressed={slot === id}
+                onClick={() => {
+                  setSlot(slot === id ? '' : id);
+                  setSearchQuery('');
+                  setCategory('all');
+                }}>
+                <small>{label}</small>
+                <span>{worn ? gameLabel(worn.name) : 'ว่าง'}</span>
+              </button>;
+            })}
+          </div>
+          <details className="rule-note">
+            <summary>แตะช่องเพื่อกรอง · วิธีอ่านค่าอุปกรณ์</summary>
+            <p>ซ้ายคือของเดิม ขวาคือของใหม่ สีเขียวคือเพิ่ม สีแดงคือลด ยิ่งค่าป้องกัน (AC) สูง ศัตรูยิ่งโจมตีโดนยาก โบนัสโจมตีช่วยให้ตีโดน ส่วน 1d6+2 คือทอยเต๋า 6 หน้า 1 ลูก แล้วบวก 2</p>
+          </details>
           <div className="drawer-filter-bar">
             <input
               type="search"
@@ -119,7 +146,7 @@ export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryT
             />
             <div className="drawer-filter-pills" role="tablist" aria-label="หมวดหมู่สัมภาระ">
               {filterOptions.map((opt) => {
-                const active = category === opt.id;
+                const active = !slot && category === opt.id;
                 return (
                   <button
                     key={opt.id}
@@ -127,7 +154,7 @@ export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryT
                     role="tab"
                     aria-selected={active}
                     className={`drawer-filter-pill ${active ? 'drawer-filter-pill--active' : ''}`}
-                    onClick={() => setCategory(opt.id)}
+                    onClick={() => { setSlot(''); setCategory(opt.id); }}
                   >
                     {opt.label}
                   </button>
@@ -145,6 +172,7 @@ export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryT
                 onClick={() => {
                   setSearchQuery('');
                   setCategory('all');
+                  setSlot('');
                 }}
               >
                 ล้างตัวกรอง
@@ -152,14 +180,14 @@ export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryT
             </div>
           ) : (
             <div className="drawer-list">
-              {filteredItems.map((item) => {
+              {filteredItems.map((item, index) => {
                 const busy = busyId === item.item_id;
                 return (
-                  <div key={item.item_id} className="item-row">
+                  <div key={item.item_id + ':' + index} className="item-row">
                     <div className="item-row__top">
                       <div className="item-row__name-wrap">
                         <span className="item-row__name">
-                          {item.name}
+                          {gameLabel(item.name)}
                           {item.quantity > 1 ? ` ×${item.quantity}` : ''}
                         </span>
                         {item.equipped && <span className="tag-pill tag-pill--gold">สวมอยู่</span>}
@@ -168,13 +196,14 @@ export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryT
                           <span className="tag-pill tag-pill--danger">ติดคำสาป</span>
                         )}
                       </div>
-                      {item.sell_price_text && inventory.can_sell_here && (
-                        <span className="item-row__price tabular-nums">{item.sell_price_text}</span>
+                      {item.sell_price_text && item.can_sell && (
+                        <span className="item-row__price tabular-nums">ขายได้ประมาณ {item.sell_price_text}</span>
                       )}
                     </div>
 
                     {item.description && <div className="item-row__desc">{item.description}</div>}
 
+                    <GearComparison text={item.comparison} />
                     {item.curse_lock_reason && (
                       <div className="item-row__lock-note">{item.curse_lock_reason}</div>
                     )}
@@ -250,11 +279,9 @@ export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryT
                           className="btn-ghost btn-sm"
                           disabled={busy || !item.can_sell}
                           aria-disabled={!item.can_sell}
-                          onClick={() =>
-                            onNotice('ระบบขายไอเทมที่ร้านจะเปิดใช้งานในหน้าร้านค้า (ช่วงที่ 5)')
-                          }
+                          onClick={() => { closeDrawer(); navigate('/town?tab=sell'); }}
                         >
-                          ขาย {item.sell_price_text}
+                          ไปหน้าขาย
                         </button>
                       )}
 
@@ -286,7 +313,7 @@ export function InventoryTab({ inventory, onStateUpdated, onNotice }: InventoryT
 
       <ConfirmDialog
         open={dropTarget !== null}
-        title={dropTarget ? `ทิ้ง ${dropTarget.name} ×1?` : ''}
+        title={dropTarget ? `ทิ้ง ${gameLabel(dropTarget.name)} ×1?` : ''}
         description="ไอเทมที่ทิ้งจะเอาคืนไม่ได้"
         confirmLabel="ทิ้ง"
         cancelLabel="ยกเลิก"

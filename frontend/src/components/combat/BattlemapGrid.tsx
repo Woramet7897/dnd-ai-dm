@@ -7,6 +7,8 @@ import {
 } from '../../api/client';
 
 interface BattlemapGridProps {
+  guided?: boolean;
+  danger?: { x?: number | null; y?: number | null; radius_ft?: number | null };
   battlemap: BattlemapDTO;
   selectedTargetId: string | null;
   busy: boolean;
@@ -16,6 +18,9 @@ interface BattlemapGridProps {
   reachableOverride?: BattlemapReachableTileDTO[];
   movementRemainingOverride?: number;
   activeActorLabel?: string;
+  actorId?: string;
+  onActor?: (id: string) => void;
+  onProp?: (id: string) => void;
 }
 
 const TERRAIN_LABEL_TH: Record<string, string> = {
@@ -119,7 +124,7 @@ function renderPropSvg(kind: string, biome: string) {
 }
 
 export function BattlemapGrid({
-  battlemap,
+  battlemap, danger,
   selectedTargetId,
   busy,
   canMove,
@@ -127,7 +132,7 @@ export function BattlemapGrid({
   onSelectTarget,
   reachableOverride,
   movementRemainingOverride,
-  activeActorLabel,
+  activeActorLabel, actorId, onActor, onProp, guided,
 }: BattlemapGridProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [hoverInfo, setHoverInfo] = useState<{
@@ -151,6 +156,7 @@ export function BattlemapGrid({
   const propMap = useMemo(() => {
     const m = new Map<string, BattlemapPropDTO>();
     for (const p of battlemap.props) {
+      if (p.used) continue;
       m.set(`${p.x},${p.y}`, p);
     }
     return m;
@@ -189,13 +195,13 @@ export function BattlemapGrid({
             {activeActorLabel ? `บังคับ ${activeActorLabel} · ` : ''}ระยะเดิน: {shownMoveRem} / {battlemap.player_movement_max_ft} ft
           </span>
         </div>
-        <button
+        {!guided && <button
           type="button"
           className="btn-ghost btn-sm"
           onClick={() => setCollapsed((v) => !v)}
         >
           {collapsed ? 'แสดงแผนที่' : 'ซ่อนแผนที่'}
-        </button>
+        </button>}
       </div>
 
       {!collapsed && (
@@ -216,7 +222,7 @@ export function BattlemapGrid({
                   const prop = propMap.get(key);
                   const entity = entityMap.get(key);
                   const reachable = reachableMap.get(key);
-                  const isMoveTarget = Boolean(canMove && !busy && reachable && !entity);
+                  const isMoveTarget = Boolean(canMove && !busy && reachable && !entity && !(prop?.interactive && onProp));
                   const isEnemyClickable = Boolean(entity && entity.side === 'enemy' && !entity.downed);
                   const isSelected = Boolean(entity && entity.id === selectedTargetId);
                   const hpPct = entity
@@ -224,6 +230,15 @@ export function BattlemapGrid({
                     : 0;
 
                   const handleClick = () => {
+                    if (busy) return;
+                    if (entity && !entity.downed && entity.side !== 'enemy' && onActor) {
+                      onActor(entity.id);
+                      return;
+                    }
+                    if (prop?.interactive && onProp && !entity) {
+                      onProp(prop.id);
+                      return;
+                    }
                     if (isEnemyClickable && entity) {
                       onSelectTarget(entity.id);
                     } else if (isMoveTarget) {
@@ -237,10 +252,14 @@ export function BattlemapGrid({
                       type="button"
                       className={[
                         'bm-tile',
+                        danger?.x != null && danger.y != null &&
+                          Math.max(Math.abs(x - danger.x), Math.abs(y - danger.y)) * battlemap.tile_feet <= (danger.radius_ft ?? 0)
+                          ? 'bm-tile--danger' : '',
                         `bm-tile--${tile}`,
                         surface ? `bm-surf--${surface}` : '',
                         isMoveTarget ? 'bm-tile--reachable' : '',
                         isSelected ? 'bm-tile--selected' : '',
+                        actorId && entity?.id === actorId ? 'bm-tile--actor' : '',
                         isEnemyClickable ? 'bm-tile--enemy' : '',
                       ]
                         .filter(Boolean)
@@ -253,7 +272,7 @@ export function BattlemapGrid({
                       }
                       onClick={handleClick}
                       aria-label={`ช่อง (${x},${y}) ${TERRAIN_LABEL_TH[tile] ?? tile}${
-                        entity ? ` มี ${entity.name}` : ''
+                        entity ? ` มี ${entity.name}` : prop?.interactive ? ` ใช้ ${prop.name}` : ''
                       }${isMoveTarget && reachable ? ` เดินได้ ${reachable.cost_ft} ft` : ''}`}
                     >
                       {/* High ground indicator (hidden when an entity stands here so token badge shows instead) */}
@@ -340,7 +359,7 @@ export function BattlemapGrid({
                       : ''}
                   </span>
                 )}
-                {!hoverInfo.entity && hoverInfo.reachable && canMove && (
+                {!hoverInfo.entity && !(hoverInfo.prop?.interactive && onProp) && hoverInfo.reachable && canMove && (
                   <span className="bm-hover-move">
                     · คลิกเพื่อเดิน ({hoverInfo.reachable.cost_ft} ft)
                   </span>
@@ -348,7 +367,7 @@ export function BattlemapGrid({
               </>
             ) : (
               <span>
-                คลิกช่องที่มีจุดทองเพื่อเดิน · คลิกตัวศัตรูเพื่อเปลี่ยนเป้าหมายโจมตี · ผลัก (Shove) ใกล้เหวเพื่อส่งตกเหวได้
+                {onActor ? 'จุดทอง เดิน · แดง เลือกศัตรู · เขียว คุมสหาย · วัตถุเรืองแสง ดูวิธีใช้' : 'คลิกจุดทองเพื่อเดิน · คลิกศัตรูเพื่อเลือกเป้าหมาย'}
               </span>
             )}
           </div>

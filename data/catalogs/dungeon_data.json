@@ -89,6 +89,15 @@
     ],
     "interactive_objects": [
       {
+        "id": "oil_barrel",
+        "name": "ถังน้ำมันริมสะพาน",
+        "description": "จุดชนวนให้ระเบิดใส่ศัตรูในระยะ 10 ฟุต",
+        "damage": "2d6",
+        "damage_type": "fire",
+        "radius_ft": 10,
+        "used": false
+      },
+      {
         "id": "loose_boulder",
         "name": "หินก้อนใหญ่ริมสะพาน (Loose Boulder)",
         "description": "ก้อนหินขนาดใหญ่หมิ่นเหม่ริมตลิ่ง สามารถผลักให้กลิ้งกระแทกศัตรูได้",

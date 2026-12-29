@@ -16,6 +16,7 @@ import hashlib
 import random
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from combat.attack_rules import is_ranged_attack
 from combat.conditions import _get_condition_set
 
 GRID_WIDTH = 10
@@ -225,6 +226,8 @@ def _generate_props(
         if not isinstance(obj, dict):
             continue
         pref = preferred_obj_slots[idx:] + preferred_obj_slots[:idx]
+        if obj.get("id") == "oil_barrel":
+            pref = [(6, 3), (6, 4)] + pref
         slot = _pick_free_tile(terrain, used_tiles, pref)
         if not slot:
             continue
@@ -237,6 +240,8 @@ def _generate_props(
                 )
             )
         )
+        if oid == "oil_barrel":
+            kind = "barrel"
         props.append(
             {
                 "id": str(obj.get("id") or f"obj_{idx}"),
@@ -516,7 +521,7 @@ def approach_for_attack(
         return False
     # Unspecified ranged weapons cover this 10x8 arena.
     distance_limit = (attack.get("range_ft") or GRID_WIDTH * TILE_FEET
-                      if attack.get("ranged") else attack.get("reach_ft") or TILE_FEET)
+                      if is_ranged_attack(attack) else attack.get("reach_ft") or TILE_FEET)
 
     def distance(tile):
         return TILE_FEET * max(abs(dest["x"] - tile["x"]), abs(dest["y"] - tile["y"]))

@@ -2,9 +2,14 @@
 state/persistence.py — Atomic JSON save/load and rolling backup rotation.
 """
 
+from contextlib import contextmanager
+import hashlib
 import json
 import os
 import tempfile
+from threading import RLock
+
+_PAIR_LOCK = RLock()
 from typing import Any, Dict
 
 
@@ -80,31 +85,85 @@ def _atomic_write(path: str, data: Dict[str, Any]):
         raise
 
 
-def _rotate_backup(character_name: str, state: Dict[str, Any]):
+def _rotate_backup(character_name: str, state: Dict[str, Any], prefix="backup"):
     """Keep last MAX_BACKUPS autosaves in save_backups/<name>/ (spec Section 5d)."""
     import state_manager
     max_backups = state_manager.MAX_BACKUPS
     backup_dir = _backup_dir(character_name)
     os.makedirs(backup_dir, exist_ok=True)
+    if prefix == "pair":
+        # An interrupted scene needs its latest phase, not three slots for
+        # request, extraction and commit. Keep the two preceding complete saves.
+        latest = os.path.join(backup_dir, "pair_1.json")
+        try:
+            with open(latest, encoding="utf8") as src:
+                previous = json.load(src)
+        except (FileNotFoundError, ValueError):
+            previous = None
+        if isinstance(previous, dict) and previous.get("character_name") == character_name:
+            prior_world = previous.get("world")
+            if isinstance(prior_world, dict) and (
+                prior_world.get("pending_narration") or prior_world.get("pending_state_extraction")
+            ):
+                _atomic_write(latest, state)
+                return
     for i in range(max_backups - 1, 0, -1):
-        src = os.path.join(backup_dir, f"backup_{i}.json")
-        dst = os.path.join(backup_dir, f"backup_{i + 1}.json")
+        src = os.path.join(backup_dir, f"{prefix}_{i}.json")
+        dst = os.path.join(backup_dir, f"{prefix}_{i + 1}.json")
         if os.path.exists(src):
             if i + 1 > max_backups:
                 os.unlink(src)
             else:
                 os.replace(src, dst)
-    _atomic_write(os.path.join(backup_dir, "backup_1.json"), state)
+    _atomic_write(os.path.join(backup_dir, f"{prefix}_1.json"), state)
 
 
-def save_character(character_name: str, state: Dict[str, Any]):
+def save_game_pair(character_name, player, world):
+    """A single JSON snapshot remains recoverable if either primary write fails."""
+    import state_manager
+    cs = world.get("combat_state") or {}
+    actor = cs.get("player_combatant") or {}
+    if "_player_state" in actor:
+        public = {k: v for k, v in actor.items() if k != "_player_state"}
+        world = dict(world, combat_state=dict(cs, player_combatant=public))
+    with _PAIR_LOCK:
+        state_manager.save_character(character_name, player, paired_world=world)
+        state_manager.save_world(character_name, world)
+
+
+def load_backup_pair(character_name, index=1):
+    """Read a matched pair without replacing the active game or primary files."""
+    return _read_pair(character_name, index)[0]
+
+
+def _read_pair(character_name, index):
+    import state_manager
+    if not isinstance(index, int) or not 1 <= index <= state_manager.MAX_BACKUPS:
+        raise ValueError("Invalid backup index")
+    with _PAIR_LOCK, open(os.path.join(_backup_dir(character_name), f"pair_{index}.json"), "rb") as f:
+        raw = f.read()
+        stamp = os.fstat(f.fileno()).st_mtime
+    data = json.loads(raw)
+    if not isinstance(data, dict) or data.get("character_name") != character_name or any(
+        not isinstance(data.get(k), dict) or data[k].get("schema_version") != state_manager.SUPPORTED_SCHEMA_VERSION
+        for k in ("player", "world")
+    ):
+        raise ValueError("Invalid backup pair")
+    import combat_manager
+    combat_manager.rebind_combat_party(data["world"])
+    return data, hashlib.sha256(raw).hexdigest(), stamp
+
+
+def save_character(character_name: str, state: Dict[str, Any], *, paired_world=None):
     """Atomic save + rolling backup rotation."""
+    if paired_world is not None:
+        _rotate_backup(character_name, dict(character_name=character_name, player=state, world=paired_world), "pair")
     _rotate_backup(character_name, state)
     _atomic_write(_save_path(character_name), state)
 
 
 def save_world(character_name: str, world: Dict[str, Any]):
-    """Atomic world save (no backup rotation — backup covers char sheet only)."""
+    """Atomic standalone world write. Use save_game_pair for a session checkpoint."""
     _atomic_write(_world_save_path(character_name), world)
 
 
@@ -123,15 +182,19 @@ def load_game_session(character_name: str) -> Dict[str, Any]:
       seeds initial scene text from the current room's description in dungeon_data / dynamic_rooms.
     - Surfaces pending_narration status ('การกระทำล่าสุดยังไม่ได้เล่า') if present.
     """
+    with _PAIR_LOCK:
+        return _prepare_session(character_name, load_character(character_name), load_world(character_name))
+
+
+def _prepare_session(character_name, player, world):
     import character_creator
     import dungeon_manager
     import state_manager
-
-    player = load_character(character_name)
     from state.progression import clamp_spell_picks, normalize_pact_slots
     normalize_pact_slots(player)
     clamp_spell_picks(player)
-    world = load_world(character_name)
+    from state.companions import provision_story_party
+    provision_story_party(world)
 
     state_manager._ensure_currency(player)
     player["background"] = character_creator.resolve_character_background(player)
@@ -178,3 +241,37 @@ def load_game_session(character_name: str) -> Dict[str, Any]:
         "pending_narration": pending if has_pending else None,
         "pending_narration_status": PENDING_NARRATION_STATUS_TEXT if has_pending else None,
     }
+
+
+def read_checkpoint(name, index):
+    """Return a matched snapshot and identify its contents across slot rotation."""
+    data, version, stamp = _read_pair(name, index)
+    if not data["player"].get("name") or not data["world"].get("current_location"):
+        raise ValueError("Incomplete checkpoint")
+    return data, version, stamp
+
+
+class CheckpointChanged(ValueError):
+    pass
+
+
+@contextmanager
+def restore_checkpoint(name, index, version):
+    """Fork a save into an unused slot. Keep the character's in-game name."""
+    with _PAIR_LOCK:
+        data, current, _ = read_checkpoint(name, index)
+        if current != version:
+            raise CheckpointChanged("Checkpoint rotated")
+        for number in range(1, 10001):
+            suffix = f" (กู้คืน {number})"
+            slot = name[:80 - len(suffix)] + suffix
+            if not any(os.path.lexists(path) for path in (
+                _save_path(slot), _world_save_path(slot), _backup_dir(slot)
+            )):
+                break
+        else:
+            raise ValueError("No free save slot")
+        loaded = _prepare_session(slot, data["player"], data["world"])
+        # Let the caller validate its view before persisting the new slot.
+        yield loaded
+        save_game_pair(slot, loaded["player"], loaded["world"])

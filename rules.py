@@ -48,6 +48,55 @@ _shop_catalog: Optional[Dict[str, Any]] = None
 _npc_catalog: Optional[Dict[str, Any]] = None
 
 
+CLASS_PRIORITY: Dict[str, List[str]] = {
+    "fighter": ["STR", "CON", "DEX", "WIS", "INT", "CHA"],
+    "wizard": ["INT", "DEX", "CON", "WIS", "CHA", "STR"],
+    "rogue": ["DEX", "CON", "INT", "CHA", "WIS", "STR"],
+    "cleric": ["WIS", "CON", "STR", "DEX", "CHA", "INT"],
+    "bard": ["CHA", "DEX", "CON", "WIS", "INT", "STR"],
+    "paladin": ["STR", "CHA", "CON", "WIS", "DEX", "INT"],
+    "barbarian": ["STR", "CON", "DEX", "WIS", "CHA", "INT"],
+    "warlock": ["CHA", "CON", "DEX", "WIS", "INT", "STR"],
+    "druid": ["WIS", "CON", "DEX", "INT", "CHA", "STR"],
+    "sorcerer": ["CHA", "CON", "DEX", "WIS", "INT", "STR"],
+    "ranger": ["DEX", "WIS", "CON", "STR", "INT", "CHA"],
+    "monk": ["DEX", "WIS", "CON", "STR", "INT", "CHA"],
+}
+
+
+def spell_target_mode(spell: Dict[str, Any]) -> str:
+    """Map catalog definitions to the target picker used in combat."""
+    kind = str(spell.get("type") or "").strip().lower()
+    target = str(spell.get("target_type") or "").strip().lower()
+    if kind in ("heal", "buff"):
+        if target in ("self", "all_allies"):
+            return target
+        if target in ("single_ally", "self_or_ally") or kind == "heal":
+            return "self_or_ally"
+        return "self"
+    return "aoe_enemies" if target == "aoe_enemies" else "single_enemy"
+
+
+def spell_action_cost(spell: Dict[str, Any]) -> str:
+    cost = str(spell.get("action_cost") or "action").strip().lower()
+    return cost if cost in ("bonus_action", "reaction") else "action"
+
+
+def bardic_die(source: Dict[str, Any]) -> str:
+    """Bard level determines the die when granting inspiration."""
+    level = int(source.get("level") or 1)
+    return "1d12" if level >= 15 else "1d10" if level >= 10 else "1d8" if level >= 5 else "1d6"
+
+
+def inspired_die(recipient: Dict[str, Any]) -> str:
+    """Use the donor's die stored on the condition, including after save/load."""
+    for entry in recipient.get("active_conditions") or []:
+        if isinstance(entry, dict) and (entry.get("condition") or entry.get("name")) == "bardic_inspired":
+            if entry.get("die") in ("1d6", "1d8", "1d10", "1d12"):
+                return entry["die"]
+    return bardic_die(recipient)
+
+
 def reset_caches() -> None:
     """Clear all in-memory catalog caches so tests or reloads read fresh JSON from disk."""
     global _item_catalog, _spell_catalog, _shop_catalog, _npc_catalog

@@ -116,55 +116,71 @@ def apply_compacted_grand_summary(
     """Replace oldest `compacted_count` chapters with updated grand_summary."""
     chron = ensure_campaign_chronicle(world_state)
     clean = str(new_grand_summary or "").strip()
-    if clean:
-        chron["grand_summary"] = clean
+    if not clean:
+        return
     n = max(0, min(int(compacted_count), len(chron["chapters"])))
-    if n > 0:
+    if n:
+        facts = list(chron.get("archived_facts") or [])
+        for chapter in chron["chapters"][:n]:
+            for fact in chapter.get("key_facts") or []:
+                text = " ".join(str(fact).split())[:180]
+                if text and text not in facts:
+                    facts.append(text)
+        # Preserve agreements separately from the rolling list of recent facts.
+        agreements = [f for f in facts if important(f)][:12]
+        chron["archived_facts"] = list(dict.fromkeys(agreements + facts[-36:]))
         chron["chapters"] = chron["chapters"][n:]
+    chron["grand_summary"] = clean
+
+
+def important(text):
+    return any(k in text.lower() for k in ("สัญญา", "ตกลง", "ส่วนแบ่ง", "หนี้", "สาบาน",
+                                           "promise", "deal", "oath", "debt", "%", "50/50"))
+
+
+def clip(text, limit):
+    text = " ".join(str(text or "").split())
+    if limit < 1:
+        return ""
+    return text if len(text) <= limit else text[:limit-1] + "…"
 
 
 def build_chronicle_prompt_block(world_state: Dict[str, Any], max_chars: int = 1800) -> str:
-    """
-    Build a strictly bounded Thai memory summary block for Tier 3 system prompts & OOC DM.
-    Guaranteed <= max_chars even at 500+ turns.
-    """
-    if not isinstance(world_state, dict):
+    """Reserve space for recent events, earlier history and facts independently."""
+    if not isinstance(world_state, dict) or max_chars < 1:
         return ""
     chron = world_state.get("campaign_chronicle")
     if not isinstance(chron, dict):
         return ""
+    recent = [c for c in reversed((chron.get("chapters") or [])[-6:]) if isinstance(c, dict)]
+    archive = chron.get("archived_facts") or []
+    topics = [str(c.get("name") or "").lower() for c in
+              (world_state.get("party") or {}).get("companions") or [] if isinstance(c, dict)]
+    topics.extend(str(i).lower() for i in world_state.get("scene_npcs") or [])
+    def relevance(f):
+        return (any(t and t in f.lower() for t in topics), important(f))
+    past = sorted(archive, key=relevance, reverse=True)
+    facts = list(dict.fromkeys(str(f) for c in recent for f in c.get("key_facts") or [] if f))
+    sections = []
 
-    parts: List[str] = []
-    grand = str(chron.get("grand_summary") or "").strip()
-    if grand:
-        parts.append(f"[สรุประยะยาว] {grand}")
+    def add(label, text, share):
+        if text:
+            sections.append((label + text, int(max_chars * share)))
 
-    chapters = chron.get("chapters") or []
-    recent_chapters = [c for c in chapters[-6:] if isinstance(c, dict)]
-    for ch in recent_chapters:
-        s = str(ch.get("summary") or "").strip()
-        if s:
-            parts.append(f"[เทิร์น {ch.get('turn_start', 1)}–{ch.get('turn_end', 1)}] {s}")
-
-    facts: List[str] = []
-    seen_f = set()
-    for ch in reversed(recent_chapters):
-        for f in (ch.get("key_facts") or []):
-            ft = str(f or "").strip()
-            if ft and ft not in seen_f:
-                seen_f.add(ft)
-                facts.append(ft)
-            if len(facts) >= 15:
-                break
-        if len(facts) >= 15:
-            break
-    if facts:
-        fact_block = "[ข้อเท็จจริง/เบาะแสสำคัญ] " + " · ".join(facts)
-        parts.insert(0, fact_block[:max_chars // 2])
-
-    block = "\n".join(parts).strip()
-    if not block:
-        return ""
-    if len(block) > max_chars:
-        return block[: max_chars - 3].rstrip() + "..."
-    return block
+    def chapter_line(c):
+        return f"[เทิร์น {c.get('turn_start', 1)}–{c.get('turn_end', 1)}] {c.get('summary') or ''}"
+    if recent:
+        add("", chapter_line(recent[0]), .25)
+    add("[สรุประยะยาว] ", chron.get("grand_summary"), .26)
+    add("[ข้อเท็จจริง/เบาะแสสำคัญ] ", " · ".join(facts[:15]), .24)
+    add("[บันทึกเก่า ตรวจสอบกับสถานะล่าสุด] ", " · ".join(past[:8]), .22)
+    # Give unused space back to the most recent section first.
+    left = max_chars - sum(min(len(text), quota) + 1 for text, quota in sections)
+    parts = []
+    for text, quota in sections:
+        extra = min(max(0, left), max(0, len(text) - quota))
+        parts.append(clip(text, quota + extra))
+        left -= extra
+    for chapter in recent[1:]:
+        parts.append(chapter_line(chapter))
+    return "\n".join(parts)[:max_chars].strip()

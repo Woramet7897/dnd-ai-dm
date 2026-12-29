@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from rules import (
     CONCENTRATION_DC_FLOOR,
+    inspired_die,
     DIFFICULTY_TO_DC,
     _get_item_catalog,
     get_modifier,
@@ -200,7 +201,7 @@ def resolve_check(
         }
         if use_bardic_inspiration:
             if "bardic_inspired" in buf_conds or _consume_bardic_inspiration(buf):
-                bardic_bonus = state_manager._roll_dice("1d6")
+                bardic_bonus = state_manager._roll_dice(inspired_die(buf))
         if use_guidance:
             guidance_bonus = state_manager._roll_dice("1d4")
         elif bond_info.get("auto_guidance"):
@@ -215,7 +216,7 @@ def resolve_check(
             else:
                 other_dice_bonus = dval
         elif "bardic_inspired" in cond_set:
-            bardic_bonus = state_manager._roll_dice("1d6")
+            bardic_bonus = state_manager._roll_dice(inspired_die(state))
         elif "guidance" in cond_set or bond_info.get("auto_guidance"):
             guidance_bonus = state_manager._roll_dice("1d4")
 
@@ -517,7 +518,9 @@ def apply_state_updates(
 
     if world_state is not None and "move_to_location_id" in updates:
         dest_id = updates["move_to_location_id"]
-        if dest_id != world_state.get("current_location"):
+        captive = (world_state.get("is_imprisoned") or state.get("status") == "captive"
+                   or (state.get("crime_state") or {}).get("imprisoned"))
+        if not captive and dest_id != world_state.get("current_location"):
             import dungeon_manager
             destination = dungeon_manager._get_room(dest_id, world_state)
             if destination is not None:
@@ -533,9 +536,10 @@ def apply_state_updates(
         if not npc_data:
             from rules import _get_npc_catalog
             npc_data = _get_npc_catalog().get(cid)
-        if npc_data:
+        from dungeon.calendar_events import present
+        if npc_data and present(world_state, cid):
             from state.companions import prepare_recruit
-            state_manager.recruit_companion(prepare_recruit(cid, npc_data), world_state)
+            state_manager.recruit_companion(prepare_recruit(cid, npc_data), world_state, player_level=int(state.get("level") or 1))
             state_manager.sync_companions_level(world_state, int(state.get("level") or 1))
 
     if "learn_spell_id" in updates or "add_spell_id" in updates:
@@ -580,6 +584,11 @@ def apply_npc_relationship_change(
         comp_name = comp_match.get("name", cid)
         app_info = state_manager.get_companion_approval(world_state, cid)
         app_info["approval"] = max(0, min(100, app_info.get("approval", 50) + delta_int))
+        comp_match["approval"] = app_info["approval"]
+        if app_info["approval"] >= 65:
+            app_info["secret_unlocked"] = True
+        state_manager.evaluate_companion_approval_consequences(cid, world_state)
+        state_manager.get_party_bond_bonuses(world_state)
     else:
         gen_npc = world_state.get("generated_npcs", {}).get(npc_id)
         if isinstance(gen_npc, dict):
@@ -643,6 +652,8 @@ def apply_quest_updates(
         for category in ("main", "side"):
             for quest in quest_log.get(category, []):
                 if quest.get("title") == qid or quest.get("id") == qid:
+                    if quest.get("board_contract") or quest.get("field_partner") or quest.get("journey_partner"):
+                        break
                     objectives = quest.setdefault("objectives", [])
                     while len(objectives) <= obj_idx:
                         objectives.append({"description": "", "done": False})
@@ -672,6 +683,10 @@ def apply_quest_updates(
             if matched_q is not None:
                 break
         if matched_q is not None:
+            if matched_q.get("board_contract") or matched_q.get("journey_partner"):
+                return
+            if matched_q.get("field_partner") and not matched_q.get("field_verified"):
+                return
             was_completed = matched_q.get("status") == "completed"
             if any(entry.get("id") == matched_q.get("id") and entry.get("type") in ("delivery", "bounty", "mediation") for entry in
                    (world_state.get("notice_board") or {}).get("entries", []) if isinstance(entry, dict)):
@@ -724,11 +739,24 @@ def calculate_check_success_chance(
     return int(round(p * 100))
 
 
+def companion_check_actor(result: Dict[str, Any]) -> str:
+    if not isinstance(result, dict) or result.get("roller_id") == "player":
+        return ""
+    name = result.get("roller_name")
+    if not isinstance(name, str):
+        return ""
+    return " ".join(name.replace("[", "").replace("]", "").split())[:100]
+
+
 def format_roll_result_tag(check_res: Dict[str, Any]) -> str:
     """Format a check result dictionary into the deterministic system tag passed to the DM LLM."""
     label = check_res.get("skill") or check_res.get("stat", "Ability")
-    if check_res.get("roller_name"):
-        label = f"{check_res['roller_name']} (party member rolling for the player) — {label}"
+    actor = companion_check_actor(check_res)
+    if actor:
+        label = (f"{actor} เป็นสหายในปาร์ตี้และเป็นผู้ลงมือเอง "
+                 "เล่าผลสำเร็จหรือความล้มเหลวของสหายคนนี้โดยระบุชื่อ "
+                 "อย่าให้ผู้เล่นเป็นคนทำแทน แม้คำขอเดิมใช้สรรพนามบุรุษที่หนึ่ง — "
+                 f"{label}")
     outcome = "CRITICAL SUCCESS" if check_res.get("critical") else (
         "CRITICAL FAILURE" if check_res.get("fumble") else (
             "SUCCESS" if check_res.get("success") else "FAILURE"
@@ -872,8 +900,7 @@ def confirm_pending_action(
     world_state["pending_narration"] = pending_narration
 
     if save and character_name:
-        state_manager.save_character(character_name, player_state)
-        state_manager.save_world(character_name, world_state)
+        state_manager.save_game_pair(character_name, player_state, world_state)
 
     return {"confirmed": True, "pending_narration": pending_narration}
 
@@ -889,5 +916,4 @@ def clear_pending_narration(
 
     world_state.pop("pending_narration", None)
     if save and character_name:
-        state_manager.save_character(character_name, player_state)
-        state_manager.save_world(character_name, world_state)
+        state_manager.save_game_pair(character_name, player_state, world_state)

@@ -52,6 +52,10 @@ export function CodexTab({ codex, onStateUpdated, onNotice, onTalkNpc }: CodexTa
             <p className="codex-card__body th-prose">{codex.grand_summary}</p>
           </div>
         )}
+        {codex.archived_facts.length > 0 && <details className="world-details">
+          <summary>ข้อเท็จจริงจากบทเก่า ({codex.archived_facts.length})</summary>
+          <ul>{codex.archived_facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul>
+        </details>}
         {codex.chapters.length === 0 && !codex.grand_summary ? (
           <div className="drawer-empty">
             ยังไม่มีบันทึกที่สรุปแล้ว — ระบบจะสรุปให้อัตโนมัติทุก 8 เทิร์น หรือกดปุ่มด้านบนได้ทันที

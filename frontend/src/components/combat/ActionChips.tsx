@@ -7,6 +7,7 @@ interface ActionChipsProps {
 export function ActionChips({ economy }: ActionChipsProps) {
   const actReady = economy.actions_remaining > 0;
   const bonusReady = economy.bonus_remaining > 0;
+  const reactionReady = economy.reaction_remaining > 0;
 
   return (
     <div className="action-chips" role="status" aria-label="ทรัพยากรในเทิร์น">
@@ -29,6 +30,10 @@ export function ActionChips({ economy }: ActionChipsProps) {
               : 'พร้อม'
             : 'ใช้แล้ว'}
         </strong>
+      </span>
+      <span className={`action-chip ${reactionReady ? 'action-chip--ready' : 'action-chip--spent'}`}>
+        <span>Reaction</span>
+        <strong>{reactionReady ? 'พร้อม' : 'ไม่พร้อม'}</strong>
       </span>
       <span className="action-chip action-chip--move">
         <span>เดิน</span>

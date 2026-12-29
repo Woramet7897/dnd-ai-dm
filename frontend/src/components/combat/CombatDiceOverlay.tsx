@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CombatLastRollDTO } from '../../api/client';
+import { rollVerdict } from './rollVerdict';
 import { D20Die } from '../shared/D20Die';
 
 interface CombatDiceOverlayProps {
@@ -28,14 +29,14 @@ export function CombatDiceOverlay({
     setLanded(Boolean(open && roll && !rolling && prefersReducedMotion()));
   }, [rollKey, rolling, open, roll]);
 
+  const dialog = useRef<HTMLDialogElement>(null);
+  const ready = !rolling && !!roll && landed;
   useEffect(() => {
-    if (!open || rolling || !roll || !landed) return;
-    const holdMs = prefersReducedMotion() ? 650 : 1050;
-    const timer = window.setTimeout(() => {
-      onClose();
-    }, holdMs);
-    return () => window.clearTimeout(timer);
-  }, [open, rolling, roll, landed, onClose]);
+    const el = dialog.current;
+    if (!open || !el) return;
+    el.showModal();
+    return () => el.close();
+  }, [open]);
 
   if (!open) return null;
 
@@ -64,20 +65,15 @@ export function CombatDiceOverlay({
   const verdictText =
     rolling || !roll || !landed
       ? 'กำลังทอย d20...'
-      : roll.critical
-        ? 'คริติคอล!'
-        : roll.fumble
-          ? 'Natural 1 · พลาด'
-          : roll.success
-            ? 'โดน!'
-            : 'พลาด';
+      : rollVerdict(roll);
 
   return (
-    <div
+    <dialog
+      ref={dialog}
       className="combat-dice-overlay"
-      role="status"
-      aria-live="polite"
-      onClick={onClose}
+      aria-label="ผลทอยต่อสู้"
+      onCancel={event => { event.preventDefault(); if (ready) onClose(); }}
+      onClick={event => { if (ready && event.target === event.currentTarget) onClose(); }}
     >
       <div className={`combat-dice-stage ${outcomeClass}`}>
         <div className="combat-dice-stage__label">
@@ -96,7 +92,7 @@ export function CombatDiceOverlay({
           }}
         />
 
-        <div className="combat-dice-stage__verdict">{verdictText}</div>
+        <div role="status" className="combat-dice-stage__verdict">{verdictText}</div>
 
         {!rolling && roll && landed && (
           <>
@@ -115,8 +111,10 @@ export function CombatDiceOverlay({
           </>
         )}
 
-        <div className="combat-dice-stage__hint">คลิกที่ใดก็ได้เพื่อปิดทันที</div>
+        {ready && <button type="button" className="btn-gold btn-sm" autoFocus onClick={onClose}>
+          ปิดผลทอย
+        </button>}
       </div>
-    </div>
+    </dialog>
   );
 }

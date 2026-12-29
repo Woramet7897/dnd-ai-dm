@@ -16,11 +16,11 @@ export function SideRail({
   onOpenDrawer,
   onSaveGame,
 }: SideRailProps) {
-  const navLocked = flags.is_combat_active || flags.is_captive;
+  const navLocked = Boolean(flags.is_combat_active || flags.is_captive || flags.turn_pending);
   const lockReason = flags.is_combat_active
     ? flags.combat_lock_reason || 'ใช้งานไม่ได้ขณะต่อสู้'
-    : flags.captive_lock_reason || 'ใช้งานไม่ได้ขณะถูกขัง';
-  const lockHint = flags.is_combat_active ? 'กำลังสู้' : 'ถูกขัง';
+    : flags.turn_pending ? 'กลับไปที่ฉากเพื่อจบเทิร์นก่อน' : flags.captive_lock_reason || 'ใช้งานไม่ได้ขณะถูกขัง';
+  const lockHint = flags.is_combat_active ? 'กำลังสู้' : flags.turn_pending ? 'รอจบเทิร์น' : 'ถูกขัง';
 
   return (
     <nav className="side-rail" aria-label="เมนูหลัก">

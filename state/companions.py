@@ -5,6 +5,7 @@ state/companions.py — Party companion recruitment, dismissal, approval, and ca
 import copy
 import logging
 import re
+from rules import CLASS_PRIORITY, get_modifier
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("state_manager")
@@ -278,7 +279,7 @@ def _mirror_companion_to_generated(world_state: Optional[Dict[str, Any]], comp: 
         for key in (
             "level", "proficiency_bonus", "extra_attacks", "hp", "ac",
             "stats", "attacks", "equipment", "base_ac", "base_attacks",
-            "base_proficiency_bonus", "class_name",
+            "base_proficiency_bonus", "class_name", "auto_build", "combat_style", "gear_initialized", "weapon_initialized",
         ):
             if key in comp:
                 target[key] = copy.deepcopy(comp[key])
@@ -293,6 +294,94 @@ def _normalize_attack_bonus_in_formula(dmg: str, bonus: int) -> str:
     return base
 
 
+# Basic magical attacks use the same companion damage budget, not spell slots.
+_STORY_MAGIC = {
+    "cleric": ("Divine Spark", "radiant"), "druid": ("Thorn Bolt", "piercing"),
+    "bard": ("Echoing Note", "thunder"), "wizard": ("Frost Spark", "cold"),
+    "sorcerer": ("Ember Bolt", "fire"), "warlock": ("Pact Bolt", "force"),
+}
+
+
+def _starter_weapon(comp):
+    cls = companion_class_key(comp)
+    eq = comp.setdefault("equipment", {})
+    if not comp.get("weapon_initialized") and not eq.get("main_hand") and cls not in _STORY_MAGIC:
+        eq["main_hand"] = ("shortbow" if comp["combat_style"] == "archer" else
+                           "shortsword" if CLASS_PRIORITY[cls][0] == "DEX" else
+                           "greataxe" if cls == "barbarian" else "longsword")
+    comp["weapon_initialized"] = True
+
+
+def provision_story_party(world):
+    """Issue armor on joining a game and migrate pre-equipment saves exactly once."""
+    for comp in (world.get("party") or {}).get("companions") or []:
+        if not comp.get("auto_build") or comp.get("gear_initialized"):
+            continue
+        _starter_weapon(comp)
+        cls = companion_class_key(comp)
+        eq = comp["equipment"]
+        if not eq.get("chest") and cls not in ("wizard", "sorcerer", "monk", "barbarian"):
+            heavy = cls in ("fighter", "paladin") and comp["combat_style"] != "archer"
+            eq["chest"] = "chain_mail" if heavy else "leather_armor"
+        comp["gear_initialized"] = True
+        recompute_companion_equipment_stats(comp, world)
+        _mirror_companion_to_generated(world, comp)
+
+
+def _refresh_natural_gear(comp):
+    """Update only the fallback attack and unarmored AC. Equipped items take precedence."""
+    cls = companion_class_key(comp)
+    stats = comp["stats"]
+    dex = get_modifier(stats["DEX"])
+    ac = 10 + dex
+    if cls in ("monk", "barbarian"):
+        ac += get_modifier(stats["WIS" if cls == "monk" else "CON"])
+    comp["base_ac"] = ac
+    primary = CLASS_PRIORITY[cls][0]
+    prof = comp["proficiency_bonus"]
+    if cls in _STORY_MAGIC:
+        name, damage = _STORY_MAGIC[cls]
+        bonus, dice, ranged = get_modifier(stats[primary]), "1d6", True
+    else:
+        name, damage, ranged = "Unarmed Strike", "bludgeoning", False
+        bonus, dice = (dex, "1d4") if cls == "monk" else (get_modifier(stats["STR"]), "1")
+    comp["base_proficiency_bonus"] = prof
+    comp["base_attacks"] = [dict(name=name, attack_bonus=prof + bonus, ranged=ranged,
+                                 damage=_normalize_attack_bonus_in_formula(dice, bonus), damage_type=damage)]
+
+
+def initialize_story_companion(comp, world):
+    """Apply the shared character-creation array once, retaining injuries and story data."""
+    if comp.get("auto_build"):
+        return
+    cls = companion_class_key(comp)
+    style = comp.get("combat_style")
+    if cls in ("fighter", "ranger") and style not in ("archer", "melee"):
+        role = str(comp.get("role") or "").lower()
+        style = "archer" if cls == "ranger" or any(word in role for word in ("archer", "นักธนู")) else "melee"
+    if cls not in ("fighter", "ranger"):
+        style = "class"
+    priority = list(CLASS_PRIORITY[cls])
+    if style == "archer" and cls == "fighter":
+        priority[0], priority[2] = priority[2], priority[0]
+    stats = dict(zip(priority, (15, 14, 13, 12, 10, 8)))
+    level = max(1, min(12, int(comp.get("level") or 1)))
+    stats[priority[0]] = min(20, stats[priority[0]] + 2 * (level // 4))
+    avg = _COMPANION_HIT_DIE_AVG.get(cls, 5)
+    maximum = 2 * (avg - 1) + (level - 1) * avg + level * get_modifier(stats["CON"])
+    hp = comp.setdefault("hp", {})
+    old_max = int(hp.get("max") or maximum)
+    current = int(hp.get("current", old_max))
+    hp.update(max=maximum, current=0 if current <= 0 else max(1, maximum - max(0, old_max - current)))
+    attacks = 2 if cls in _MARTIAL_EXTRA_ATTACK_CLASSES and level >= 5 else 1
+    comp.update(auto_build=True, combat_style=style, stats=stats, level=level,
+                proficiency_bonus=2 + (level - 1) // 4,
+                extra_attacks=3 if cls == "fighter" and level >= 11 else attacks)
+    _starter_weapon(comp)
+    recompute_companion_equipment_stats(comp, world)
+    _mirror_companion_to_generated(world, comp)
+
+
 def recompute_companion_equipment_stats(
     comp: Dict[str, Any],
     world_state: Optional[Dict[str, Any]] = None,
@@ -300,6 +389,8 @@ def recompute_companion_equipment_stats(
     """Recompute companion AC and attacks from base stats + level proficiency + equipped items."""
     from rules import get_modifier, resolve_item
 
+    if comp.get("auto_build"):
+        _refresh_natural_gear(comp)
     if "base_ac" not in comp:
         comp["base_ac"] = int(comp.get("ac", 12) or 12)
     if "base_attacks" not in comp:
@@ -322,10 +413,13 @@ def recompute_companion_equipment_stats(
     chest_data = resolve_item(chest_id, world_state) if chest_id else None
     if isinstance(chest_data, dict):
         eff = chest_data.get("effects") or {}
-        armor_base = int(eff.get("base_ac", chest_data.get("ac_bonus", 12)) or 12)
+        armor_base = int(eff.get("ac_base", eff.get("base_ac", chest_data.get("ac_bonus", 12))) or 12)
         max_dex = eff.get("max_dex_bonus")
-        dex_add = dex_mod if max_dex is None else min(dex_mod, int(max_dex))
-        ac = armor_base + max(0, dex_add) if armor_base >= 14 and max_dex == 0 else armor_base + dex_add
+        # Catalog armor uses stat_mod; older generated armor only has a DEX cap.
+        dex_add = dex_mod if eff.get("stat_mod", "DEX") == "DEX" else 0
+        if max_dex is not None:
+            dex_add = min(dex_add, int(max_dex)) if int(max_dex) else 0
+        ac = armor_base + dex_add
     else:
         ac = int(comp.get("base_ac", 12) or 12)
 
@@ -371,6 +465,7 @@ def recompute_companion_equipment_stats(
             "damage": dmg_str,
             "damage_type": str(w_eff.get("damage_type") or main_data.get("damage_type") or "slashing"),
             "ranged": is_ranged,
+            "finesse": is_finesse,
         }
         comp["attacks"] = [primary_atk] + scaled_base[1:]
     else:
@@ -408,13 +503,13 @@ def sync_companions_level(world_state: Dict[str, Any], target_level: int) -> Lis
             hp_obj["current"] = min(hp_obj["max"], max(0, old_cur + hp_gain))
 
         asi_gained = 0
-        primary_stat = _CLASS_PRIMARY_STAT.get(cls_key, "STR")
+        primary_stat = "DEX" if comp.get("combat_style") == "archer" else _CLASS_PRIMARY_STAT.get(cls_key, "STR")
         for crossed in range(cur_lvl + 1, tgt + 1):
             if crossed in (4, 8, 12):
                 old_stat = int(stats.get(primary_stat, 10) or 10)
                 if old_stat < 20:
                     stats[primary_stat] = min(20, old_stat + 2)
-                    asi_gained += 1
+                    asi_gained += stats[primary_stat] - old_stat
 
         comp.setdefault("base_ac", int(comp.get("ac", 12) or 12))
         comp.setdefault("base_attacks", copy.deepcopy(comp.get("attacks") or []))
@@ -434,7 +529,7 @@ def sync_companions_level(world_state: Dict[str, Any], target_level: int) -> Lis
             "old_level": cur_lvl,
             "new_level": tgt,
             "hp_gain": hp_gain,
-            "primary_stat_boost": f"{primary_stat} +{asi_gained * 2}" if asi_gained else None,
+            "primary_stat_boost": f"{primary_stat} +{asi_gained}" if asi_gained else None,
         })
 
     return leveled
@@ -586,8 +681,13 @@ def dismiss_companion(npc_id: str, world_state: Dict[str, Any]) -> Dict[str, Any
     if target_comp is None:
         raise ValueError(f"Companion '{npc_id}' is not in active party.")
 
+    if target_comp.get("auto_build") and target_comp["hp"]["current"] <= 0:
+        from state.party_story import remember
+        remember(target_comp, "ข้ายังจำได้ว่าเจ้าปล่อยข้าไว้ตอนบาดเจ็บสาหัส")
     companions.pop(target_idx)
     target_comp["last_location"] = world_state.get("current_location", "town_riverside")
+    clock = world_state.get("game_time") or {}
+    target_comp["dismissed_at_period"] = [clock.get("day", 1), clock.get("period", "morning")]
     former.append(target_comp)
 
     logger.info(f"dismiss_companion: '{npc_id}' moved to former_companions at {target_comp['last_location']}.")
@@ -628,7 +728,7 @@ def prepare_recruit(npc_id: str, npc_source: Dict[str, Any]) -> Dict[str, Any]:
     return comp_data
 
 
-def recruit_companion(companion_data: Dict[str, Any], world_state: Dict[str, Any]) -> Dict[str, Any]:
+def recruit_companion(companion_data: Dict[str, Any], world_state: Dict[str, Any], *, player_level=None) -> Dict[str, Any]:
     """
     Recruit an NPC/companion into world_state['party']['companions'].
     Enforces MAX_PARTY_COMPANIONS cap (default 3 active companions).
@@ -652,7 +752,16 @@ def recruit_companion(companion_data: Dict[str, Any], world_state: Dict[str, Any
     former = party.setdefault("former_companions", [])
     party["former_companions"] = [c for c in former if c.get("id") != cid]
 
-    comp_entry = dict(companion_data)
+    previous = next((c for c in former if c.get("id") == cid), None)
+    comp_entry = copy.deepcopy(previous or companion_data)
+    stats = comp_entry.get("stats") or {}
+    generated = cid in (world_state.get("generated_npcs") or {}) or str(cid).startswith("gen_npc_")
+    if generated and previous is None and player_level and int(comp_entry.get("level") or 1) > player_level:
+        comp_entry.update(level=player_level, auto_build=False, combat_style=comp_entry.get("combat_style") or "class", base_attacks=[])
+    if generated and not comp_entry.get("base_attacks") and (
+        comp_entry.get("combat_style") or all(stats.get(k, 10) == 10 for k in CLASS_PRIORITY["fighter"])
+    ):
+        initialize_story_companion(comp_entry, world_state)
     comp_entry.setdefault("side", "player")
     comp_entry.setdefault("active_conditions", [])
     comp_entry.setdefault("death_saves", {"success": 0, "fail": 0})
@@ -660,9 +769,13 @@ def recruit_companion(companion_data: Dict[str, Any], world_state: Dict[str, Any
 
     if cid:
         app_info = get_companion_approval(world_state, cid)
-        if "approval" in companion_data:
+        if previous is None and "approval" in companion_data:
             app_info["approval"] = companion_data["approval"]
 
+        comp_entry["approval"] = app_info["approval"]
+    if player_level:
+        provision_story_party(world_state)
+    _mirror_companion_to_generated(world_state, comp_entry)
     logger.info(f"recruit_companion: '{companion_data.get('name')}' ({cid}) recruited into active party.")
     return {"status": "recruited", "companion": comp_entry}
 
@@ -705,6 +818,13 @@ def respond_to_camp_dialogue(
     if topic:
         comp_state["last_discussion_topic"] = topic
 
+    for member in (world_state.get("party") or {}).get("companions") or []:
+        if member.get("id") == companion_id and member.get("auto_build"):
+            from state.party_story import remember
+            member["approval"] = new_approval
+            opinion = ("ข้าดีใจที่เจ้ารับฟัง" if delta > 0 else
+                       "ข้ายังไม่เห็นด้วยกับเจ้า" if delta < 0 else "ข้ายังรอฟังคำตอบ")
+            remember(member, opinion + (" เรื่อง " + str(topic)[:70] if topic else " ที่ค่าย"))
     bond_summary = get_party_bond_bonuses(world_state)
     consequence = evaluate_companion_approval_consequences(companion_id, world_state)
 
@@ -765,6 +885,11 @@ def evaluate_companion_approval_consequences(
                     "objectives": [{"text": f"พูดคุยและช่วยเหลือ {comp_name} สะสางอดีตที่ค้างคา", "done": False}],
                     "reward_gold": 35,
                 })
+                if comp and comp.get("auto_build"):
+                    from state.party_story import personal_goal
+                    goal = personal_goal(comp)
+                    side_list[-1].update(field_partner=companion_id, title=f"คำสัญญาของ {comp_name}",
+                                         objectives=[dict(text=goal, description=goal, done=False)])
         comp_state["personal_quest_unlocked"] = True
         result["personal_quest_unlocked"] = True
         result["personal_quest_id"] = q_id

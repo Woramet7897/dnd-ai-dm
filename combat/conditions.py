@@ -3,6 +3,7 @@ combat/conditions.py — Combat conditions and surface combo reactions (Phase 11
 """
 
 import logging
+from rules import inspired_die
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("combat_manager")
@@ -21,7 +22,7 @@ CONDITIONS = {
 }
 
 CONDITION_EFFECTS: Dict[str, Dict[str, Any]] = {
-    "prone":                    {"attacks_against_have_advantage": True},
+    "prone":                    {"advantage_within_ft": 5, "disadvantage_beyond_ft": 5},
     "poisoned":                 {"attack_rolls_disadvantage": True},
     "stunned":                  {"skip_turn": True, "attacks_against_have_advantage": True},
     "restrained":               {"attack_rolls_disadvantage": True, "attacks_against_have_advantage": True},
@@ -30,13 +31,13 @@ CONDITION_EFFECTS: Dict[str, Dict[str, Any]] = {
     "burning":                  {"dot_damage": "1d4", "damage_type": "fire"},
     "dazed":                    {"attack_rolls_disadvantage": True, "ac_penalty": 1, "lose_reaction": True},
     "slowed":                   {"movement_penalty": True, "ac_penalty": 2},
-    "held":                     {"skip_turn": True, "attacks_against_have_advantage": True, "auto_crit_when_hit": True},
-    "sleeping":                 {"skip_turn": True, "attacks_against_have_advantage": True, "auto_crit_when_hit": True, "wake_on_damage": True},
+    "held":                     {"skip_turn": True, "attacks_against_have_advantage": True, "auto_crit_on_hit_within_ft": 5},
+    "sleeping":                 {"skip_turn": True, "attacks_against_have_advantage": True, "auto_crit_on_hit_within_ft": 5, "wake_on_damage": True},
     "charmed":                  {"attack_rolls_disadvantage": True},
     "invisible":                {"attack_rolls_advantage": True, "attacks_against_have_disadvantage": True},
     "hidden":                   {"attack_rolls_advantage": True, "attacks_against_have_disadvantage": True},
     "blessed":                  {"attack_roll_bonus_die": "1d4", "saving_throw_bonus_die": "1d4"},
-    "bardic_inspired":          {"attack_roll_bonus_die": "1d6", "consume_on_use": True},
+    "bardic_inspired":          {"die_from_condition": True, "consume_on_use": True},
     "raging":                   {"melee_damage_bonus": 2, "physical_resistance": True},
     "hexed":                    {"extra_damage_taken_die": "1d6", "damage_type": "necrotic"},
     "hasted":                   {"ac_bonus": 2, "extra_action": 1},
@@ -52,6 +53,25 @@ CONDITION_EFFECTS: Dict[str, Dict[str, Any]] = {
 }
 
 VALID_SURFACES = {None, "grease", "water", "fire", "electrified_water", "blood"}
+
+
+def reaction_available(cs, actor) -> bool:
+    if _get_condition_set(actor) & {"dazed", "stunned", "held", "paralyzed", "sleeping", "incapacitated", "unconscious"}:
+        return False
+    actor_id = str(actor.get("id") or "player")
+    return (cs.get("reaction_round") or {}).get(actor_id) != cs.get("round", 1)
+
+
+def consume_inspired_roll(actor, roll_dice) -> int:
+    """Roll an already granted die once, without charging the Bard again."""
+    if "bardic_inspired" not in _get_condition_set(actor):
+        return 0
+    bonus = roll_dice(inspired_die(actor))
+    remove_condition(actor, "bardic_inspired")
+    owner = actor.get("_player_state")
+    if owner and owner is not actor:
+        remove_condition(owner, "bardic_inspired")
+    return bonus
 
 
 def apply_condition(combatant: Dict[str, Any], condition: str, duration: int) -> None:
@@ -250,7 +270,6 @@ def apply_surface(
 
 def trigger_lightning_surface_reaction(combat_state: Dict[str, Any]) -> Dict[str, Any]:
     """Trigger water + lightning reaction when lightning damage hits a room with a 'water' surface."""
-    import combat_manager
     surface = combat_state.setdefault("room_surface", {"type": None, "duration": 0})
     current = surface.get("type")
 
@@ -260,9 +279,43 @@ def trigger_lightning_surface_reaction(combat_state: Dict[str, Any]) -> Dict[str
 
     surface["type"] = "electrified_water"
     surface["duration"] = 3
-    effects: List[Dict[str, Any]] = []
-
     living = [c for c in _get_all_combatants(combat_state) if c.get("hp", {}).get("current", 0) > 0]
+    effects = _water_saves(living)
+    return {"combo_triggered": True, "combo": "water_lightning", "new_type": "electrified_water", "effects": effects}
+
+
+def shock_water_tiles(cs, struck_ids):
+    """One pulse per cast, limited to pools connected by a shared edge."""
+    board = cs.get("battlemap") or {}
+    positions = board.get("positions") or {}
+    water = {(x, y) for y, row in enumerate(board.get("terrain") or [])
+             for x, tile in enumerate(row) if tile == "water"}
+
+    def tile(cid):
+        p = positions.get(cid) or {}
+        return p.get("x"), p.get("y")
+
+    pending = [tile(cid) for cid in struck_ids]
+    wet = set()
+    while pending:
+        x, y = pending.pop()
+        if (x, y) in water and (x, y) not in wet:
+            wet.add((x, y))
+            pending.extend([(x-1, y), (x+1, y), (x, y-1), (x, y+1)])
+    living = [c for c in _get_all_combatants(cs)
+              if c.get("hp", {}).get("current", 0) > 0 and tile(c.get("id")) in wet]
+    if not living:
+        return None
+    effects = _water_saves(living)
+    summary = " · ".join(f"{c.get('name')} {('-' + str(e['damage']) + ' HP มึนงง') if e['damage'] else 'รอด'}"
+                         for c, e in zip(living, effects))
+    return {"action_type": "tactic", "narration": "สายฟ้าช็อตในน้ำ · " + summary, "effects": effects}
+
+
+def _water_saves(living):
+    import combat_manager
+    from state.magic import _apply_damage_to_target
+    effects = []
     for c in living:
         roll = combat_manager._roll_d20()
         mod = _get_stat_mod(c, "CON")
@@ -271,8 +324,7 @@ def trigger_lightning_surface_reaction(combat_state: Dict[str, Any]) -> Dict[str
 
         if not save_success:
             dmg = combat_manager.roll_dice("1d6")
-            c_hp = c.setdefault("hp", {"current": 1, "max": 1})
-            c_hp["current"] = max(0, c_hp["current"] - dmg)
+            _apply_damage_to_target(c, dmg, "lightning")
             apply_condition(c, "dazed", 1)
             effects.append({
                 "combatant_id": c.get("id"),
@@ -296,8 +348,7 @@ def trigger_lightning_surface_reaction(combat_state: Dict[str, Any]) -> Dict[str
                 "damage": 0,
             })
 
-    logger.info(f"trigger_lightning_surface_reaction: electrified_water combo triggered! {len(effects)} saves resolved.")
-    return {"combo_triggered": True, "combo": "water_lightning", "new_type": "electrified_water", "effects": effects}
+    return effects
 
 
 def tick_surface(combat_state: Dict[str, Any]) -> None:

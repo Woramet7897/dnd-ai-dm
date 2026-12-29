@@ -157,6 +157,8 @@ def create_new_character(req: CreateCharacterRequest) -> GameSessionDTO:
         else ""
     )
     if clean_scenario:
+        from state.exploration import start_scenario
+        start_scenario(world, clean_scenario)
         world["opening_scenario"] = clean_scenario
         world["pending_narration"] = {
             "user_input": "",
@@ -164,6 +166,8 @@ def create_new_character(req: CreateCharacterRequest) -> GameSessionDTO:
             "round_result": (
                 f"[System: Opening Adventure Scenario / เหตุการณ์เริ่มต้นของแคมเปญ]\n"
                 f"{clean_scenario}\n"
+                "ยึดฉากที่ผู้เล่นกำหนด ถ้าต่างจากตำแหน่งปัจจุบันให้สร้าง world_updates.new_location พร้อมทางออกและตั้ง state_updates.move_to_location_id ให้ตรงกัน "
+                "ส่ง observations เฉพาะสิ่งที่มองเห็น ระบุ hp_change และ add_item_id เฉพาะบาดแผลและของที่ผู้เล่นได้รับจริง "
                 "เริ่มเปิดฉากการผจญภัยตามเหตุการณ์เริ่มต้นนี้ทันทีเป็นภาษาไทยอย่างละเอียดและมีชีวิตชีวา "
                 "หากในเหตุการณ์เริ่มต้นมีตัวละครหรือผู้รอดชีวิตที่ร่วมเดินทาง/ร่วมปาร์ตี้กับผู้เล่น "
                 "ให้สร้างตัวละครนั้นใน generated_npcs (พร้อมชื่อ คลาส เลเวล 1 บุคลิก และค่าพลังที่เหมาะสม) "
@@ -174,7 +178,6 @@ def create_new_character(req: CreateCharacterRequest) -> GameSessionDTO:
             "label_th": "เปิดฉากเริ่มต้นตามเหตุการณ์ที่กำหนด",
         }
 
-    state_manager.save_character(char_name, player)
-    state_manager.save_world(char_name, world)
+    state_manager.save_game_pair(char_name, player, world)
     session_store.set_session(char_name, player, world)
     return serialize_game_session(char_name, player, world)

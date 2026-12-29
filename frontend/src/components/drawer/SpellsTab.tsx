@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { apiClient, DrawerSpellDTO, DrawerSpellsDTO, SceneStateDTO } from '../../api/client';
 
 interface SpellsTabProps {
+  party: NonNullable<SceneStateDTO['drawer_party']>['companions'];
   spells: DrawerSpellsDTO;
   onStateUpdated: (next: SceneStateDTO, message?: string) => void;
   onNotice: (msg: string) => void;
@@ -20,7 +21,8 @@ function DotMeter({ current, max }: { current: number; max: number }) {
   );
 }
 
-export function SpellsTab({ spells, onStateUpdated, onNotice }: SpellsTabProps) {
+export function SpellsTab({ party, spells, onStateUpdated, onNotice }: SpellsTabProps) {
+  const [targets, setTargets] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [slotChoices, setSlotChoices] = useState<Record<string, number>>({});
 
@@ -41,7 +43,7 @@ export function SpellsTab({ spells, onStateUpdated, onNotice }: SpellsTabProps) 
         sp.level > 0
           ? slotChoices[sp.id] ?? sp.available_slot_levels[0] ?? sp.level
           : undefined;
-      const res = await apiClient.castSpell(sp.id, chosenLevel);
+      const res = await apiClient.castSpell(sp.id, chosenLevel, targets[sp.id]);
       onStateUpdated(res.state, res.message);
     } catch (err) {
       onNotice(err instanceof Error ? err.message : 'ร่ายเวทไม่สำเร็จ');
@@ -81,6 +83,14 @@ export function SpellsTab({ spells, onStateUpdated, onNotice }: SpellsTabProps) 
         </div>
         {sp.description && <div className="spell-row__desc">{sp.description}</div>}
         <div className="spell-row__actions">
+          {sp.type === 'heal' && sp.target_type === 'all_allies' && <span>รักษาทั้งปาร์ตี้</span>}
+          {sp.type === 'heal' && ['single_ally', 'self_or_ally'].includes(sp.target_type) && party.length > 0 && (
+            <select className="slot-select" aria-label={'ผู้รับ ' + sp.name} value={targets[sp.id] || 'player'}
+              onChange={e => setTargets({ ...targets, [sp.id]: e.target.value })}>
+              <option value="player">ตัวเอง</option>
+              {party.map(c => <option key={c.id} value={c.id}>{c.name} · HP {c.hp_current}/{c.hp_max}</option>)}
+            </select>
+          )}
           {canPickSlot && (
             <select
               className="slot-select"

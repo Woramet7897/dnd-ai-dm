@@ -27,6 +27,14 @@ export interface SaveSummaryDTO {
   pending_narration_status: string | null;
 }
 
+export interface CheckpointDTO {
+  index: number;
+  version: string;
+  summary: SaveSummaryDTO;
+  status: string;
+  last_event: string;
+}
+
 export interface SavesListResponse {
   saves: SaveSummaryDTO[];
   total: number;
@@ -58,6 +66,7 @@ export interface ShellContextFlagsDTO {
   has_notice_board: boolean;
   is_combat_active: boolean;
   combat_lock_reason: string | null;
+  turn_pending?: boolean;
   is_captive: boolean;
   captive_reason: 'crime' | 'combat' | null;
   captive_lock_reason: string | null;
@@ -316,6 +325,7 @@ export interface ChoiceCheckPreviewDTO {
 }
 
 export interface SceneChoiceDTO {
+  advice: string;
   index: number;
   text: string;
   requires_check: boolean;
@@ -424,6 +434,7 @@ export interface DrawerCharacterDTO {
 }
 
 export interface DrawerItemDTO {
+  comparison: string;
   item_id: string;
   name: string;
   type: string;
@@ -460,6 +471,7 @@ export interface QuestObjectiveDTO {
 }
 
 export interface DrawerQuestDTO {
+  deadline?: string;
   id: string;
   title: string;
   category: string;
@@ -533,7 +545,18 @@ export interface CompanionGiveableItemDTO {
   quantity: number;
 }
 
+export type PartyStoryAction = 'accept' | 'friendship' | 'romance';
+
 export interface PartyCompanionDTO {
+  story?: {
+    stage: 'locked' | 'offer' | 'travel' | 'camp' | 'done';
+    title: string;
+    text: string;
+    relationship: 'companions' | 'friendship' | 'romance';
+    invitation: string;
+    temperament: string;
+    can_romance: boolean;
+  } | null;
   id: string;
   name: string;
   role: string;
@@ -551,6 +574,7 @@ export interface PartyCompanionDTO {
   approval: number;
   approval_label_th: string;
   persona_seed: string;
+  memories?: string[];
   bond_perk: CompanionBondPerkDTO | null;
   can_dismiss: boolean;
   dismiss_disabled_reason: string | null;
@@ -589,6 +613,7 @@ export interface CodexClueDTO {
 }
 
 export interface DrawerCodexDTO {
+  archived_facts: string[];
   grand_summary: string;
   chapters: ChronicleChapterDTO[];
   total_turns: number;
@@ -598,6 +623,14 @@ export interface DrawerCodexDTO {
 }
 
 export interface SceneStateDTO {
+  goals: string[];
+  recent_events: string[];
+  schedule?: string[];
+  world_news?: string[];
+  due_today?: string[];
+  patrol_note?: string;
+  observations?: string[];
+  exit_labels?: string[];
   session: GameSessionDTO;
   is_safe_location: boolean;
   location_type_th: string;
@@ -744,6 +777,7 @@ export interface ActionEconomyDTO {
   actions_max: number;
   bonus_remaining: number;
   bonus_max: number;
+  reaction_remaining: number;
   movement_ft: number;
 }
 
@@ -767,6 +801,7 @@ export interface CombatAttackModifiersDTO {
   maneuvers: { id: string; name: string; desc: string }[];
   can_defensive_flourish: boolean;
   bardic_inspiration_current: number;
+  bardic_die: string;
 }
 
 export interface CombatClassAbilityDTO {
@@ -792,11 +827,12 @@ export interface CombatConsumableDTO {
 }
 
 export interface CombatSpellOptionDTO {
+  touch_walk_ft?: Record<string, number> | null;
   spell_id: string;
   name: string;
   level: number;
-  action_cost: 'action' | 'bonus_action' | string;
-  target_mode: 'aoe_enemies' | 'self_or_ally' | 'single_enemy' | string;
+  action_cost: 'action' | 'bonus_action' | 'reaction' | string;
+  target_mode: 'aoe_enemies' | 'self_or_ally' | 'single_enemy' | 'self' | 'all_allies' | string;
   summary: string;
   description_th: string;
   concentration: boolean;
@@ -912,7 +948,33 @@ export interface BattlemapDTO {
   player_movement_max_ft: number;
 }
 
+export interface BattleChoice {
+  radius_ft?: number | null;
+  friendly?: string[];
+  cliff?: boolean;
+  key: string;
+  label: string;
+  hint: string;
+  cost: string;
+  walk: number;
+  target_id?: string | null;
+  chance?: number | null;
+  distance?: number | null;
+  x?: number | null;
+  y?: number | null;
+}
+
+export interface BattleGuide {
+  encounter_id: string;
+  summary: string;
+  location: string;
+  cues: string[];
+  nearest_id: string | null;
+  options: BattleChoice[];
+}
+
 export interface CombatStateDTO {
+  guide?: BattleGuide | null;
   active: boolean;
   round: number;
   turn_order: TurnOrderChipDTO[];
@@ -945,7 +1007,8 @@ export interface CombatStateDTO {
 }
 
 export interface CombatActionRequest {
-  action_type: 'attack' | 'weapon_action' | 'shove' | 'class_ability' | 'item' | 'spell';
+  action_type: 'attack' | 'weapon_action' | 'shove' | 'class_ability' | 'item' | 'spell' | 'tactic';
+  tactic_id?: string;
   target_id?: string | null;
   adjacent_target_id?: string | null;
   weapon_index?: number;
@@ -961,6 +1024,7 @@ export interface CombatActionRequest {
 }
 
 export interface CombatLastRollDTO {
+  opposed?: boolean;
   label: string;
   raw_roll: number;
   modifier: number;
@@ -1000,6 +1064,7 @@ export interface PickpocketTargetItemDTO {
 }
 
 export interface NpcDetailDTO {
+  memories: string[];
   id: string;
   name: string;
   role: string;
@@ -1061,6 +1126,9 @@ export interface PickpocketResponse {
 }
 
 export interface ShopItemDTO {
+  type: string;
+  comparison: string;
+  stock: number;
   item_id: string;
   name: string;
   description_th: string;
@@ -1078,6 +1146,7 @@ export interface SellableItemDTO {
 }
 
 export interface ShopDTO {
+  market_note: string;
   id: string;
   name: string;
   description: string;
@@ -1093,6 +1162,9 @@ export interface ShopDTO {
 }
 
 export interface NoticeBoardCardDTO {
+  advice: string[];
+  outcome: string;
+  deadline?: string;
   id: string;
   type: string;
   type_label_th: string;
@@ -1111,6 +1183,8 @@ export interface NoticeBoardCardDTO {
 }
 
 export interface TownStateDTO {
+  patrol_note?: string;
+  can_patrol?: boolean;
   accessible: boolean;
   unavailable_reason: string | null;
   location_name: string;
@@ -1131,6 +1205,14 @@ export interface TownActionResponse {
 }
 
 export interface TravelExitDTO {
+  encounter: {
+    id: string;
+    title: string;
+    text: string;
+    assist: string;
+    trade: string;
+    advice: string[];
+  } | null;
   direction: string;
   direction_th: string;
   room_id: string;
@@ -1140,6 +1222,7 @@ export interface TravelExitDTO {
   is_safe: boolean;
   is_cleared: boolean;
   is_visited: boolean;
+  meal_note: string;
   requires_confirm: boolean;
 }
 
@@ -1194,6 +1277,7 @@ export interface WorldMapDTO {
 }
 
 export interface TravelStateDTO {
+  arrival_th: string;
   can_travel: boolean;
   locked_reason: string | null;
   current_room_id: string;
@@ -1239,6 +1323,8 @@ export interface CampDialogueDTO {
 }
 
 export interface RestCampCompanionDTO {
+  invitation?: string;
+  talked_today?: boolean;
   id: string;
   name: string;
   role: string;
@@ -1269,6 +1355,16 @@ export interface CampRespondResponse {
 }
 
 export interface RestPreviewDTO {
+  camp: {
+    rations: number;
+    stews: number;
+    needed: number;
+    guards: {id: string; name: string; reduction: number}[];
+    ingredients: {id: string; name: string; quantity: number}[];
+    can_forage: boolean;
+  };
+  due_today?: string[];
+  patrol_note?: string;
   can_rest: boolean;
   locked_reason: string | null;
   location_name: string;
@@ -1627,6 +1723,11 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const apiClient = {
   listSaves: () => requestJson<SavesListResponse>('/api/saves'),
+  listBackups: () => requestJson<CheckpointDTO[]>('/api/saves/backups'),
+  restoreSave: ({ summary, index, version }: CheckpointDTO) =>
+    requestJson<GameSessionDTO>('/api/saves/' + encodeURIComponent(summary.name) + '/restore', {
+      method: 'POST', body: JSON.stringify({ index, version }),
+    }),
   loadSave: (name: string) =>
     requestJson<GameSessionDTO>(`/api/saves/${encodeURIComponent(name)}/load`, { method: 'POST' }),
   deleteSave: (name: string) =>
@@ -1713,13 +1814,18 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ item_id }),
     }),
-  castSpell: (spell_id: string, upcast_level?: number) =>
+  castSpell: (spell_id: string, upcast_level?: number, target_id?: string) =>
     requestJson<DrawerActionResponse>('/api/spells/cast', {
       method: 'POST',
-      body: JSON.stringify({ spell_id, upcast_level }),
+      body: JSON.stringify({ spell_id, upcast_level, target_id }),
     }),
   dropConcentration: () =>
     requestJson<DrawerActionResponse>('/api/spells/drop-concentration', { method: 'POST' }),
+  choosePartyStory: (companion_id: string, action: PartyStoryAction) =>
+    requestJson<DrawerActionResponse>('/api/party/story', {
+      method: 'POST',
+      body: JSON.stringify({ companion_id, action }),
+    }),
   dismissPartyCompanion: (npc_id: string) =>
     requestJson<DrawerActionResponse>('/api/party/dismiss', {
       method: 'POST',
@@ -1734,6 +1840,10 @@ export const apiClient = {
     requestJson<DrawerActionResponse>('/api/party/unequip', {
       method: 'POST',
       body: JSON.stringify({ companion_id, slot }),
+    }),
+  battleGuide: (encounter_id: string, round: number, target_id: string | null, question = '') =>
+    requestJson<{text: string; choice: string | null}>('/api/combat/guide', {
+      method: 'POST', body: JSON.stringify({ encounter_id, round, target_id, question }),
     }),
   getCombatState: () => requestJson<CombatStateDTO>('/api/combat'),
   performCombatAction: (req: CombatActionRequest) =>
@@ -1807,23 +1917,28 @@ export const apiClient = {
     requestJson<TownActionResponse>('/api/town/board/mediation', { method: 'POST' }),
   aiRefreshBoard: () =>
     requestJson<TownActionResponse>('/api/town/board/ai-refresh', { method: 'POST' }),
+  dispatchPatrol: (location: 'forest_edge' | 'old_bridge') =>
+    requestJson<TownActionResponse>('/api/town/patrol/' + location, { method: 'POST' }),
   acceptBoardQuest: (questId: string) =>
     requestJson<TownActionResponse>(`/api/town/board/${encodeURIComponent(questId)}/accept`, {
       method: 'POST',
     }),
-  completeBoardQuest: (questId: string) =>
-    requestJson<TownActionResponse>(`/api/town/board/${encodeURIComponent(questId)}/complete`, {
+  completeBoardQuest: (questId: string, ending: 'claim' | 'donate' = 'claim') =>
+    requestJson<TownActionResponse>(`/api/town/board/${encodeURIComponent(questId)}/complete?ending=${ending}`, {
       method: 'POST',
     }),
   getTravelState: () => requestJson<TravelStateDTO>('/api/travel'),
-  moveTravel: (direction: string) =>
+  moveTravel: (direction: string, event_id = '', choice = 'pass') =>
     requestJson<TravelMoveResponse>('/api/travel/move', {
       method: 'POST',
-      body: JSON.stringify({ direction }),
+      body: JSON.stringify({ direction, event_id, choice }),
     }),
   getRestPreview: () => requestJson<RestPreviewDTO>('/api/rest/preview'),
-  takeShortRest: () => requestJson<RestActionResponse>('/api/rest/short', { method: 'POST' }),
-  takeLongRest: () => requestJson<RestActionResponse>('/api/rest/long', { method: 'POST' }),
+  forage: () => requestJson<RestActionResponse>('/api/rest/forage', { method: 'POST' }),
+  cook: (first: string, second: string) =>
+    requestJson<RestActionResponse>('/api/rest/cook?' + new URLSearchParams({first, second}), { method: 'POST' }),
+  takeShortRest: (watch = '') => requestJson<RestActionResponse>('/api/rest/short?watch_id=' + encodeURIComponent(watch), { method: 'POST' }),
+  takeLongRest: (watch = '') => requestJson<RestActionResponse>('/api/rest/long?watch_id=' + encodeURIComponent(watch), { method: 'POST' }),
   startCampTalk: (companion_id: string) =>
     requestJson<CampTalkResponse>('/api/rest/camp-talk', {
       method: 'POST',

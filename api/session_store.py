@@ -92,8 +92,7 @@ class SessionStore:
         with self._lock:
             if not self._character_name or self._player_state is None or self._world_state is None:
                 return None
-            state_manager.save_character(self._character_name, self._player_state)
-            state_manager.save_world(self._character_name, self._world_state)
+            state_manager.save_game_pair(self._character_name, self._player_state, self._world_state)
             return self._character_name
 
 

@@ -4,7 +4,7 @@
     "type": "ration",
     "price_sp": 5,
     "value_gold": 0,
-    "description": "Dried meat, hardtack, and a waterskin — enough to keep you going for a day. (5 SP)"
+    "description": "Dried meat, hardtack, and a waterskin — enough for one outdoor meal for up to two people. (5 SP)"
   },
   "healing_potion": {
     "name": "Healing Potion",

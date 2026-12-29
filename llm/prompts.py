@@ -58,6 +58,10 @@ SINGLE_PASS_DIRECTIVE = (
     '    "recruit_companion_id": null\n'
     '  },\n'
     '  "requires_roll": null,\n'
+    '  "party_moment": null,\n'
+    '  "observations": null,\n'
+    '  "npc_memory": null,\n'
+    '  "npc_facts": null,\n'
     '  "generated_npcs": null,\n'
     '  "scene_npcs": null,\n'
     '  "generated_events": null,\n'
@@ -71,8 +75,11 @@ SINGLE_PASS_DIRECTIVE = (
     "Rules:\n"
     "- suggestions: exactly 3 short actions (under 10 words each, in Thai). Include at least 1-2 expressive dialogue or roleplay options when NPCs/companions are present. If an action involves a skill check or uses the player's Class/Background identity, prefix it in brackets like Tabletop D&D / BG3 (e.g. '[Persuasion] เจรจาขอต่อรองอย่างสุภาพ', '[Insight] สังเกตพิรุธในแววตา', '[Deception] โกหกปั้นน้ำเป็นตัว', '[Bard] ร้องเพลงกล่อมให้คลายกังวล').\n"
     "- If gold was earned or spent, set gold_change to integer (e.g. 5, -2) otherwise null.\n"
+    "- party_moment: only for a NEW explicit player decision actually carried out: mercy (spared someone), threat, deceive or protect. Otherwise null. The game adds companion reactions.\n"
+    '- npc_memory: {"npc_id":"witness ID","kind":"help|lie|promise|kept|broken"} ONLY for a NEW act affecting this witness. Lie only when exposed. Promise = player promised them, kept/broken = resolved promise. Otherwise null.\n'
+    "- observations: up to 3 short Thai visible clues at the final location (empty list if gone, null if unchanged). npc_facts: up to 3 objects with id (known NPC ID or alias) and fact (short Thai fact about what that NPC learned or what happened to them, only if explicit).\n"
     "- If player moved to another room, set move_to_location_id otherwise null.\n"
-    "- If a new notable NPC or companion appears (including any shopkeeper, herbalist, nun, guard, or informant who speaks or interacts with the player), define them in generated_npcs: {\"<alias>\": {\"name\": \"...\", \"role\": \"...\", \"class\": \"Fighter|Rogue|Cleric|Wizard|Ranger|Bard|...\", \"level\": 1, \"persona_seed\": \"...\"}} (class/level should be set for any party-capable companion; hp/ac/stats/attacks optional for non-combat NPCs; defaults are filled automatically). If an NPC or companion joins the player's party, set state_updates.recruit_companion_id to their alias or ID.\n"
+    "- If a new notable NPC or companion appears (including any shopkeeper, herbalist, nun, guard, or informant who speaks or interacts with the player), define them in generated_npcs: {\"<alias>\": {\"name\": \"...\", \"role\": \"...\", \"class\": \"Fighter|Rogue|Cleric|Wizard|Ranger|Bard|...\", \"level\": 1, \"persona_seed\": \"...\"}} (for a potential companion choose class, level and combat_style: class by default, archer for a bow fighter or melee for a sword fighter. Omit stats/hp/ac/attacks; the game computes them on recruitment). If an NPC or companion joins the player's party, set state_updates.recruit_companion_id to their alias or ID.\n"
     "- scene_npcs: list ONLY NPC IDs or generated_npcs aliases physically standing right next to the player at the end of this turn (NEVER copy absent NPCs from \"Other NPCs Elsewhere in This Area\", and NEVER include NPCs who were only talked about in dialogue; companions always stay with the player). Set null ONLY if the exact same NPCs remain present.\n"
     "- quest_updates: {\"new_quest\": {\"title\": \"...\", \"quest_type\": \"side\"|\"main\", \"description\": \"...\", \"reward_gold\": 25, \"objectives\": [\"...\"]}, \"objective_update\": {\"quest_id\": \"...\", \"objective_index\": 0, \"done\": true}, \"complete_quest\": {\"quest_id\": \"<id or title>\", \"status\": \"completed\"|\"failed\", \"reward_gold\": 25, \"reward_xp\": 50}} (all keys optional; set quest_updates null if no quest changed).\n"
     "- generated_events: if a major rumor/bounty/world event is discovered that should appear on the village notice board, define {\"<alias>\": {\"title\": \"...\", \"location_id\": \"<room_id>\", \"context_line\": \"...\", \"rumor_text\": \"...\", \"post_to_notice_board\": true, \"reward_gold\": 0}} otherwise null.\n"
@@ -87,7 +94,7 @@ Analyze the DM Narrative and Player Action below. Output a SINGLE JSON object de
 Do NOT invent DC numbers. The game resolves checks before narration. Keep requires_roll null.
 If an entirely new monster appears in combat not present in standard enemies (goblin_scout, goblin_warrior, goblin_boss, goblin_shaman, skeleton, bandit, bandit_captain, giant_spider, wolf, dire_wolf, orc, zombie, cultist, town_guard, ogre, ghoul, owlbear, veteran_knight, shadow_assassin, ettin, troll, vampire_spawn, wyvern, stone_golem_guardian, frost_giant_warlord, young_red_dragon), specify its definition under "generated_monsters" keyed by an alias name, and put that alias in "combat_start.enemies".
 If an entirely new custom item is found/rewarded not present in standard catalog, specify its definition under "generated_items" keyed by an alias name, and put that alias in "state_updates.add_item_id".
-If an entirely new NPC or companion appears or joins the party, specify their definition under "generated_npcs" keyed by an alias name (for civilian NPCs, name, role, and persona_seed are enough; hp/ac/stats/attacks may be null). If they join the party, put that alias in "state_updates.recruit_companion_id".
+If an entirely new NPC or companion appears or joins the party, specify their definition under "generated_npcs" keyed by an alias name (for civilian NPCs, name, role, and persona_seed are enough; hp/ac/stats/attacks may be null). For a party companion specify class and combat_style (class, archer, melee) based on their story. Leave hp/ac/stats/attacks null for the rules engine. If they join the party, put that alias in "state_updates.recruit_companion_id".
 For "scene_npcs", list ONLY NPCs physically standing with the player at the end of the narrative (never absent town NPCs or people merely mentioned in dialogue).
 If an entirely new world event, rumor, or notice board announcement occurs, specify its definition under "generated_events" keyed by an alias name.
 If an entirely new custom spell or ancient scroll is learned/discovered, specify its definition under "generated_spells" keyed by an alias name. If the player learns it, put that alias in "state_updates.learn_spell_id".
@@ -96,10 +103,14 @@ If an entirely new dungeon room, town, or wilderness area is discovered or enter
 JSON Schema (all fields optional/nullable):
 {
   "state_updates": {"hp_change": (int|null), "add_item_id": (str|null), "remove_item_id": (str|null), "gold_change": (int|null), "move_to_location_id": (str|null), "recruit_companion_id": (str|null), "learn_spell_id": (str|null)},
+  "party_moment": ("mercy"|"threat"|"deceive"|"protect"|null, only a new player decision actually carried out),
+  "observations": [short Thai visible clues at the final location, up to 3, null if unchanged],
+  "npc_memory": {"npc_id": (eligible witness ID), "kind": ("help"|"lie"|"promise"|"kept"|"broken")}, only a NEW interaction personally experienced by that NPC. Lie only if exposed. Promise = player promised them, kept/broken = player resolved the promise. Otherwise null,
+  "npc_facts": [{"id": (NPC id or alias), "fact": (short Thai fact explicitly known by or about this NPC)}],
   "requires_roll": null,
   "generated_monsters": {"<enemy_alias>": {"name": (str), "hp": {"current": (int), "max": (int)}, "ac": (int), "stats": {"STR":(int),"DEX":(int),"CON":(int),"INT":(int),"WIS":(int),"CHA":(int)}, "attacks": [{"name":(str),"attack_bonus":(int),"damage":(str),"damage_type":(str),"applies_condition":(str|null),"ranged":(bool|null)}], "xp_value":(int), "gold_drop":{"min":(int),"max":(int)}, "challenge_rating":(float), "is_boss":(bool|null), "boss_surface":(str|null)}},
   "generated_items": {"<item_alias>": {"name": (str), "type": ("weapon"|"wearable"|"consumable"|"tool"|"food"), "slot": (str|null), "effects": (object), "rarity": ("common"|"uncommon"|"rare"), "value_gold": (int), "description": (str)}},
-  "generated_npcs": {"<npc_alias>": {"name": (str), "role": (str|null), "class": (str|null), "level": (int|null), "persona_seed": (str|null), "secret": (str|null), "hp": (int|null), "ac": (int|null), "stats": {"STR":(int),"DEX":(int),"CON":(int),"INT":(int),"WIS":(int),"CHA":(int)}, "attacks": [{"name":(str),"attack_bonus":(int),"damage":(str),"damage_type":(str)}], "approval":(int|null)}},
+  "generated_npcs": {"<npc_alias>": {"name": (str), "role": (str|null), "class": (str|null), "combat_style": ("class"|"archer"|"melee"|null), "level": (int|null), "persona_seed": (str|null), "secret": (str|null), "hp": (int|null), "ac": (int|null), "stats": {"STR":(int),"DEX":(int),"CON":(int),"INT":(int),"WIS":(int),"CHA":(int)}, "attacks": [{"name":(str),"attack_bonus":(int),"damage":(str),"damage_type":(str)}], "approval":(int|null)}},
   "generated_events": {"<event_alias>": {"title": (str), "location_id": (str|null), "context_line": (str), "rumor_text": (str|null), "post_to_notice_board": (bool|null), "reward_gold": (int|null)}},
   "generated_spells": {"<spell_alias>": {"name": (str), "level": (int), "type": ("attack_roll"|"attack_save"|"heal"|"buff"|"utility"), "save_stat": (str|null), "effect": (object), "description": (str)}},
   "scene_npcs": [(str)],
@@ -183,12 +194,16 @@ def build_system_prompt_tiers(
         )
     extra_block = ("\n" + "\n".join(extra_rules)) if extra_rules else ""
 
+    from state.exploration import scene_context
+    from state.continuity import continuity_context
+    from dungeon.calendar_events import inhabitants, present, calendar_context
     tier_1 = (
         f"Campaign Tone: {tone}\n"
         f"Player Character: {char_name} (Level {char_level} {char_race} {char_class}{sub_str}, Background: {bg_name}).\n"
         f"Time: Day {day}, {period} | Weather: {weather_str}.\n"
         f"Background / Motivation: {bg_hook}\n"
         f"{opening_line}"
+        f"{scene_context(world_state)}{calendar_context(world_state)}{continuity_context(world_state)}"
         f"DM Role, Dialogue & Roleplay Guidelines (MANDATORY):\n"
         f"1. You are a master Tabletop D&D 5e Dungeon Master (DM) narrating an interactive, character-driven fantasy adventure in Thai (ภาษาไทย).\n"
         f"2. PRIORITIZE EXPRESSIVE DIALOGUE & ROLEPLAY: When NPCs or party companions are present, write vivid, direct spoken dialogue in quotation marks (\"...\") with distinct voices, mannerisms, body language, secrets, humor, or hidden motives — never summarize conversations dryly.\n"
@@ -224,6 +239,9 @@ def build_system_prompt_tiers(
             c_id = comp.get("id") or comp.get("name", "Companion")
             c_name = comp.get("name", "Companion")
             c_seed = comp.get("persona_seed", comp.get("description", ""))
+            from state.journeys import prompt_context
+            context = prompt_context(world_state or {}, comp)
+            c_seed = f"{c_seed} [Relationship and past experiences: {context}. Respect friendship boundaries. Do not replay prior scenes.]"
             c_secret = comp.get("secret", "")
             c_app = world_state.get("companions_approval", {}).get(c_id, {}).get("approval", comp.get("approval", 50)) if isinstance(world_state, dict) else 50
             sec_tag = ""
@@ -246,7 +264,7 @@ def build_system_prompt_tiers(
                 import dungeon_manager
                 c_room = dungeon_manager.get_current_room(world_state)
                 if isinstance(c_room, dict):
-                    room_npcs = list(c_room.get("npcs", []))
+                    room_npcs = inhabitants(world_state, c_room)
             except Exception:
                 pass
         comp_ids = {
@@ -271,6 +289,10 @@ def build_system_prompt_tiers(
                 g_info = static_npcs.get(rn_str) or next((v for k, v in static_npcs.items() if isinstance(v, dict) and v.get("name") == rn_str), None)
             disp_name = g_info.get("name", rn_str) if isinstance(g_info, dict) else rn_str
             p_str = f" — {g_info.get('role', '')}: {g_info.get('persona_seed', '')}" if g_info else ""
+            from state.social import memories
+            history = memories(world_state, rn_str)
+            if history:
+                p_str += " [Past interactions: " + "; ".join(history) + ". Let these guide trust, do not replay.]"
             n_secret = g_info.get("secret", "") if isinstance(g_info, dict) else ""
             if n_secret:
                 if rel_val >= 15:
@@ -281,6 +303,7 @@ def build_system_prompt_tiers(
 
         raw_scene_npcs = world_state.get("scene_npcs")
         if isinstance(raw_scene_npcs, list):
+            raw_scene_npcs = [n for n in raw_scene_npcs if present(world_state, n)]
             scene_set = {str(n) for n in raw_scene_npcs if n}
             scene_lines = [_format_npc_line(rn) for rn in raw_scene_npcs if rn and str(rn) not in comp_ids]
             other_lines = [

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
   apiClient,
@@ -10,6 +10,8 @@ import {
   CombatVictoryDTO,
   DeathSaveRollDTO,
 } from '../api/client';
+import { rollVerdict } from '../components/combat/rollVerdict';
+import { GuidedCombat } from '../components/combat/GuidedCombat';
 import { ActionChips } from '../components/combat/ActionChips';
 import { BattlemapGrid } from '../components/combat/BattlemapGrid';
 import { CombatActionPanel } from '../components/combat/CombatActionPanel';
@@ -29,11 +31,15 @@ export function CombatPage() {
   const { session, setSession, setSceneState, initializing } = useGame();
 
   const [combat, setCombat] = useState<CombatStateDTO | null>(null);
+  const storyRequest = useRef<{ key: string; result: ReturnType<typeof apiClient.battleGuide> } | null>(null);
+  const [narrate, setNarrate] = useState(true);
+  const [guided, setGuided] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
+  const [recipientId, setRecipientId] = useState('player');
   const [selectedActorId, setSelectedActorId] = useState<string>('player');
   const [endTurnConfirmOpen, setEndTurnConfirmOpen] = useState(false);
 
@@ -52,7 +58,7 @@ export function CombatPage() {
     const living = nextCombat.enemies.filter((e) => !e.downed);
     setSelectedTargetId((prev) => {
       if (prev && living.some((e) => e.id === prev)) return prev;
-      return living[0]?.id ?? null;
+      return nextCombat.guide?.nearest_id ?? living[0]?.id ?? null;
     });
   }, []);
 
@@ -101,10 +107,10 @@ export function CombatPage() {
         setDiceOverlayOpen(true);
         // Avoid duplicating the same roll message above CombatRollBanner
         setToast(null);
-      } else if (res.message_th) {
+      } else {
         setLastCombatRoll(null);
         setDiceOverlayOpen(false);
-        setToast(res.message_th);
+        setToast(res.message_th || null);
       }
       if (res.combat_ended) {
         if (res.outcome === 'player_victory' && res.victory) {
@@ -136,7 +142,7 @@ export function CombatPage() {
     const usesDie =
       req.action_type === 'attack' ||
       req.action_type === 'weapon_action' ||
-      req.action_type === 'shove';
+      req.action_type === 'shove' || req.tactic_id === 'rope';
     if (usesDie) {
       setLastCombatRoll(null);
       setRollingAttack(true);
@@ -322,10 +328,26 @@ export function CombatPage() {
 
   const isDowned = combat.player_hp_current <= 0;
   const hasLivingAllies = combat.allies.some((a) => !a.downed);
+  const recipient = { id: recipientId, select: setRecipientId };
+  const simple = guided && !isDowned && combat.guide && combat.battlemap;
 
   return (
     <div className="combat-page">
       <div className="combat-container">
+        {simple && combat.guide && combat.battlemap ? (
+          <GuidedCombat
+            recipient={recipient}
+            combat={combat} guide={combat.guide} map={combat.battlemap}
+            actorId={selectedActorId} targetId={selectedTargetId}
+            pickActor={setSelectedActorId} pickTarget={setSelectedTargetId}
+            busy={busy || diceOverlayOpen} onAction={handleAction} onMove={handleMoveTile}
+            onAlly={handleCompanionAction} onEnd={handleEndTurnClick}
+            onDetail={() => setGuided(false)} error={errorMsg} toast={toast}
+            roll={lastCombatRoll} storyRequest={storyRequest} narrate={narrate} setNarrate={setNarrate}
+          />
+        ) : (
+          <>
+        {!isDowned && combat.guide && <button type="button" className="btn-ghost btn-sm" onClick={() => setGuided(true)}>กลับไปโหมดเล่นง่าย</button>}
         <TurnOrderBar round={combat.round} turnOrder={combat.turn_order} />
 
         {/* Surface / Smoke / Hazard banners (only when genuinely active) */}
@@ -402,6 +424,8 @@ export function CombatPage() {
               reachableOverride={ctrlAlly ? combat.battlemap.companion_reachable?.[ctrlAlly.id] ?? [] : undefined}
               movementRemainingOverride={ctrlAlly ? ctrlAlly.movement_ft ?? 30 : undefined}
               activeActorLabel={ctrlAlly ? ctrlAlly.name : undefined}
+              actorId={selectedActorId}
+              onActor={isDowned ? undefined : setSelectedActorId}
             />
           );
         })()}
@@ -455,13 +479,7 @@ export function CombatPage() {
                   ? 'กำลังทอย d20...'
                   : lastCombatRoll
                     ? `${lastCombatRoll.label} · ${
-                        lastCombatRoll.critical
-                          ? 'คริติคอล!'
-                          : lastCombatRoll.fumble
-                            ? 'Natural 1 · พลาด'
-                            : lastCombatRoll.success
-                              ? 'โดน!'
-                              : 'พลาด'
+                        rollVerdict(lastCombatRoll)
                       }`
                     : ''}
               </div>
@@ -495,6 +513,7 @@ export function CombatPage() {
             />
             {hasLivingAllies && (
               <CombatActionPanel
+                recipient={recipient}
                 combat={combat}
                 selectedTargetId={selectedTargetId}
                 selectedActorId={selectedActorId}
@@ -509,6 +528,7 @@ export function CombatPage() {
           </>
         ) : (
           <CombatActionPanel
+            recipient={recipient}
             combat={combat}
             selectedTargetId={selectedTargetId}
             selectedActorId={selectedActorId}
@@ -518,6 +538,8 @@ export function CombatPage() {
             onCompanionAction={handleCompanionAction}
             onEndTurnClick={handleEndTurnClick}
           />
+        )}
+          </>
         )}
       </div>
 

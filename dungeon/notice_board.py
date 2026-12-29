@@ -239,6 +239,7 @@ def refresh_notice_board(
 
     nb["last_refreshed_day"] = current_day
     nb["refresh_count"] = refresh_count
+    entries = [e for e in prev_entries if isinstance(e, dict) and e.get("status") == "accepted"] + entries
     nb["entries"] = entries
 
     _sync_board_to_town_rooms(world_state, entries)
@@ -377,6 +378,10 @@ def accept_notice_board_quest(
 
     if target.get("status") != "available":
         return {"success": False, "message": "ภารกิจนี้ถูกรับหรือจบแล้ว"}
+    from dungeon.calendar_events import day, DURATIONS
+    duration = DURATIONS.get(target.get("type"))
+    if duration:
+        target["due_day"] = day(world_state) + duration - 1
     target["status"] = "accepted"
 
     ql = world_state.setdefault("quest_log", {"main": [], "side": []})
@@ -387,6 +392,8 @@ def accept_notice_board_quest(
             "title": target["title"],
             "status": "active",
             "description": target["description"],
+            "board_contract": True,
+            "due_day": target.get("due_day"),
             "type": target.get("type", "side"),
             "target_room_id": target.get("target_room_id"),
             "target_monster": target.get("target_monster"),
@@ -404,14 +411,19 @@ def complete_notice_board_quest(
     world_state: Dict[str, Any],
     quest_id: str,
     character_state: Optional[Dict[str, Any]] = None,
+    ending: str = "claim",
 ) -> Dict[str, Any]:
     """Complete an accepted notice board quest, granting reward and updating quest log."""
+    from dungeon.calendar_events import update_calendar
+    update_calendar(world_state)
     nb = world_state.get("notice_board", {})
     entries = nb.get("entries", [])
     target = next((q for q in entries if q.get("id") == quest_id), None)
     if not target:
         return {"success": False, "message": f"Quest '{quest_id}' not found."}
 
+    if ending not in ("claim", "donate") or (ending == "donate" and not target.get("reward_gold")):
+        return {"success": False, "message": "เลือกผลลัพธ์นี้ไม่ได้"}
     if target.get("status") != "accepted" or target.get("type") not in ("bounty", "delivery"):
         return {"success": False, "message": "ยังส่งภารกิจนี้ไม่ได้"}
     if target.get("type") == "bounty":
@@ -425,7 +437,8 @@ def complete_notice_board_quest(
             inv = character_state.get("inventory", [])
             has_item = False
             for it in inv:
-                if isinstance(it, dict) and it.get("item_id") == item_id:
+                if (isinstance(it, dict) and it.get("item_id") == item_id
+                        and not it.get("equipped") and it.get("quantity", 1) > 0):
                     if it.get("quantity", 1) > 1:
                         it["quantity"] -= 1
                     else:
@@ -455,9 +468,24 @@ def complete_notice_board_quest(
             reward += pacifist_bonus
             xp_bonus = 50
 
-    if character_state is not None and reward > 0:
+    from dungeon.calendar_events import day, _record
+    from state.social import remember
+    target["ending"] = ending
+    if ending == "donate":
+        world_state["relief_until"] = max(day(world_state), world_state.get("relief_until", 0)) + 2
+        outcome = f"บริจาค {reward} G เข้ากองทุนชุมชน · ร้านค้าลด 10% ถึงเช้าวันที่ {world_state['relief_until']}"
+        reward = 0
+    else:
+        outcome = f"รับค่าจ้าง {reward} G"
+    target["outcome"] = outcome
+    _record(world_state, f"{target['title']} · {outcome}")
+    recipient = target.get("target_npc") if target["type"] == "delivery" else "captain_valdis"
+    if recipient:
+        remember(world_state, recipient, "help", str(target["title"])[:60])
+    if character_state is not None:
         import state_manager
-        state_manager.add_currency(character_state, gp=reward)
+        if reward > 0:
+            state_manager.add_currency(character_state, gp=reward)
         if xp_bonus > 0:
             state_manager.award_xp(xp_bonus, character_state)
             while state_manager.check_level_up(character_state):
@@ -468,6 +496,7 @@ def complete_notice_board_quest(
     for q in ql.get("side", []):
         if q.get("id") == quest_id:
             q["status"] = "completed"
+            q.update(ending=ending, outcome=outcome)
             for obj in q.get("objectives", []):
                 obj["done"] = True
 
@@ -481,9 +510,10 @@ def complete_notice_board_quest(
     return {
         "success": True,
         "reward_gold": reward,
+        "outcome": outcome,
         "pacifist_bonus": pacifist_bonus,
         "xp_bonus": xp_bonus,
-        "message": f"Completed quest: {target['title']}! Received {reward} GP reward{pac_note}.",
+        "message": f"{target['title']} · {outcome}" + (f" · +{xp_bonus} XP" if xp_bonus else ""),
     }
 
 

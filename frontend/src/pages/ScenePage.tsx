@@ -1,3 +1,4 @@
+import { gameLabel } from '../gameLabels';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
@@ -17,9 +18,11 @@ import { useGame } from '../context/GameContext';
 
 const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
 
+const CHOICES_KEY = 'dnd.scene.showChoices';
+
 export function ScenePage() {
   const navigate = useNavigate();
-  const { session, setSession, sceneState, setSceneState, refreshSceneState, initializing } = useGame();
+  const { session, setSession, sceneState, setSceneState, refreshSceneState, initializing, openDrawer, drawerOpen } = useGame();
 
   const [runStatus, setRunStatus] = useState<SceneRunStatus>('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -27,11 +30,25 @@ export function ScenePage() {
   const [streamingText, setStreamingText] = useState('');
   const [errorInfo, setErrorInfo] = useState<SseErrorInfo | null>(null);
   const [composerText, setComposerText] = useState('');
+  const [fullHistory, setFullHistory] = useState(false);
   const [recapOpen, setRecapOpen] = useState(false);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [rollModalOpen, setRollModalOpen] = useState(false);
+  const [showChoices, setShowChoices] = useState(() => {
+    try { return localStorage.getItem(CHOICES_KEY) === 'yes'; } catch { return false; }
+  });
+  const toggleChoices = () => {
+    const next = !showChoices;
+    setShowChoices(next);
+    try { localStorage.setItem(CHOICES_KEY, next ? 'yes' : 'no'); } catch { /* Session only */ }
+    if (next) requestAnimationFrame(() =>
+      scrollAreaRef.current?.querySelector('.choices-section')?.scrollIntoView({block: 'start'}));
+  };
   const [preparedCheck, setPreparedCheck] = useState<PrepareCheckResponse | null>(null);
+  const restoredRoll = sceneState?.pending_check ?? null;
+  const rollModalOpen = !!preparedCheck || !!restoredRoll;
+  const turnPending = !!(sceneState?.pending_narration || sceneState?.pending_state_extraction || rollModalOpen);
+  const preparing = useRef(false);
   const [whisperOpen, setWhisperOpen] = useState(false);
   const [whisperMessages, setWhisperMessages] = useState<AskDmHistoryItem[]>([]);
   const [undoConfirmOpen, setUndoConfirmOpen] = useState(false);
@@ -44,11 +61,22 @@ export function ScenePage() {
   const autoNarratedKeyRef = useRef<string | null>(null);
   const logLen = sceneState?.narrative_log?.length ?? 0;
 
-  useEffect(() => {
-    const el = scrollAreaRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [logLen, streamingText]);
+  const streaming = Boolean(streamingText);
+  const jumpToStory = useCallback(() => {
+    const area = scrollAreaRef.current;
+    if (!area) return;
+    const entries = Array.from(area.querySelectorAll<HTMLElement>('.narrative-entry'));
+    const lastUser = entries.map(e => e.classList.contains('narrative-entry--user')).lastIndexOf(true);
+    const entry = streaming || lastUser < 0
+      ? entries[entries.length - 1]
+      : entries[lastUser + 1] ?? entries[lastUser];
+    if (!entry || entry === entries[0]) {
+      area.scrollTop = 0;
+    } else {
+      area.scrollTop += entry.getBoundingClientRect().top - area.getBoundingClientRect().top - 8;
+    }
+  }, [streaming]);
+  useEffect(() => { jumpToStory(); }, [logLen, jumpToStory]);
 
   useEffect(() => {
     if (session?.active) {
@@ -198,22 +226,24 @@ export function ScenePage() {
   const submitActionText = useCallback(
     async (text: string, isFreeform = false) => {
       const clean = text.trim();
-      if (!clean || runStatus !== 'idle') return;
+      if (!clean || runStatus !== 'idle' || turnPending || preparing.current) return;
+      preparing.current = true;
       setToast(null);
       try {
         const prep = await apiClient.prepareCheck(clean, isFreeform);
         if (prep.requires_check && prep.check) {
           setPreparedCheck(prep);
-          setRollModalOpen(true);
           return;
         }
         setComposerText('');
         await startStream('action', clean, false);
       } catch (err) {
         setToast(err instanceof Error ? err.message : 'ส่งการกระทำไม่สำเร็จ');
+      } finally {
+        preparing.current = false;
       }
     },
-    [runStatus, startStream],
+    [runStatus, startStream, turnPending],
   );
 
   const handleChoiceSelect = useCallback(
@@ -226,7 +256,7 @@ export function ScenePage() {
   // Keyboard shortcuts 1 / 2 / 3 (disabled when typing inside input/textarea)
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
-      if (rollModalOpen || undoConfirmOpen || runStatus !== 'idle') return;
+      if (!showChoices || drawerOpen || turnPending || undoConfirmOpen || runStatus !== 'idle') return;
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const choices = sceneState?.choices ?? [];
@@ -236,7 +266,7 @@ export function ScenePage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [rollModalOpen, undoConfirmOpen, runStatus, sceneState?.choices, handleChoiceSelect]);
+  }, [showChoices, drawerOpen, turnPending, undoConfirmOpen, runStatus, sceneState?.choices, handleChoiceSelect]);
 
   const handleConfirmUndo = async () => {
     setUndoConfirmOpen(false);
@@ -317,17 +347,51 @@ export function ScenePage() {
     runStatus === 'error_narration' ||
     runStatus === 'error_state_update';
 
-  const locName = sceneState?.session.location_name || session.location_name;
+  const blockAction = turnPending || runStatus !== 'idle' || undoBusy;
+
+  const locName = gameLabel(sceneState?.session.location_name || session.location_name);
   const isThaiLoc = THAI_CHAR_RE.test(locName);
   const logEntries = sceneState?.narrative_log ?? [];
+  const historyStart = fullHistory ? 0 : Math.max(0, logEntries.length - 4);
   const choices = sceneState?.choices ?? [];
 
+  const invitation = sceneState?.drawer_party?.companions.find(c => c.story?.invitation);
   const showPendingBar = Boolean(sceneState?.pending_narration && runStatus === 'idle');
   const showStatusDock = Boolean(toast || showPendingBar || runStatus !== 'idle');
 
   return (
     <div className="scene-page">
       <div className="scene-container">
+        {sceneState && (sceneState.recap_text || sceneState.recent_events.length > 0 || sceneState.goals.length > 0) && (
+          <section className="recap-bar">
+            <button type="button" className="recap-bar__toggle" aria-expanded={recapOpen}
+              onClick={() => setRecapOpen(v => !v)}>
+              <span>เรื่องล่าสุดและเป้าหมาย {recapOpen ? '▴' : '▾'}</span>
+              {!recapOpen && sceneState.goals.length > 0 && (
+                <span className="resume-lead">{sceneState.goals[0]}</span>
+              )}
+            </button>
+            {recapOpen && <div className="recap-bar__body resume-body">
+              {sceneState.goals.length > 0 && <section>
+                <strong>เป้าหมายถัดไป</strong>
+                {sceneState.goals.map((goal, i) => <div key={i}>{goal}</div>)}
+              </section>}
+              {sceneState.recent_events.length > 0 && <section>
+                <strong>เหตุการณ์ล่าสุด</strong>
+                {sceneState.recent_events.map((event, i) => <div key={i}>{event}</div>)}
+              </section>}
+              {sceneState.recap_text && <section>
+                <strong>บทที่สรุปไว้ก่อนหน้า</strong>
+                <div>{sceneState.recap_text}</div>
+              </section>}
+              <div className="world-notice__actions">
+                <button type="button" className="btn-ghost btn-sm" onClick={() => openDrawer('quests')}>ดูภารกิจทั้งหมด</button>
+                <button type="button" className="btn-ghost btn-sm" onClick={() => openDrawer('codex')}>เปิดบันทึก</button>
+              </div>
+            </div>}
+          </section>
+        )}
+
         <div className="scene-scroll-area" ref={scrollAreaRef}>
           <header className="scene-header">
           <h1 className={`scene-header__title ${isThaiLoc ? '' : 'en-display'}`}>
@@ -353,20 +417,6 @@ export function ScenePage() {
         {sceneState?.last_trap_message && (
           <div className="stream-banner stream-banner--warn" role="status">
             <span>{sceneState.last_trap_message}</span>
-          </div>
-        )}
-
-        {/* RecapBar strictly shown ONLY when real recap_text exists (§9.9) */}
-        {sceneState?.recap_text && (
-          <div className="recap-bar">
-            <button
-              type="button"
-              className="recap-bar__toggle"
-              onClick={() => setRecapOpen((v) => !v)}
-            >
-              <span>สรุปเหตุการณ์ล่าสุด {recapOpen ? '▴' : '▾'}</span>
-            </button>
-            {recapOpen && <p className="recap-bar__body th-prose">{sceneState.recap_text}</p>}
           </div>
         )}
 
@@ -434,8 +484,13 @@ export function ScenePage() {
             </p>
           )}
 
-          {logEntries.map((entry, idx) =>
-            entry.role === 'user' ? (
+          {logEntries.length > 4 && <button type="button" className="link-btn scene-history"
+            aria-expanded={fullHistory} onClick={() => setFullHistory(v => !v)}>
+            {fullHistory ? 'ย่อให้เหลือ 4 ข้อความล่าสุด' : 'อ่านย้อนหลังอีก ' + historyStart + ' ข้อความ'}
+          </button>}
+          {logEntries.slice(historyStart).map((entry, index) => {
+            const idx = historyStart + index;
+            return entry.role === 'user' ? (
               <div key={idx} className="narrative-entry narrative-entry--user">
                 <span className="narrative-entry__speaker">เจ้า · </span>
                 <span>{entry.content}</span>
@@ -455,8 +510,8 @@ export function ScenePage() {
                   </button>
                 </div>
               </div>
-            ),
-          )}
+            );
+          })}
 
           {streamingText && (
             <div className="narrative-entry">
@@ -470,43 +525,90 @@ export function ScenePage() {
             </div>
           )}
 
-          {sceneState && sceneState.npcs_in_room.length > 0 && (
-            <div className="scene-npcs">
-              <span className="scene-npcs__label">ในฉากนี้:</span>
-              {sceneState.npcs_in_room.map((npc) => (
-                <button
-                  key={npc.id}
-                  type="button"
-                  className={`tag-pill ${npc.is_companion ? 'tag-pill--gold' : ''} scene-npc-pill`}
-                  onClick={() => navigate(`/npc/${npc.id}`)}
-                >
-                  {npc.is_companion
-                    ? `${npc.name} · สหาย`
-                    : `${npc.name}${npc.role ? ` · ${npc.role}` : ''}`}
-                </button>
-              ))}
-            </div>
-          )}
-          {sceneState && (sceneState.other_npcs_in_area?.length ?? 0) > 0 && (
-            <div className="scene-npcs scene-npcs--other">
-              <span className="scene-npcs__label">คนอื่นในพื้นที่นี้:</span>
-              {(sceneState.other_npcs_in_area ?? []).map((npc) => (
-                <button
-                  key={npc.id}
-                  type="button"
-                  className="tag-pill scene-npc-pill"
-                  onClick={() => navigate(`/npc/${npc.id}`)}
-                >
-                  {npc.name}
-                  {npc.role ? ` · ${npc.role}` : ''}
-                </button>
-              ))}
-            </div>
-          )}
         </article>
 
+        {invitation?.story && !isBusyOrError && !sceneState?.session.context_flags.is_combat_active &&
+          !sceneState?.session.context_flags.is_captive && !sceneState?.session.context_flags.turn_pending &&
+          <aside className="party-journey">
+            <strong>{invitation.name} อยากคุยด้วย</strong>
+            <p>{invitation.story.invitation}</p>
+            {invitation.story.stage === 'offer' ? <small>เปิดปาร์ตี้เพื่อรับคำชวน</small> :
+              <button type="button" className="btn-ghost btn-sm" onClick={() => navigate('/rest')}>ไปที่กองไฟ ›</button>}
+          </aside>}
         {/* Vertical Choices (D16: never show default 3 padded suggestions when missing) */}
-        <section className="choices-section" aria-label="ตัวเลือกการกระทำ">
+        {sceneState && !sceneState.session.context_flags.is_combat_active && !sceneState.session.context_flags.is_captive && (
+          <section className="scene-explore" aria-label="สำรวจบริเวณนี้">
+            {!!sceneState.due_today?.length && <div className="world-time" role="status">
+              วันสุดท้าย · {sceneState.due_today.join(' / ')}
+            </div>}
+            <details className="scene-more">
+              <summary>สำรวจและพูดคุย · ในฉาก {sceneState.npcs_in_room.length} คน
+                {!!sceneState.other_npcs_in_area?.length && ' · ในพื้นที่อีก ' + sceneState.other_npcs_in_area.length + ' คน'}
+              </summary>
+              {sceneState && sceneState.npcs_in_room.length > 0 && (
+                <div className="scene-npcs">
+                  <span className="scene-npcs__label">ในฉากนี้:</span>
+                  {sceneState.npcs_in_room.map((npc) => (
+                    <button
+                      key={npc.id}
+                      type="button"
+                      className={`tag-pill ${npc.is_companion ? 'tag-pill--gold' : ''} scene-npc-pill`}
+                      onClick={() => navigate(`/npc/${npc.id}`)}
+                    >
+                      {npc.is_companion
+                        ? `${npc.name} · สหาย`
+                        : `${npc.name}${npc.role ? ` · ${npc.role}` : ''}`}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {sceneState && (sceneState.other_npcs_in_area?.length ?? 0) > 0 && (
+                <div className="scene-npcs scene-npcs--other">
+                  <span className="scene-npcs__label">คนอื่นในพื้นที่นี้:</span>
+                  {(sceneState.other_npcs_in_area ?? []).map((npc) => (
+                    <button
+                      key={npc.id}
+                      type="button"
+                      className="tag-pill scene-npc-pill"
+                      onClick={() => navigate(`/npc/${npc.id}`)}
+                    >
+                      {npc.name}
+                      {npc.role ? ` · ${npc.role}` : ''}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="scene-explore__heading">
+                <strong>เส้นทางและเบาะแส</strong>
+                {!!sceneState.exit_labels?.length && <button className="btn-ghost btn-sm"
+                  disabled={isBusyOrError || sceneState.session.context_flags.turn_pending}
+                  onClick={() => navigate('/travel')}>เลือกเส้นทาง ›</button>}
+              </div>
+              {!!sceneState.exit_labels?.length && <div className="scene-explore__routes">
+                {sceneState.exit_labels.join('   /   ')}
+              </div>}
+              {sceneState.patrol_note && <div className="world-time">{sceneState.patrol_note}</div>}
+              {!!sceneState.schedule?.length && <details className="world-details">
+                <summary>ใครอยู่ที่นี่ช่วงไหน</summary>
+                {sceneState.schedule.map(line => <div key={line}>{line}</div>)}
+              </details>}
+              {!!sceneState.world_news?.length && <details className="world-details">
+                <summary>ข่าวล่าสุดจากริเวอร์ไซด์</summary>
+                {[...sceneState.world_news].reverse().map((line, i) => <div key={i}>{line}</div>)}
+              </details>}
+              <div className="scene-explore__clues">
+                {(sceneState.observations?.length ? sceneState.observations : ['สำรวจร่องรอยรอบตัว', 'มองหาสิ่งผิดปกติ']).map(clue =>
+                  <button key={clue} className="btn-ghost btn-sm" disabled={isBusyOrError || sceneState.session.context_flags.turn_pending}
+                    onClick={() => setComposerText(sceneState.observations?.length ? 'ตรวจดู' + clue + 'อย่างละเอียด' : clue)}>
+                    {sceneState.observations?.length ? 'ตรวจดู · ' : ''}{clue}
+                  </button>)}
+              </div>
+              <small>แตะเพื่อเติมคำสั่ง แก้ข้อความได้ก่อนส่ง</small>
+            </details>
+          </section>
+        )}
+        {showChoices && <section className="choices-section" aria-label="ตัวเลือกการกระทำ">
           {runStatus === 'narrating' || runStatus === 'long_wait' || runStatus === 'loading_model' ? (
             <div className="choices-placeholder-grid">
               <div className="choice-skeleton" />
@@ -515,13 +617,14 @@ export function ScenePage() {
             </div>
           ) : choices.length > 0 ? (
             <div className="choices-list">
+              <div className="scene-next">จะทำอะไรต่อ?</div>
               {choices.map((ch) => (
                 <button
                   key={ch.index}
                   type="button"
                   className="choice-card"
-                  disabled={isBusyOrError}
-                  aria-disabled={isBusyOrError}
+                  disabled={blockAction}
+                  aria-disabled={blockAction}
                   onClick={() => handleChoiceSelect(ch)}
                 >
                   <span className="choice-card__num tabular-nums">{ch.index}</span>
@@ -531,7 +634,8 @@ export function ScenePage() {
                         {ch.check.skill_label_th} ({ch.check.stat})
                       </span>
                     )}
-                    <span className="choice-card__text">{ch.text}</span>
+                    <span className="choice-card__text">{ch.check ? ch.text.replace(/^\[[^\]]+\]\s*/, '') || ch.text : ch.text}</span>
+                    {ch.advice && <span className="world-time">{ch.advice}</span>}
                   </span>
                   <span
                     className={`choice-card__badge tabular-nums ${
@@ -540,7 +644,7 @@ export function ScenePage() {
                   >
                     {ch.requires_check && ch.check
                       ? `DC ${ch.check.dc} · ${ch.check.chance_pct}%`
-                      : 'ปลอดภัย'}
+                      : 'ไม่ต้องทอย'}
                   </span>
                 </button>
               ))}
@@ -550,7 +654,7 @@ export function ScenePage() {
               {sceneState?.suggestions_notice || 'ไม่มีตัวเลือกแนะนำ พิมพ์เองได้'}
             </div>
           )}
-        </section>
+        </section>}
         </div>
 
         {/* Pinned status, error, toast, and pending-turn banners */}
@@ -613,13 +717,18 @@ export function ScenePage() {
 
         {/* Always-visible quick controls right above composer */}
         <div className="scene-quick-bar">
+          <button type="button" className="scene-tool-btn" onClick={jumpToStory}>เรื่องล่าสุด</button>
+          <button type="button" className="scene-tool-btn" aria-expanded={showChoices}
+            onClick={toggleChoices}>
+            {showChoices ? 'ซ่อนตัวเลือก' : 'แสดงตัวเลือก'}
+          </button>
           <button
             type="button"
             className={`scene-tool-btn ${whisperOpen ? 'scene-tool-btn--active' : ''}`}
             aria-expanded={whisperOpen}
             onClick={() => setWhisperOpen((v) => !v)}
           >
-            ถาม DM (Hint)
+            ถาม DM
           </button>
           <button
             type="button"
@@ -648,18 +757,19 @@ export function ScenePage() {
             type="text"
             className="action-composer__input"
             placeholder={
-              isBusyOrError
+              turnPending && runStatus === 'idle' ? 'จบเทิร์นที่ค้างก่อนเริ่มคำสั่งใหม่' :
+              blockAction
                 ? 'รอ DM ดำเนินการให้เสร็จก่อน...'
                 : 'พิมพ์สิ่งที่คุณต้องการทำหรือพูด...'
             }
             value={composerText}
-            disabled={isBusyOrError}
+            disabled={blockAction}
             onChange={(e) => setComposerText(e.target.value)}
           />
           <button
             type="submit"
             className="btn-gold"
-            disabled={isBusyOrError || !composerText.trim()}
+            disabled={blockAction || !composerText.trim()}
           >
             ส่ง
           </button>
@@ -683,22 +793,20 @@ export function ScenePage() {
         onConfirm={() => void handleConfirmUndo()}
       />
 
-      <RollModal
-        open={rollModalOpen}
+      {rollModalOpen && <RollModal
+        restored={restoredRoll}
         prepared={preparedCheck}
         onCancel={() => {
-          setRollModalOpen(false);
           setPreparedCheck(null);
         }}
         onConfirmed={(nextState, actionText) => {
-          setRollModalOpen(false);
           setPreparedCheck(null);
           setSceneState(nextState);
           setSession(nextState.session);
           setComposerText('');
           void startStream('action', actionText, true);
         }}
-      />
+      />}
     </div>
   );
 }

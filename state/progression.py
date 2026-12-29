@@ -602,41 +602,15 @@ def handle_period_change(
     """
     Spec Section 22d:
     Called when advance_time() triggers period_changed == True.
-    If player is outside town, consumes 1 ration item. If none available, applies 'exhausted'.
+    If player is outside town, consumes a party meal. If insufficient, applies 'exhausted'.
     """
     import dungeon_manager
     current_room = dungeon_manager.get_current_room(world_state)
     if current_room and current_room.get("type") == "town":
         return True, "In town — no rations consumed."
 
-    catalog = _get_item_catalog()
-    inventory = character_state.get("inventory", [])
-    ration_item = None
-    for item in inventory:
-        if isinstance(item, dict):
-            item_id = item.get("item_id")
-            info = catalog.get(item_id, {})
-            if info.get("type") == "ration" and item.get("quantity", 0) > 0:
-                ration_item = item
-                break
-
-    active_conditions = character_state.setdefault("active_conditions", [])
-
-    if ration_item:
-        qty = ration_item.get("quantity", 1)
-        if qty > 1:
-            ration_item["quantity"] = qty - 1
-        else:
-            inventory.remove(ration_item)
-        if "exhausted" in active_conditions:
-            active_conditions.remove("exhausted")
-            logger.debug("Consumed ration — removed exhausted condition.")
-        return True, "Consumed a ration."
-    else:
-        if "exhausted" not in active_conditions:
-            active_conditions.append("exhausted")
-            logger.debug("No rations — applied exhausted condition.")
-        return False, "Out of rations! You are now exhausted."
+    from state.camp import eat
+    return eat(character_state, world_state)
 
 
 def long_rest(
@@ -652,6 +626,11 @@ def long_rest(
     gt["period"] = "morning"
     gt["day"] = gt.get("day", 1) + 1
     gt["steps_since_period_start"] = 0
+    from dungeon.calendar_events import update_calendar
+    from dungeon.notice_board import refresh_notice_board
+    update_calendar(world_state)
+    if (world_state.get("notice_board") or {}).get("entries") is not None:
+        refresh_notice_board(world_state)
 
     hp = character_state.setdefault("hp", {"current": 10, "max": 10})
     hp["current"] = hp.get("max", 10)
@@ -661,6 +640,7 @@ def long_rest(
         active_conditions.remove("exhausted")
 
     import state_manager
+    handle_period_change(world_state, character_state)
     state_manager.tick_food_spoilage(character_state, days=1)
 
     character_state["weapon_actions_available"] = True
@@ -743,8 +723,13 @@ def perform_short_rest(
     if world_state:
         import dungeon_manager
         import state_manager
-        dungeon_manager.advance_time(world_state, steps=1, character_state=character_state)
+        elapsed = dungeon_manager.advance_time(world_state, steps=1, character_state=character_state)
+        if elapsed.get("period_changed"):
+            handle_period_change(world_state, character_state)
         for comp in world_state.get("party", {}).get("companions", []):
+            hp = comp.get("hp") or {}
+            if hp.get("max") and hp.get("current", 0) > 0:
+                hp["current"] = min(hp["max"], hp["current"] + max(1, hp["max"] // 2))
             cid = comp.get("id") or comp.get("name")
             if cid:
                 c_app = state_manager.get_companion_approval(world_state, cid)

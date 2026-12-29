@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { apiClient, DrawerPartyDTO, SceneStateDTO } from '../../api/client';
+import { apiClient, DrawerPartyDTO, PartyStoryAction, SceneStateDTO } from '../../api/client';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 
 interface PartyTabProps {
@@ -16,6 +16,18 @@ export function PartyTab({ party, onTalk, onStateUpdated, onNotice }: PartyTabPr
 
   const giveableGear = party.giveable_gear ?? [];
   const confirmTarget = party.companions.find((c) => c.id === confirmId) ?? null;
+
+  const chooseStory = async (id: string, action: PartyStoryAction) => {
+    setBusyId(id);
+    try {
+      const res = await apiClient.choosePartyStory(id, action);
+      onStateUpdated(res.state, res.message);
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : 'ยังเลือกไม่ได้ในขณะนี้');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleEquip = async (compId: string) => {
     const itemId = selectedGear[compId] || giveableGear[0]?.item_id;
@@ -148,6 +160,32 @@ export function PartyTab({ party, onTalk, onStateUpdated, onNotice }: PartyTabPr
                   </span>
                 </div>
 
+                {comp.story && <section className="party-journey">
+                  <div className="party-journey__top">
+                    <strong>{comp.story.stage === 'locked' ? 'เรื่องส่วนตัว' : comp.story.title}</strong>
+                    <span>{comp.story.temperament} · {({ companions: 'เพื่อนร่วมทาง', friendship: 'เพื่อนสนิท', romance: 'คนรัก' })[comp.story.relationship]}</span>
+                  </div>
+                  <p>{comp.story.text}</p>
+                  {comp.story.stage === 'offer' && <button type="button" className="btn-gold btn-sm"
+                    disabled={!!busyId || comp.hp_current <= 0 || !comp.can_dismiss}
+                    onClick={() => void chooseStory(comp.id, 'accept')}>รับคำชวน</button>}
+                  {comp.story.stage === 'camp' && <small>เปิดเมนูพัก แล้วเลือกคุยรอบกองไฟ</small>}
+                  {comp.story.stage === 'done' && <div className="party-journey__actions">
+                    {comp.story.relationship !== 'friendship' && <button type="button" className="btn-ghost btn-sm"
+                      disabled={!!busyId || comp.hp_current <= 0 || !comp.can_dismiss}
+                      onClick={() => void chooseStory(comp.id, 'friendship')}>
+                      {comp.story.relationship === 'romance' ? 'กลับมาเป็นเพื่อนสนิท' : 'เป็นเพื่อนสนิท'}</button>}
+                    {comp.story.relationship !== 'romance' && (comp.story.can_romance ?
+                      <button type="button" className="btn-ghost btn-sm" disabled={!!busyId || comp.hp_current <= 0 || !comp.can_dismiss}
+                        onClick={() => void chooseStory(comp.id, 'romance')}>ตกลงคบหา</button> :
+                      <small>คบหาได้เมื่อสนิท 90</small>)}
+                  </div>}
+                </section>}
+
+                {!!comp.memories?.length && <details className="party-card__persona th-prose">
+                  <summary>เรื่องที่ยังจำได้ ({comp.memories.length})</summary>
+                  {comp.memories.map(m => <p key={m}>“{m}”</p>)}
+                </details>}
                 {comp.persona_seed && (
                   <p className="party-card__persona th-prose">{comp.persona_seed}</p>
                 )}

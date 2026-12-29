@@ -87,6 +87,7 @@ def roll_dice(dice_str: str) -> int:
 # ── Re-export from combat/ submodules ─────────────────────────────────────────
 
 from combat.conditions import (
+    reaction_available,
     CONDITIONS,
     CONDITION_EFFECTS,
     VALID_SURFACES,
@@ -99,6 +100,7 @@ from combat.conditions import (
     tick_conditions,
     tick_surface,
     trigger_lightning_surface_reaction,
+    shock_water_tiles,
 )
 
 from combat.actions import (
@@ -111,6 +113,8 @@ from combat.actions import (
     resolve_weapon_action,
 )
 
+from combat.attack_rules import requires_spell_touch
+from combat.tactics import battle_guide, preview_push, touch_walk_costs, use_tactic
 from combat.engine import (
     BOSS_PHASE_CONFIGS,
     _HIT_TEMPLATES,

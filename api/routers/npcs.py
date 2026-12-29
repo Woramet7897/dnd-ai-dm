@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
 import state_manager
-from api.routers.scene import _require_session, _stream_turn_events, _summarize_after_turn
+from api.routers.scene import _require_free_turn, _require_session, _stream_turn_events, _summarize_after_turn, _turn_transition
 from api.schemas import (
     NpcPageStateDTO,
     NpcPartyActionResponse,
@@ -32,13 +32,18 @@ import character_creator
 router = APIRouter(prefix="/api/npcs", tags=["npcs"])
 
 
+def _require_present(world, npc_id):
+    from dungeon.calendar_events import present
+    if not present(world, npc_id):
+        raise HTTPException(409, "ตอนนี้ NPC ไม่ได้อยู่ที่นี่ ดูตารางเวลาในหน้าฉาก")
+
+
 def _persist(char_name: str, player, world) -> None:
     cs = world.get("combat_state")
     player_c = cs.get("player_combatant") if isinstance(cs, dict) else None
     saved_ref = player_c.pop("_player_state", None) if isinstance(player_c, dict) else None
     try:
-        state_manager.save_world(char_name, world)
-        state_manager.save_character(char_name, player)
+        state_manager.save_game_pair(char_name, player, world)
     finally:
         if isinstance(player_c, dict) and saved_ref is not None:
             player_c["_player_state"] = saved_ref
@@ -47,6 +52,7 @@ def _persist(char_name: str, player, world) -> None:
 @router.get("/{npc_id}", response_model=NpcPageStateDTO)
 def get_npc_page(npc_id: str) -> NpcPageStateDTO:
     char_name, player, world = _require_session()
+    _require_present(world, npc_id)
     dto = serialize_npc_page_state(npc_id, char_name, player, world)
     if dto is None:
         raise HTTPException(status_code=404, detail=f"ไม่พบ NPC '{npc_id}'")
@@ -54,8 +60,10 @@ def get_npc_page(npc_id: str) -> NpcPageStateDTO:
 
 
 @router.post("/{npc_id}/talk")
+@_turn_transition
 def talk_to_npc(npc_id: str, req: NpcTalkRequest) -> StreamingResponse:
     char_name, player, world = _require_session()
+    _require_present(world, npc_id)
     npc_data = _resolve_npc_dict(npc_id, world)
     if npc_data is None:
         raise HTTPException(status_code=404, detail=f"ไม่พบ NPC '{npc_id}'")
@@ -66,13 +74,15 @@ def talk_to_npc(npc_id: str, req: NpcTalkRequest) -> StreamingResponse:
 
     npc_name = str(npc_data.get("name") or npc_id.replace("_", " ").title())
     framed_input = f"พูดคุยกับ {npc_name}: {msg}"
-    if world.get("pending_state_extraction"):
-        raise HTTPException(status_code=409, detail="กรุณาอัปเดตสถานะที่ค้างในหน้าฉากก่อน")
-    if world.get("pending_check"):
-        raise HTTPException(status_code=409, detail="กรุณายืนยันผลทอยในหน้าฉากก่อน")
+    _require_free_turn(world)
+    # Direct dialogue brings the addressed resident into the current scene.
+    scene = world.get("scene_npcs")
+    if not isinstance(scene, list) or npc_id not in scene:
+        world["scene_npcs"] = [*(scene if isinstance(scene, list) else []), npc_id]
     state_manager.confirm_pending_action(char_name, player, world, action_text=framed_input, save=True)
     return StreamingResponse(
-        _stream_turn_events(char_name, player, world, user_input=framed_input),
+        _stream_turn_events(char_name, player, world, user_input=framed_input,
+                            pending=world["pending_narration"]),
         media_type="text/event-stream",
         background=BackgroundTask(_summarize_after_turn, char_name, player, world),
         headers={
@@ -90,6 +100,7 @@ def pickpocket_npc(npc_id: str, req: PickpocketRequest) -> PickpocketResponse:
     if isinstance(world.get("combat_state"), dict) and world["combat_state"].get("status") == "active":
         raise HTTPException(status_code=400, detail="ไม่สามารถล้วงกระเป๋าขณะต่อสู้ได้")
 
+    _require_present(world, npc_id)
     npc_source = _resolve_npc_dict(npc_id, world)
     if npc_source is None:
         raise HTTPException(status_code=404, detail=f"ไม่พบ NPC '{npc_id}'")
@@ -129,6 +140,8 @@ def pickpocket_npc(npc_id: str, req: PickpocketRequest) -> PickpocketResponse:
         stolen_name = "ถุงทอง" if item_id == "gold" else _item_display_name(item_id, item_cat)
         msg_th = f"ล้วงกระเป๋า {npc_name} สำเร็จ! ได้รับ {stolen_name} (ทอย {raw_roll}{mod:+d} = {total} vs DC {dc})"
     else:
+        from state.social import remember
+        remember(world, npc_id, "theft")
         b_added = int(pp_res.get("bounty_added", 0) or 0)
         msg_th = f"ถูกจับได้ขณะล้วงกระเป๋า {npc_name}! ค่าหัวเพิ่ม +{b_added} G (รวม {int(pp_res.get('bounty', 0))} G)"
 
@@ -165,13 +178,14 @@ def recruit_npc_to_party(npc_id: str) -> NpcPartyActionResponse:
     if isinstance(world.get("combat_state"), dict) and world["combat_state"].get("status") == "active":
         raise HTTPException(status_code=400, detail="ไม่สามารถชวนเข้าปาร์ตี้ขณะต่อสู้ได้")
 
+    _require_present(world, npc_id)
     npc_source = _resolve_npc_dict(npc_id, world)
     if npc_source is None:
         raise HTTPException(status_code=404, detail=f"ไม่พบ NPC '{npc_id}'")
 
     from state.companions import prepare_recruit
     comp_data = prepare_recruit(npc_id, npc_source)
-    res = state_manager.recruit_companion(comp_data, world)
+    res = state_manager.recruit_companion(comp_data, world, player_level=int(player.get("level") or 1))
     status = res.get("status")
     if status == "party_full":
         raise HTTPException(

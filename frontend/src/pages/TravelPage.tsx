@@ -1,3 +1,4 @@
+import { gameLabel } from '../gameLabels';
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { apiClient, TravelExitDTO, TravelStateDTO } from '../api/client';
@@ -35,12 +36,13 @@ export function TravelPage() {
     }
   }, [session?.active, loadTravel]);
 
-  const executeMove = async (direction: string) => {
+  const event = pendingExit?.encounter;
+  const executeMove = async (direction: string, choice = 'pass') => {
     setPendingExit(null);
     setBusy(true);
     setErrorMsg(null);
     try {
-      const res = await apiClient.moveTravel(direction);
+      const res = await apiClient.moveTravel(direction, event?.id, choice);
       setSceneState(res.state);
       setSession(res.state.session);
       setTravel(res.travel);
@@ -86,7 +88,7 @@ export function TravelPage() {
   }
 
   if (!travel) {
-    return null;
+    return <div className="page-wrap" role="alert">{errorMsg}<button className="btn-ghost" onClick={loadTravel}>ลองอีกครั้ง</button></div>;
   }
 
   return (
@@ -96,7 +98,7 @@ export function TravelPage() {
           <div>
             <h1 className="page-title">เดินทาง</h1>
             <div className="page-subtitle">
-              เลือกเส้นทาง · ทุกเส้นทางใช้เวลา 1 ขั้น · ตอนนี้อยู่ที่ {travel.current_room_name} ({travel.current_room_type_th})
+              จาก {gameLabel(travel.current_room_name)} ({travel.current_room_type_th})
             </div>
           </div>
           <span className="tag-pill">
@@ -124,14 +126,22 @@ export function TravelPage() {
         )}
 
         {travel.world_map && travel.world_map.nodes.length > 0 && (
-          <WorldNodeMap
+          <details className="rule-note">
+            <summary>ดูแผนที่และเลือกเส้นทาง</summary>
+            <WorldNodeMap
             worldMap={travel.world_map}
             canTravel={travel.can_travel}
             busy={busy}
             onSelectDirection={handleDirectionSelect}
-          />
+            />
+          </details>
         )}
 
+        <div className="route-time">
+          <strong>ทุกเส้นทาง · 1 พื้นที่ถัดไป</strong>
+          <span>ใช้เวลา 1 ขั้น → ถึง{travel.arrival_th}</span>
+        </div>
+        {!travel.exits.length && <div className="empty-box">ไม่มีเส้นทางออกจากที่นี่</div>}
         <div className="travel-exits-list">
           {travel.exits.map((exit) => (
             <button
@@ -144,7 +154,7 @@ export function TravelPage() {
             >
               <span className="travel-exit-card__dir">{exit.direction_th}</span>
               <div className="travel-exit-card__body">
-                <div className="travel-exit-card__name">{exit.room_name}</div>
+                <div className="travel-exit-card__name">{gameLabel(exit.room_name)}</div>
                 <div className="travel-exit-card__type">
                   {exit.room_type_th}
                   {exit.is_visited ? ' · เคยไปมาแล้ว' : ' · พื้นที่ใหม่'}
@@ -155,8 +165,10 @@ export function TravelPage() {
                   exit.is_safe || exit.is_cleared ? 'tag-pill--safe' : 'tag-pill--danger'
                 }`}
               >
-                {exit.is_safe ? 'ปลอดภัย' : exit.is_cleared ? 'เคลียร์แล้ว' : 'ยังไม่เคลียร์'}
+                {exit.is_safe ? 'ปลอดภัย' : exit.is_cleared ? 'ปราบศัตรูแล้ว' : 'อาจพบศัตรู'}
               </span>
+              {exit.encounter && <span className="travel-exit-card__meal">ระหว่างทาง · {exit.encounter.title}</span>}
+              <span className="travel-exit-card__meal">{exit.meal_note || 'ไม่ใช้เสบียงระหว่างทาง'}</span>
             </button>
           ))}
         </div>
@@ -172,7 +184,7 @@ export function TravelPage() {
                 className={`tag-pill ${area.is_current ? 'tag-pill--gold' : ''}`}
                 title={area.room_type_th}
               >
-                {area.room_name}
+                {gameLabel(area.room_name)}
                 {area.is_current ? ' (ที่นี่)' : ''}
               </span>
             ))}
@@ -182,16 +194,32 @@ export function TravelPage() {
 
       <ConfirmDialog
         open={Boolean(pendingExit)}
-        title={`เดินทางไป ${pendingExit?.room_name ?? ''}?`}
-        description={`${pendingExit?.room_type_th ?? ''} · ยังไม่เคลียร์ · ใช้เวลา 1 ขั้น`}
+        title={`เดินทางไป ${gameLabel(pendingExit?.room_name ?? '')}?`}
+        description={[
+          pendingExit?.room_type_th,
+          pendingExit?.is_safe ? 'ปลอดภัย' : pendingExit?.is_cleared ? 'ปราบศัตรูแล้ว' : 'อาจพบศัตรู',
+          'ใช้เวลา 1 ขั้น → ถึง' + travel.arrival_th,
+          pendingExit?.meal_note,
+        ].filter(Boolean).join(' · ')}
         cancelLabel="ยกเลิก"
-        confirmLabel="เดินทาง"
+        confirmLabel={event ? 'เดินทางผ่านไป' : 'เดินทาง'}
         confirmVariant="gold"
         safeDefault="cancel"
         busy={busy}
         onCancel={() => setPendingExit(null)}
         onConfirm={() => pendingExit && void executeMove(pendingExit.direction)}
-      />
+      >
+        {event && pendingExit && <section className="road-choice">
+          <strong>{event.title}</strong>
+          <div>{event.text}</div>
+          {event.advice.map(line => <div className="road-choice__voice" key={line}>{line}</div>)}
+          <small>เลือกแล้วจะเดินทางทันที · พบเหตุการณ์ได้วันละครั้ง</small>
+          {(['assist', 'trade'] as const).map(choice =>
+            <button type="button" key={choice} className="btn-ghost" disabled={busy}
+              onClick={() => void executeMove(pendingExit.direction, choice)}>{event[choice]}</button>
+          )}
+        </section>}
+      </ConfirmDialog>
     </div>
   );
 }

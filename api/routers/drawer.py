@@ -10,6 +10,7 @@ from api.schemas import (
     DrawerActionResponse,
     InventoryItemRequest,
     PartyDismissRequest,
+    PartyStoryRequest,
     PartyEquipRequest,
     PartyUnequipRequest,
 )
@@ -27,8 +28,7 @@ def _require_session():
 
 
 def _persist(char_name: str, player, world) -> None:
-    state_manager.save_character(char_name, player)
-    state_manager.save_world(char_name, world)
+    state_manager.save_game_pair(char_name, player, world)
 
 
 @router.post("/inventory/equip", response_model=DrawerActionResponse)
@@ -123,9 +123,19 @@ def cast_drawer_spell(req: CastSpellRequest) -> DrawerActionResponse:
     if req.spell_id not in (player.get("known_spells") or []):
         raise HTTPException(status_code=400, detail="ตัวละครยังไม่รู้จักเวทนี้")
 
+    if (world.get("combat_state") or {}).get("status") == "active":
+        raise HTTPException(400, "ใช้เมนูเวทในสนามรบ")
+    target = player
+    if req.target_id and req.target_id != "player":
+        if spell.get("type") != "heal" or spell.get("target_type") not in ("single_ally", "self_or_ally"):
+            raise HTTPException(400, "เวทนี้เลือกผู้รับไม่ได้")
+        target = next((c for c in (world.get("party") or {}).get("companions", [])
+                       if c.get("id") == req.target_id), None)
+        if not target:
+            raise HTTPException(400, "ไม่พบผู้รับเวทในปาร์ตี้")
     res = state_manager.cast_spell(
         caster=player,
-        target=player,
+        target=target,
         spell_id=req.spell_id,
         character_state=player,
         world_state=world,
@@ -155,6 +165,24 @@ def drop_concentration() -> DrawerActionResponse:
         message="เลิกสมาธิเวทมนตร์แล้ว",
         state=serialize_scene_state(char_name, player, world),
     )
+
+
+@router.post("/party/story", response_model=DrawerActionResponse)
+def choose_story(req: PartyStoryRequest) -> DrawerActionResponse:
+    from state.journeys import choose
+    char_name, player, world = _require_session()
+    if any(world.get(key) for key in ("combat_state", "pending_check", "pending_narration", "pending_state_extraction")):
+        raise HTTPException(409, "จบเทิร์นก่อนคุยเรื่องส่วนตัว")
+    comp = next((c for c in (world.get("party") or {}).get("companions", [])
+                 if c.get("id") == req.companion_id), None)
+    if not comp:
+        raise HTTPException(404, "สหายไม่อยู่ในปาร์ตี้")
+    try:
+        msg = choose(world, comp, req.action)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    _persist(char_name, player, world)
+    return DrawerActionResponse(ok=True, message=msg, state=serialize_scene_state(char_name, player, world))
 
 
 @router.post("/party/dismiss", response_model=DrawerActionResponse)

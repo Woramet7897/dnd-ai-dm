@@ -657,7 +657,8 @@ def show_camp_dialog():
             auto_save()
             st.rerun()
     else:
-        st.caption("ตั้งแคมป์พักแรมกลางแจ้ง ต้องใช้เสบียง (Trail Rations) 1 ชุด และระวังศัตรูซุ่มโจมตี")
+        from state.camp import meal_size
+        st.caption(f"พักกลางแจ้ง ใช้สตูว์ 1 หม้อ หรือเสบียง {meal_size(world)} ชุด หากไม่พอจะอ่อนล้า และอาจถูกซุ่มโจมตี")
         if st.button("⛺ Take Long Rest (Camp Outdoors)", key="dlg_btn_long_camp", use_container_width=True, type="primary"):
             ambush_msg = _maybe_rest_ambush(
                 current_room,

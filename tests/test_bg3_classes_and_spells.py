@@ -289,14 +289,22 @@ class TestBG3ClassesAndSpells(unittest.TestCase):
         # Fireball also sets room surface to fire!
         self.assertEqual(cs["room_surface"]["type"], "fire")
 
-        # 3. Cast Hold Person (failed WIS save) -> applies 'held', causing next attack to AUTO-CRIT even on roll of 5!
+        # Hold Person grants advantage. Only a hit within 5 ft becomes a critical.
         with patch("state_manager._roll_d20", return_value=2):
             hp_res = sm.cast_spell(player_c, e2, "hold_person", wizard, self.world)
         self.assertEqual(hp_res["condition_applied"], "held")
         self.assertEqual(wizard["concentration"], "hold_person")
 
+        cs["battlemap"]["positions"]["player"] = {"x": 6, "y": 4}
+        cs["battlemap"]["positions"][e2["id"]] = {"x": 7, "y": 4}
+        e2["ac"] = 15
+        melee = {"name": "Staff", "attack_bonus": 3, "damage": "1d6"}
         with patch("combat_manager._roll_d20", return_value=5):
-            crit_atk = cm.resolve_attack(player_c, e2, player_c["attacks"][0], combat_state=cs)
+            missed = cm.resolve_attack(player_c, e2, melee, combat_state=cs)
+        self.assertFalse(missed["hit"])
+        self.assertFalse(missed["crit"])
+        with patch("combat_manager._roll_d20", return_value=12):
+            crit_atk = cm.resolve_attack(player_c, e2, melee, combat_state=cs)
         self.assertTrue(crit_atk["hit"])
         self.assertTrue(crit_atk["crit"])
 

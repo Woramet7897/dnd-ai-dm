@@ -10,19 +10,21 @@ interface QuestsTabProps {
 
 function QuestCard({ q }: { q: DrawerQuestDTO }) {
   const isCompleted = q.status === 'completed';
+  const expired = q.status === 'expired';
   return (
     <div className={`quest-card ${isCompleted ? 'quest-card--completed' : ''}`}>
       <div className="quest-card__top">
         <span className="quest-card__title">{q.title}</span>
         <span className={`tag-pill ${isCompleted ? 'tag-pill--safe' : 'tag-pill--gold'}`}>
-          {isCompleted ? 'สำเร็จ' : 'กำลังทำ'}
+          {expired ? 'หมดเวลา' : isCompleted ? 'สำเร็จ' : q.status === 'failed' ? 'ล้มเหลว' : q.status === 'abandoned' ? 'ยกเลิก' : 'กำลังทำ'}
         </span>
       </div>
       <div className="quest-card__meta">
         <span>{q.category === 'main' ? 'ภารกิจหลัก' : 'ภารกิจรอง'}</span>
         {q.location_name && <span>· {q.location_name}</span>}
-        {q.reward_text && <span>· รางวัล {q.reward_text}</span>}
+        {!expired && q.reward_text && <span>· รางวัล {q.reward_text}</span>}
       </div>
+      {q.deadline && <div className="world-time">{q.deadline}</div>}
       {q.description && <div className="quest-card__desc">{q.description}</div>}
       {q.objectives.length > 0 && (
         <ul className="quest-objectives">
@@ -71,8 +73,8 @@ export function QuestsTab({ quests }: QuestsTabProps) {
     );
   }
 
-  const activeQuests = quests.quests.filter((q) => q.status !== 'completed');
-  const completedQuests = quests.quests.filter((q) => q.status === 'completed');
+  const activeQuests = quests.quests.filter((q) => !['completed', 'expired', 'failed', 'abandoned'].includes(q.status));
+  const completedQuests = quests.quests.filter((q) => !activeQuests.includes(q));
 
   return (
     <div className="drawer-section">
@@ -97,7 +99,7 @@ export function QuestsTab({ quests }: QuestsTabProps) {
             onClick={() => setShowCompleted((v) => !v)}
           >
             <span>
-              ภารกิจที่สำเร็จแล้ว ({completedQuests.length}) {showCompleted ? '▴' : '▾'}
+              ประวัติภารกิจ ({completedQuests.length}) {showCompleted ? '▴' : '▾'}
             </span>
           </button>
           {showCompleted && (

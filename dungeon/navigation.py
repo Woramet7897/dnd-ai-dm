@@ -109,6 +109,8 @@ def advance_time(
         import state_manager
         spoiled_items = state_manager.tick_food_spoilage(character_state, days=days_passed)
 
+    from dungeon.calendar_events import update_calendar
+    update_calendar(world_state)
     nb_refreshed = False
     if period_changed and isinstance(world_state, dict):
         import dungeon_manager
@@ -192,6 +194,8 @@ def enter_room(world_state, destination_id, destination, character_state=None):
     """Apply identical arrival costs for narrated and map travel."""
     world_state.pop("last_trap_event", None)
     world_state["current_location"] = destination_id
+    from state.journeys import visit
+    visit(world_state)
     world_state.pop("scene_npcs", None)
     visited = world_state.setdefault("visited_rooms", [])
     if destination_id not in visited:

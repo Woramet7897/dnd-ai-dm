@@ -161,6 +161,7 @@ def interact_with_object(
     object_id: str,
     combat_state: Optional[Dict[str, Any]] = None,
     character_state: Optional[Dict[str, Any]] = None,
+    target_ids: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Interact with an environmental object in a room (exploration or combat)."""
     room = _get_room(room_id, world_state)
@@ -179,6 +180,7 @@ def interact_with_object(
     if target_obj.get("used"):
         return {"success": False, "message": f"'{target_obj.get('name', object_id)}' has already been used."}
 
+    dmg_val = 0
     target_obj["used"] = True
     obj_name = target_obj.get("name", object_id)
     msg_parts = [f"You interact with {obj_name}!"]
@@ -192,14 +194,22 @@ def interact_with_object(
 
         dmg_expr = target_obj.get("damage")
         if dmg_expr and combat_state.get("enemies"):
-            living_enemies = [e for e in combat_state["enemies"] if e.get("hp", {}).get("current", 0) > 0]
+            candidates = list(combat_state["enemies"])
+            if target_ids is not None:
+                candidates.extend(combat_state.get("companions") or [])
+                if combat_state.get("player_combatant"):
+                    candidates.append(combat_state["player_combatant"])
+            living_enemies = [e for e in candidates if e.get("hp", {}).get("current", 0) > 0
+                              and (target_ids is None or e.get("id") in target_ids)]
             if living_enemies:
                 from combat_manager import roll_dice
+                from state.magic import _apply_damage_to_target
                 dmg_val = roll_dice(dmg_expr)
                 hit_names = []
                 for enemy in living_enemies:
-                    e_hp = enemy.setdefault("hp", {"current": 10, "max": 10})
-                    e_hp["current"] = max(0, e_hp["current"] - dmg_val)
+                    damage = _apply_damage_to_target(enemy, dmg_val, target_obj.get("damage_type", ""))
+                    if damage and enemy.get("auto_build") and enemy["id"] not in combat_state.get("friendly_hits", []):
+                        combat_state.setdefault("friendly_hits", []).append(enemy["id"])
                     hit_names.append(enemy.get("name", enemy.get("id", "Enemy")))
                 dmg_type_str = f" {target_obj.get('damage_type')}" if target_obj.get('damage_type') else ""
                 msg_parts.append(f"It crashes down, dealing {dmg_val}{dmg_type_str} damage to {', '.join(hit_names)}!")
@@ -215,5 +225,6 @@ def interact_with_object(
     return {
         "success": True,
         "object": target_obj,
+        "damage": dmg_val,
         "message": full_msg,
     }

@@ -5,9 +5,12 @@ import {
   CombatStateDTO,
 } from '../../api/client';
 import { ActionChips } from './ActionChips';
+import { spellRecipient, spellTarget } from './spellTarget';
+import { SpellRecipientPicker, type SpellRecipient } from './SpellRecipientPicker';
 
 interface CombatActionPanelProps {
   combat: CombatStateDTO;
+  recipient: SpellRecipient;
   selectedTargetId: string | null;
   selectedActorId?: string;
   onSelectActor?: (actorId: string) => void;
@@ -19,7 +22,7 @@ interface CombatActionPanelProps {
 }
 
 export function CombatActionPanel({
-  combat,
+  combat, recipient,
   selectedTargetId,
   selectedActorId = 'player',
   onSelectActor,
@@ -405,7 +408,7 @@ export function CombatActionPanel({
                     checked={useFlourish}
                     onChange={(e) => setUseFlourish(e.target.checked)}
                   />
-                  <span>Defensive Flourish (+1d6 ดาเมจ &amp; +3 AC · เหลือ {mods.bardic_inspiration_current})</span>
+                  <span>Defensive Flourish (+{mods.bardic_die} ดาเมจ &amp; +3 AC · เหลือ {mods.bardic_inspiration_current})</span>
                 </label>
               )}
               {mods.maneuvers.length > 0 && (
@@ -619,12 +622,15 @@ export function CombatActionPanel({
               {combat.has_spells && (
                 <div className="combat-menu-group">
                   <div className="combat-menu-group__title">เวทมนตร์</div>
+                  <SpellRecipientPicker combat={combat} recipient={recipient} busy={busy} />
                   {combat.spells.length === 0 ? (
                     <div className="combat-menu-empty">ไม่มีเวทมนตร์ที่พร้อมใช้</div>
                   ) : (
                     combat.spells.map((sp) => {
+                      const receiver = spellRecipient(sp, combat, recipient.id, selectedTargetId);
                       const needsEnemy = sp.target_mode === 'single_enemy' && !hasLivingTarget;
-                      const disabled = busy || !sp.available || needsEnemy;
+                      const availability = spellTarget(sp, receiver.id ?? null);
+                      const disabled = busy || availability.disabled || needsEnemy || receiver.missing;
                       return (
                         <div key={sp.spell_id} className="combat-menu-row">
                           <div className="combat-menu-row__info">
@@ -634,16 +640,18 @@ export function CombatActionPanel({
                                 {sp.level === 0 ? 'Cantrip' : `Lv.${sp.level}`}
                               </span>
                               <span className="tag-pill combat-bonus-pill">
-                                {sp.action_cost === 'bonus_action' ? 'Bonus Action' : 'Action'}
+                                {sp.action_cost === 'reaction' ? 'Reaction' : sp.action_cost === 'bonus_action' ? 'Bonus Action' : 'Action'}
                               </span>
                               {sp.concentration && <span className="tag-pill">สมาธิ</span>}
                             </div>
+                            {receiver.label && <div className="combat-menu-row__desc">{receiver.label}</div>}
+                            {availability.range && <div className="combat-menu-row__desc">{availability.range}</div>}
                             {sp.summary && <div className="combat-menu-row__desc">{sp.summary}</div>}
                             {sp.description_th && (
                               <div className="combat-menu-row__desc">{sp.description_th}</div>
                             )}
-                            {!sp.available && sp.disabled_reason && (
-                              <div className="combat-menu-row__reason">{sp.disabled_reason}</div>
+                            {availability.reason && (
+                              <div className="combat-menu-row__reason">{availability.reason}</div>
                             )}
                           </div>
 
@@ -672,12 +680,12 @@ export function CombatActionPanel({
                               className="btn-ghost btn-sm"
                               disabled={disabled}
                               aria-disabled={disabled}
-                              title={disabled ? sp.disabled_reason || 'เลือกเป้าหมายศัตรู' : undefined}
+                              title={disabled ? availability.reason || 'เลือกเป้าหมายศัตรู' : undefined}
                               onClick={() =>
                                 onAction({
                                   action_type: 'spell',
                                   spell_id: sp.spell_id,
-                                  target_id: sp.target_mode === 'self_or_ally' ? undefined : selectedTargetId,
+                                  target_id: receiver.id,
                                   upcast_level: sp.level > 0 ? getSlotChoice(sp) : undefined,
                                 })
                               }

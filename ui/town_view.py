@@ -58,8 +58,8 @@ def render_town_tab(player: Dict[str, Any], world: Dict[str, Any], current_room:
             if not is_open:
                 st.warning(f"ขณะนี้ร้านปิดให้บริการสำหรับช่วง {cur_period} (เปิดให้บริการช่วง: {', '.join(open_periods)})")
             else:
-                haggle_info = world.get("shop_haggle_state", {}).get(active_shop, {})
-                disc_mult = float(haggle_info.get("discount_multiplier", 1.0))
+                from state.economy import market_terms, stock
+                haggle_info, eff_sell_mult, market_note = market_terms(world, active_shop, s_data)
                 disc_pct = int(haggle_info.get("discount_percent", 0))
                 cur_day = int(world.get("game_time", {}).get("day", 1))
                 already_haggled = (haggle_info.get("haggled_day") == cur_day)
@@ -106,7 +106,7 @@ def render_town_tab(player: Dict[str, Any], world: Dict[str, Any], current_room:
                         if haggle_info["secret_item_id"] not in sell_items:
                             sell_items.append(haggle_info["secret_item_id"])
                     item_cat = state_manager._get_item_catalog()
-                    eff_sell_mult = s_data.get("sell_multiplier", 1.0) * disc_mult
+                    st.caption("เติมสินค้าทุกเช้า " + market_note)
                     for s_item_id in sell_items:
                         is_secret = (s_item_id == haggle_info.get("secret_item_id"))
                         i_info = item_cat.get(s_item_id) or world.get("generated_items", {}).get(s_item_id) or haggle_info.get("secret_item") or {}
@@ -114,15 +114,16 @@ def render_town_tab(player: Dict[str, Any], world: Dict[str, Any], current_room:
                         cost_info = state_manager.get_item_price_breakdown(i_info, eff_sell_mult)
                         cost_text = cost_info["text"]
                         secret_badge = " 🗝️ **[สินค้าลับใต้เคาน์เตอร์]**" if is_secret else ""
-                        disc_badge = f" *(ลด {disc_pct}%)*" if disc_pct > 0 else ""
+                        remaining = stock(world, active_shop, s_item_id, i_info)
+                        stock_badge = f" · เหลือ {remaining}"
                         col_b1, col_b2 = st.columns([3, 1])
                         with col_b1:
-                            st.markdown(f"**{i_name}**{secret_badge} — {cost_text}{disc_badge}")
+                            st.markdown(f"**{i_name}**{secret_badge} — {cost_text}{stock_badge}")
                             if i_info.get("description"):
                                 st.caption(i_info["description"])
                         with col_b2:
                             can_afford = state_manager.can_afford(player, gp=cost_info["gp"], sp=cost_info["sp"], cp=cost_info["cp"])
-                            if st.button(f"Buy ({cost_text})", key=f"buy_{active_shop}_{s_item_id}", disabled=not can_afford, use_container_width=True):
+                            if st.button(f"Buy ({cost_text})", key=f"buy_{active_shop}_{s_item_id}", disabled=not remaining or not can_afford, use_container_width=True):
                                 ok_b, msg_b = state_manager.buy_item(s_item_id, active_shop, player, world)
                                 if ok_b:
                                     st.toast(msg_b)
@@ -146,6 +147,8 @@ def render_town_tab(player: Dict[str, Any], world: Dict[str, Any], current_room:
                                 i_info = world.get("generated_items", {}).get(s_iid, {})
                             i_name = i_info.get("name", s_iid)
                             gain_info = state_manager.get_item_sell_breakdown(i_info, s_data.get("buy_multiplier", 0.5))
+                            if not any(gain_info[k] for k in ("gp", "sp", "cp")):
+                                continue
                             gain_text = gain_info["text"]
                             col_s1, col_s2 = st.columns([3, 1])
                             with col_s1:

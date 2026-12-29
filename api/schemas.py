@@ -35,6 +35,19 @@ class SaveSummaryDTO(BaseModel):
     pending_narration_status: Optional[str] = None
 
 
+class CheckpointDTO(BaseModel):
+    index: int
+    version: str
+    summary: SaveSummaryDTO
+    status: str
+    last_event: str
+
+
+class RestoreRequest(BaseModel):
+    index: int
+    version: str = Field(min_length=64, max_length=64)
+
+
 class SavesListResponse(BaseModel):
     saves: List[SaveSummaryDTO]
     total: int
@@ -60,6 +73,7 @@ class ShellPlayerDTO(BaseModel):
 
 
 class ShellContextFlagsDTO(BaseModel):
+    turn_pending: bool = False
     has_spells: bool = False
     can_access_town_services: bool = False
     has_shops: bool = False
@@ -336,6 +350,7 @@ class ChoiceCheckPreviewDTO(BaseModel):
 
 
 class SceneChoiceDTO(BaseModel):
+    advice: str = ""
     index: int
     text: str
     requires_check: bool = False
@@ -444,6 +459,7 @@ class DrawerCharacterDTO(BaseModel):
 
 
 class DrawerItemDTO(BaseModel):
+    comparison: str = ""
     item_id: str
     name: str
     type: str = "misc"
@@ -480,6 +496,7 @@ class QuestObjectiveDTO(BaseModel):
 
 
 class DrawerQuestDTO(BaseModel):
+    deadline: str = ""
     id: str
     title: str
     category: str = "side"
@@ -553,7 +570,23 @@ class CompanionGiveableItemDTO(BaseModel):
     quantity: int = 1
 
 
+class PartyStoryDTO(BaseModel):
+    stage: str
+    title: str
+    text: str
+    relationship: str
+    invitation: str
+    temperament: str
+    can_romance: bool
+
+
+class PartyStoryRequest(BaseModel):
+    companion_id: str
+    action: Literal["accept", "friendship", "romance"]
+
+
 class PartyCompanionDTO(BaseModel):
+    story: Optional[PartyStoryDTO] = None
     id: str
     name: str
     role: str = ""
@@ -571,6 +604,7 @@ class PartyCompanionDTO(BaseModel):
     approval: int = 50
     approval_label_th: str = "เป็นกลาง"
     persona_seed: str = ""
+    memories: List[str] = Field(default_factory=list)
     bond_perk: Optional[CompanionBondPerkDTO] = None
     can_dismiss: bool = True
     dismiss_disabled_reason: Optional[str] = None
@@ -623,6 +657,7 @@ class CodexClueDTO(BaseModel):
 
 
 class DrawerCodexDTO(BaseModel):
+    archived_facts: List[str] = Field(default_factory=list)
     grand_summary: str = ""
     chapters: List[ChronicleChapterDTO] = Field(default_factory=list)
     total_turns: int = 0
@@ -632,6 +667,14 @@ class DrawerCodexDTO(BaseModel):
 
 
 class SceneStateDTO(BaseModel):
+    goals: List[str] = Field(default_factory=list)
+    recent_events: List[str] = Field(default_factory=list)
+    schedule: List[str] = Field(default_factory=list)
+    world_news: List[str] = Field(default_factory=list)
+    due_today: List[str] = Field(default_factory=list)
+    patrol_note: str = ""
+    observations: List[str] = Field(default_factory=list)
+    exit_labels: List[str] = Field(default_factory=list)
     session: GameSessionDTO
     is_safe_location: bool = True
     location_type_th: str = "เมือง"
@@ -733,6 +776,7 @@ class InventoryItemRequest(BaseModel):
 
 
 class CastSpellRequest(BaseModel):
+    target_id: Optional[str] = None
     spell_id: str
     upcast_level: Optional[int] = None
 
@@ -804,6 +848,7 @@ class ActionEconomyDTO(BaseModel):
     actions_max: int = 1
     bonus_remaining: int = 1
     bonus_max: int = 1
+    reaction_remaining: int = 1
     movement_ft: int = 30
 
 
@@ -827,6 +872,7 @@ class CombatAttackModifiersDTO(BaseModel):
     maneuvers: List[Dict[str, str]] = Field(default_factory=list)
     can_defensive_flourish: bool = False
     bardic_inspiration_current: int = 0
+    bardic_die: str = "1d6"
 
 
 class CombatClassAbilityDTO(BaseModel):
@@ -852,11 +898,12 @@ class CombatConsumableDTO(BaseModel):
 
 
 class CombatSpellOptionDTO(BaseModel):
+    touch_walk_ft: Optional[Dict[str, int]] = None
     spell_id: str
     name: str
     level: int = 0
-    action_cost: str = "action"  # "action" | "bonus_action"
-    target_mode: str = "single_enemy"  # "aoe_enemies" | "self_or_ally" | "single_enemy"
+    action_cost: str = "action"  # "action" | "bonus_action" | "reaction"
+    target_mode: str = "single_enemy"  # "aoe_enemies" | "self_or_ally" | "single_enemy" | "self" | "all_allies"
     summary: str = ""
     description_th: str = ""
     concentration: bool = False
@@ -985,7 +1032,45 @@ class CompanionCombatActionRequest(BaseModel):
     target_id: Optional[str] = None
 
 
+class BattleChoiceDTO(BaseModel):
+    radius_ft: Optional[int] = None
+    friendly: List[str] = Field(default_factory=list)
+    cliff: bool = False
+    key: str
+    label: str
+    hint: str
+    cost: str
+    target_id: Optional[str] = None
+    walk: int = 0
+    distance: Optional[int] = None
+    chance: Optional[int] = None
+    x: Optional[int] = None
+    y: Optional[int] = None
+
+
+class BattleGuideDTO(BaseModel):
+    encounter_id: str
+    location: str
+    summary: str
+    cues: List[str]
+    nearest_id: Optional[str] = None
+    options: List[BattleChoiceDTO]
+
+
+class BattleDMRequest(BaseModel):
+    question: str = Field("", max_length=400)
+    target_id: Optional[str] = None
+    encounter_id: str
+    round: int
+
+
+class BattleDMResponse(BaseModel):
+    text: str
+    choice: Optional[str] = None
+
+
 class CombatStateDTO(BaseModel):
+    guide: Optional[BattleGuideDTO] = None
     active: bool = False
     round: int = 1
     turn_order: List[TurnOrderChipDTO] = Field(default_factory=list)
@@ -1018,7 +1103,8 @@ class CombatStateDTO(BaseModel):
 
 
 class CombatActionRequest(BaseModel):
-    action_type: str  # "attack" | "weapon_action" | "shove" | "class_ability" | "item" | "spell"
+    tactic_id: str = Field("", max_length=150)
+    action_type: str  # "attack" | "weapon_action" | "shove" | "class_ability" | "item" | "spell" | "tactic"
     target_id: Optional[str] = None
     adjacent_target_id: Optional[str] = None
     weapon_index: int = 0
@@ -1034,6 +1120,7 @@ class CombatActionRequest(BaseModel):
 
 
 class CombatLastRollDTO(BaseModel):
+    opposed: bool = False
     label: str
     raw_roll: int
     modifier: int = 0
@@ -1074,6 +1161,7 @@ class PickpocketTargetItemDTO(BaseModel):
 
 
 class NpcDetailDTO(BaseModel):
+    memories: List[str] = Field(default_factory=list)
     id: str
     name: str
     role: str = ""
@@ -1143,6 +1231,9 @@ class PickpocketResponse(BaseModel):
 
 
 class ShopItemDTO(BaseModel):
+    type: str = 'other'
+    comparison: str = ""
+    stock: int
     item_id: str
     name: str
     description_th: str = ""
@@ -1160,6 +1251,7 @@ class SellableItemDTO(BaseModel):
 
 
 class ShopDTO(BaseModel):
+    market_note: str
     id: str
     name: str
     description: str = ""
@@ -1175,6 +1267,9 @@ class ShopDTO(BaseModel):
 
 
 class NoticeBoardCardDTO(BaseModel):
+    advice: List[str] = Field(default_factory=list)
+    outcome: str = ""
+    deadline: str = ""
     id: str
     type: str
     type_label_th: str
@@ -1193,6 +1288,8 @@ class NoticeBoardCardDTO(BaseModel):
 
 
 class TownStateDTO(BaseModel):
+    patrol_note: str = ""
+    can_patrol: bool = False
     accessible: bool = False
     unavailable_reason: Optional[str] = None
     location_name: str = ""
@@ -1220,7 +1317,17 @@ class TownActionResponse(BaseModel):
     state: SceneStateDTO
 
 
+class RoadEventDTO(BaseModel):
+    id: str
+    title: str
+    text: str
+    assist: str
+    trade: str
+    advice: List[str]
+
+
 class TravelExitDTO(BaseModel):
+    encounter: Optional[RoadEventDTO] = None
     direction: str
     direction_th: str
     room_id: str
@@ -1230,6 +1337,7 @@ class TravelExitDTO(BaseModel):
     is_safe: bool = False
     is_cleared: bool = False
     is_visited: bool = False
+    meal_note: str = ""
     requires_confirm: bool = False
 
 
@@ -1284,6 +1392,7 @@ class WorldMapDTO(BaseModel):
 
 
 class TravelStateDTO(BaseModel):
+    arrival_th: str = ''
     can_travel: bool = True
     locked_reason: Optional[str] = None
     current_room_id: str = ""
@@ -1298,6 +1407,8 @@ class TravelStateDTO(BaseModel):
 
 
 class TravelMoveRequest(BaseModel):
+    event_id: str = ""
+    choice: str = "pass"
     direction: str
 
 
@@ -1333,6 +1444,8 @@ class CampDialogueDTO(BaseModel):
 
 
 class RestCampCompanionDTO(BaseModel):
+    invitation: str = ""
+    talked_today: bool = False
     id: str
     name: str
     role: str = ""
@@ -1371,7 +1484,31 @@ class CampRespondResponse(BaseModel):
     state: SceneStateDTO
 
 
+class CampGuardDTO(BaseModel):
+    id: str
+    name: str
+    reduction: int
+
+
+class IngredientDTO(BaseModel):
+    id: str
+    name: str
+    quantity: int
+
+
+class CampPlanDTO(BaseModel):
+    rations: int
+    stews: int
+    needed: int
+    guards: List[CampGuardDTO]
+    ingredients: List[IngredientDTO]
+    can_forage: bool
+
+
 class RestPreviewDTO(BaseModel):
+    camp: CampPlanDTO
+    due_today: List[str] = Field(default_factory=list)
+    patrol_note: str = ""
     can_rest: bool = True
     locked_reason: Optional[str] = None
     location_name: str = ""

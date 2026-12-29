@@ -5,11 +5,13 @@ Multiple player actions per turn via pending_player_actions, and Extra Attack).
 """
 
 import copy
+import uuid
 import logging
 import random
 from typing import Any, Dict, List, Optional
 
 from rules import _get_item_catalog, _inventory_item_info, get_modifier
+from combat.attack_rules import is_ranged_attack
 from combat.conditions import _get_condition_set, _get_stat_mod, tick_conditions, tick_surface
 from combat.grid import approach_for_attack, init_battlemap, sync_battlemap_state
 
@@ -132,6 +134,7 @@ def _player_attacks(player_state: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "damage_type": effects.get("damage_type", "slashing"),
                     "applies_condition": effects.get("applies_condition", None),
                     "ranged": is_ranged,
+                    "finesse": bool(is_finesse),
                     "two_handed": is_two_handed,
                 }
                 equipped_weapons.append(attack)
@@ -304,6 +307,8 @@ def start_combat(
             comp.pop(flag, None)
         comp.setdefault("side", "player")
         comp.setdefault("active_conditions", [])
+        if comp.get("auto_build"):
+            comp["approval"] = (world_state.get("companions_approval") or {}).get(comp["id"], {}).get("approval", comp.get("approval", 50))
         comp.setdefault("initiative", None)
         comp.setdefault("death_saves", {"success": 0, "fail": 0})
         comp.setdefault("hp", {"current": 10, "max": 10})
@@ -332,6 +337,7 @@ def start_combat(
                     initial_surface = {"type": p_surf, "duration": 5}
 
     combat_state: Dict[str, Any] = {
+        "encounter_id": uuid.uuid4().hex,
         "round":                  1,
         "turn_index":             0,
         "turn_order":             turn_order,
@@ -397,6 +403,8 @@ def end_combat(world_state: Dict[str, Any]) -> None:
     if player_c:
         sync_player_state(player_c)
     rebind_combat_party(world_state)
+    from state.party_story import settle_bonds
+    settle_bonds(world_state, cs, (player_c or {}).get("_player_state"))
     for comp in cs.get("companions") or []:
         for flag in ("_emergency_heal_used", "_bond_advantage_used", "_out_of_fight"):
             comp.pop(flag, None)
@@ -409,7 +417,7 @@ def _ai_attack_in_range(cs, actor, target, preferred):
     if approach_for_attack(cs, actor, target, preferred):
         return preferred
     for attack in actor.get("attacks") or []:
-        if attack.get("ranged") and approach_for_attack(cs, actor, target, attack):
+        if is_ranged_attack(attack) and approach_for_attack(cs, actor, target, attack):
             return attack
     approach_for_attack(cs, actor, target, preferred, advance=True)
     return None
@@ -467,7 +475,7 @@ def resolve_enemy_turn(
         if cond_atk:
             chosen_attack = cond_atk
         elif target.get("has_high_ground") or enemy.get("has_high_ground"):
-            rng_atk = next((a for a in attacks if a.get("ranged")), None)
+            rng_atk = next((a for a in attacks if is_ranged_attack(a)), None)
             if rng_atk:
                 chosen_attack = rng_atk
 
@@ -478,7 +486,7 @@ def resolve_enemy_turn(
                 "skipped": True, "reason": "out_of_range"}
     res = combat_manager.resolve_attack(enemy, target, chosen_attack, combat_state=combat_state)
     # Armor of Agathys cold retaliation if target has armor_of_agathys
-    if res.get("hit") and not chosen_attack.get("ranged", False):
+    if res.get("hit") and not is_ranged_attack(chosen_attack):
         if "armor_of_agathys" in _get_condition_set(target):
             e_hp = enemy.setdefault("hp", {"current": 10, "max": 10})
             e_hp["current"] = max(0, e_hp["current"] - 5)
@@ -525,7 +533,8 @@ def resolve_companion_turn(
                     cast_mod = max(2, wis_mod, cha_mod)
                     c_lvl = max(1, int(companion.get("level", player_c.get("level", 1))))
                     heal_amt = combat_manager.roll_dice("1d8") + cast_mod + c_lvl
-                    p_hp["current"] = min(p_max, p_cur + heal_amt)
+                    heal_amt = min(p_max - p_cur, heal_amt)
+                    p_hp["current"] = p_cur + heal_amt
                     c_name = companion.get("name", "Companion")
                     p_name = player_c.get("name", "Player")
                     return {
@@ -549,6 +558,10 @@ def resolve_companion_turn(
                 "skipped": True, "reason": "no_targets"}
 
     target = min(living_enemies, key=lambda e: e.get("hp", {}).get("current", 9999))
+    from combat.party_behavior import auto_choice
+    target, defense = auto_choice(combat_state, companion, living_enemies, target)
+    if defense:
+        return defense
     attacks = companion.get("attacks", [])
     if not attacks:
         return {"attacker_id": companion["id"], "attacker_name": companion.get("name", ""),
@@ -600,7 +613,7 @@ def classify_round_significance(
             or result.get("fumble")
             or result.get("target_downed")
             or result.get("condition_applied") is not None
-            or result.get("action_type") in ("shove", "weapon_action", "class_action", "parley")
+            or result.get("action_type") in ("shove", "weapon_action", "class_action", "parley", "tactic")
             or result.get("cleave_damage", 0) > 0
             or result.get("smite_damage", 0) > 0
             or result.get("sneak_attack_damage", 0) > 0
@@ -636,7 +649,7 @@ def build_routine_summary(routine_results: List[Dict[str, Any]]) -> str:
             lines.append(f"{name} skips their turn ({reason}).")
             continue
 
-        if r.get("action_type") in ("shove", "weapon_action", "class_action"):
+        if r.get("action_type") in ("shove", "weapon_action", "class_action", "tactic"):
             lines.append(r.get("narration", ""))
             continue
 
@@ -667,7 +680,7 @@ def build_round_narration_block(
     lines = ["[System: Round Result]", f"Round {round_num}:"]
 
     for r in significant:
-        if r.get("action_type") in ("shove", "weapon_action", "class_action", "parley") and r.get("narration"):
+        if r.get("action_type") in ("shove", "weapon_action", "class_action", "parley", "tactic") and r.get("narration"):
             lines.append(f"- {r.get('narration')}")
             continue
 

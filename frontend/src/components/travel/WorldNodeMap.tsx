@@ -1,3 +1,4 @@
+import { gameLabel } from '../../gameLabels';
 import { useState } from 'react';
 import { WorldMapDTO, WorldMapNodeDTO } from '../../api/client';
 
@@ -136,7 +137,7 @@ export function WorldNodeMap({
                   .join(' ')}
                 role={clickable ? 'button' : undefined}
                 tabIndex={clickable ? 0 : undefined}
-                aria-label={`${node.name} (${visibilityLabelTh(node)})`}
+                aria-label={`${gameLabel(node.name)} (${visibilityLabelTh(node)})`}
                 onMouseEnter={() => setHovered(node)}
                 onMouseLeave={() => setHovered((prev) => (prev?.room_id === node.room_id ? null : prev))}
                 onFocus={() => setHovered(node)}
@@ -168,7 +169,7 @@ export function WorldNodeMap({
                   />
                 )}
                 <text x={node.x} y={node.y - 6} textAnchor="middle" className="wnm-node__title">
-                  {truncateName(node.name)}
+                  {truncateName(gameLabel(node.name))}
                 </text>
                 <text x={node.x} y={node.y + 13} textAnchor="middle" className="wnm-node__meta">
                   {statusText}
@@ -198,7 +199,7 @@ export function WorldNodeMap({
       <div className="world-map-status-bar" role="status">
         {hovered ? (
           <>
-            <strong className="en-display">{hovered.name}</strong>
+            <strong>{gameLabel(hovered.name)}</strong>
             <span> · {hovered.room_type_th}</span>
             <span> · {visibilityLabelTh(hovered)}</span>
             {hovered.has_quest && hovered.quest_titles.length > 0 && (

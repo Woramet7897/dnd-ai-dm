@@ -7,6 +7,7 @@ All LLM narration and state extraction MUST route through api/llm_service.py.
 """
 
 import copy
+from functools import wraps
 import json
 import logging
 from starlette.background import BackgroundTask
@@ -46,12 +47,40 @@ from api.serializers import (
     serialize_scene_state,
 )
 from api.session_store import safe_deepcopy_world, session_store
+from state.checks import companion_check_actor
 
 router = APIRouter(prefix="/api", tags=["scene"])
 
 LONG_WAIT_THRESHOLD_SECONDS = 8.0  # D19 provisional threshold
 
 _stream_lock = threading.Lock()
+_turn_lock = threading.Lock()
+
+
+def _turn_transition(handler):
+    """Serialize the check + mutation, never the deferred SSE or LLM work."""
+    @wraps(handler)
+    def locked(*args, **kwargs):
+        with _turn_lock:
+            return handler(*args, **kwargs)
+    return locked
+
+
+def _require_free_turn(world, *, resume=False):
+    if world.get("pending_state_extraction"):
+        raise HTTPException(409, "กรุณาลองอัปเดตสถานะของเทิร์นก่อนหน้าอีกครั้ง")
+    if isinstance(world.get("pending_check"), dict):
+        raise HTTPException(409, "มีผลทอยรอยืนยันอยู่ กรุณากลับไปยืนยันผลเดิม")
+    pending = world.get("pending_narration")
+    if resume:
+        if not isinstance(pending, dict) or not any(
+            pending.get(k) for k in ("user_input", "roll_result", "round_result")
+        ):
+            raise HTTPException(409, "ไม่มีเรื่องที่รอเล่า กรุณาโหลดฉากอีกครั้ง")
+    elif pending:
+        raise HTTPException(409, "มีการกระทำรอเล่า กรุณาเลือกเล่าต่อก่อนเริ่มคำสั่งใหม่")
+
+
 _active_stop_event: Optional[threading.Event] = None
 
 
@@ -163,8 +192,15 @@ def _apply_extracted_updates(
         state_manager.apply_quest_updates(ext_res["quest_updates"], world, player_state=player)
     if isinstance(ext_res.get("scene_npcs"), list):
         world["scene_npcs"] = list(ext_res["scene_npcs"])
+    memory = ext_res.get("npc_memory")
+    if isinstance(memory, dict):
+        from state.social import remember
+        details = next((f["fact"] for f in ext_res.get("npc_facts") or []
+                        if f.get("id") == memory["npc_id"]), "")
+        remember(world, memory["npc_id"], memory["kind"], details[:80])
     if isinstance(ext_res.get("npc_relationship_change"), dict):
         state_manager.apply_npc_relationship_change(ext_res["npc_relationship_change"], world)
+        state_manager.get_party_bond_bonuses(world, player)
     if isinstance(ext_res.get("combat_start"), dict) and ext_res["combat_start"].get("enemies"):
         if (world.get("pending_state_extraction") or {}).get("epilogue"):
             return
@@ -186,6 +222,11 @@ def _finish_extraction(char_name, player, world, staged, updates, model):
     if world.get("pending_state_extraction") is not pending:
         raise RuntimeError("เทิร์นนี้ถูกประมวลผลแล้ว")
     _apply_extracted_updates(actor, staged, updates)
+    from state.exploration import remember_scene
+    remember_scene(staged, updates)
+    from state.journeys import react_to_turn
+    if not pending.get("epilogue"):
+        react_to_turn(staged, updates, pending.get("check_data"))
     moved = staged.get("current_location") != world.get("current_location")
     validation.reconcile_scene_npcs_with_narrative(
         staged, pending["narrative"], user_input=pending.get("user_input") or "",
@@ -202,8 +243,7 @@ def _finish_extraction(char_name, player, world, staged, updates, model):
         combatant.pop("_player_state", None)
     if session_store.get_session()[2] is not world:
         raise RuntimeError("เซสชันเปลี่ยนระหว่างอัปเดตสถานะ")
-    state_manager.save_character(char_name, actor)
-    state_manager.save_world(char_name, staged)
+    state_manager.save_game_pair(char_name, actor, staged)
     player.clear()
     player.update(actor)
     world.clear()
@@ -217,15 +257,23 @@ def _stream_turn_events(
     player: Dict[str, Any],
     world: Dict[str, Any],
     user_input: str,
+    pending: Dict[str, Any],
     roll_result_str: Optional[str] = None,
     round_result_str: Optional[str] = None,
 ) -> Iterator[str]:
     global _active_stop_event
     stop_ev = threading.Event()
+    # A deferred response must not cancel or narrate a later turn.
     with _stream_lock:
-        if _active_stop_event is not None:
-            _active_stop_event.set()
-        _active_stop_event = stop_ev
+        stale = world.get("pending_narration") is not pending or session_store.get_session()[2] is not world
+        if not stale:
+            if _active_stop_event is not None:
+                _active_stop_event.set()
+            _active_stop_event = stop_ev
+    if stale:
+        yield _sse_event({"type": "stopped", "partial_narrative": "",
+                          "state": serialize_scene_state(char_name, player, world).model_dump()})
+        return
 
     start_t = time.time()
     long_wait_emitted = False
@@ -240,6 +288,15 @@ def _stream_turn_events(
         "engine": active_engine,
         "model": active_model,
     })
+
+    # Use the confirmed roll on both initial narration and retry. Keep the raw
+    # pending action intact so retries cannot accumulate actor prefixes.
+    check = pending.get("check_data")
+    actor_name = companion_check_actor(check)
+    if actor_name:
+        roll_result_str = state_manager.format_roll_result_tag(check)
+        outcome = "สำเร็จ" if check.get("success") else "ไม่สำเร็จ"
+        user_input = f"ผู้ลงมือคือ {actor_name} (สหายในปาร์ตี้) ตามคำขอ «{user_input}» ผลทอย{outcome}"
 
     history = [
         {"role": str(e.get("role") or "assistant"), "content": str(e.get("content") or "")}
@@ -358,21 +415,29 @@ def _stream_turn_events(
             })
             return
 
-        # Persist completed narration + D8 pending_state_extraction before running extraction
-        log = world.setdefault("narrative_log", [])
-        if user_input:
-            log.append({"role": "user", "content": user_input})
-        if clean_narrative:
-            log.append({"role": "assistant", "content": clean_narrative})
+        with _stream_lock:
+            stale = stop_ev.is_set() or world.get("pending_narration") is not pending
+            if not stale:
+                # Persist completed narration + D8 pending_state_extraction before running extraction
+                log = world.setdefault("narrative_log", [])
+                if user_input:
+                    log.append({"role": "user", "content": user_input})
+                if clean_narrative:
+                    log.append({"role": "assistant", "content": clean_narrative})
 
-        world["pending_state_extraction"] = {
-            "user_input": user_input,
-            "narrative": clean_narrative,
-            "epilogue": (round_result_str or "").startswith("[System: Post-Combat Outcome]"),
-        }
-        world["action_suggestions"] = raw_suggs if sugg_status == "ok" else []
-        world["suggestions_status"] = sugg_status
-        state_manager.clear_pending_narration(char_name, player, world, save=True)
+                world["pending_state_extraction"] = {
+                    "check_data": check,
+                    "user_input": user_input,
+                    "narrative": clean_narrative,
+                    "epilogue": (round_result_str or "").startswith("[System: Post-Combat Outcome]"),
+                }
+                world["action_suggestions"] = raw_suggs if sugg_status == "ok" else []
+                world["suggestions_status"] = sugg_status
+                state_manager.clear_pending_narration(char_name, player, world, save=True)
+        if stale:
+            yield _sse_event({"type": "stopped", "partial_narrative": "",
+                              "state": serialize_scene_state(char_name, player, world).model_dump()})
+            return
 
         if sp_updates is None:
             yield _sse_event({
@@ -455,6 +520,7 @@ def prepare_check(req: PrepareCheckRequest) -> PrepareCheckResponse:
 
 
 @router.post("/scene/check/begin", response_model=PendingCheckResultDTO)
+@_turn_transition
 def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
     _, player, world = _require_session()
     roller_state = None
@@ -462,7 +528,7 @@ def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
     roller_name = None
     if req.roller_id and req.roller_id != "player":
         comp_rec = state_manager.get_companion_record(world, req.roller_id)
-        if comp_rec is None or not isinstance(comp_rec.get("stats"), dict):
+        if not comp_rec or not isinstance(comp_rec.get("stats"), dict) or (comp_rec.get("hp") or {}).get("current", 1) <= 0:
             raise HTTPException(status_code=400, detail="สหายคนนั้นไม่อยู่ในปาร์ตี้หรือไม่มีข้อมูลสเตตัสสำหรับทอยเต๋า")
         roller_state = state_manager.build_companion_check_state(comp_rec, int(player.get("level", 1) or 1))
         roller_id = req.roller_id
@@ -482,8 +548,9 @@ def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
         if bi_cur <= 0 and "bardic_inspired" not in cond_set:
             raise HTTPException(status_code=400, detail="แรงบันดาลใจกวี (Bardic Inspiration) หมดแล้ว")
     legacy_bonus_dice = None if (use_bardic or use_guidance) else req.bonus_dice
-    if not isinstance(world.get("pending_check"), dict):
-        session_store.push_undo_snapshot(req.action_text or "ทอยเต๋า")
+    # Validate the requested roller and bonuses before reporting a turn conflict.
+    _require_free_turn(world)
+    session_store.push_undo_snapshot(req.action_text or "ทอยเต๋า")
     state_manager.begin_pending_check(
         player_state=player,
         world_state=world,
@@ -510,11 +577,14 @@ def begin_check(req: BeginCheckRequest) -> PendingCheckResultDTO:
 
 
 @router.post("/scene/check/reroll", response_model=PendingCheckResultDTO)
+@_turn_transition
 def reroll_check() -> PendingCheckResultDTO:
     _, player, world = _require_session()
     pending = world.get("pending_check")
     if not isinstance(pending, dict) or not isinstance(pending.get("result"), dict):
         raise HTTPException(status_code=400, detail="ไม่มีการทอยเต๋าที่รอยืนยันอยู่ในขณะนี้")
+    if pending["result"].get("success"):
+        raise HTTPException(400, "ทอยผ่านแล้ว ไม่ต้องใช้แรงบันดาลใจ")
     old_roll = int(pending["result"].get("roll", 1) or 1)
     reroll_res = state_manager.reroll_pending_check(player, world)
     if not reroll_res.get("rerolled"):
@@ -528,6 +598,7 @@ def reroll_check() -> PendingCheckResultDTO:
 
 
 @router.post("/scene/check/confirm", response_model=SceneStateDTO)
+@_turn_transition
 def confirm_check() -> SceneStateDTO:
     char_name, player, world = _require_session()
     if not isinstance(world.get("pending_check"), dict):
@@ -537,14 +608,14 @@ def confirm_check() -> SceneStateDTO:
 
 
 @router.post("/scene/action")
+@_turn_transition
 def scene_action_stream(req: SceneActionRequest):
     char_name, player, world = _require_session()
 
-    if world.get("pending_state_extraction"):
-        raise HTTPException(status_code=409, detail="กรุณาลองอัปเดตสถานะของเทิร์นก่อนหน้าอีกครั้ง")
-    if req.use_pending_narration and isinstance(world.get("pending_narration"), dict):
+    _require_free_turn(world, resume=req.use_pending_narration)
+    if req.use_pending_narration:
         pn = world["pending_narration"]
-        user_input = str(pn.get("user_input") or req.user_input or "").strip()
+        user_input = str(pn.get("user_input") or "").strip()
         roll_result_str = pn.get("roll_result")
         round_result_str = pn.get("round_result")
     else:
@@ -568,6 +639,7 @@ def scene_action_stream(req: SceneActionRequest):
             player=player,
             world=world,
             user_input=user_input,
+            pending=world["pending_narration"],
             roll_result_str=roll_result_str,
             round_result_str=round_result_str,
         ),
@@ -581,6 +653,7 @@ def scene_action_stream(req: SceneActionRequest):
 
 
 @router.post("/scene/retry")
+@_turn_transition
 def scene_retry_stream():
     char_name, player, world = _require_session()
     pn = world.get("pending_narration")
@@ -592,6 +665,7 @@ def scene_retry_stream():
             player=player,
             world=world,
             user_input=str(pn.get("user_input") or ""),
+            pending=pn,
             roll_result_str=pn.get("roll_result"),
             round_result_str=pn.get("round_result"),
         ),
@@ -678,8 +752,7 @@ def undo_scene_turn() -> SceneUndoResponse:
     if popped is None:
         raise HTTPException(status_code=400, detail="ยังไม่มีเทิร์นก่อนหน้าให้ย้อนกลับ")
     char_name, restored_player, restored_world, label = popped
-    state_manager.save_character(char_name, restored_player)
-    state_manager.save_world(char_name, restored_world)
+    state_manager.save_game_pair(char_name, restored_player, restored_world)
     msg = (
         f"ย้อนกลับก่อนการกระทำ: {label}"
         if label
@@ -697,42 +770,49 @@ def undo_scene_turn() -> SceneUndoResponse:
 def summarize_chronicle_now() -> DrawerActionResponse:
     """Summarize the next batch of narrative turns, preserving any backlog."""
     char_name, player, world = _require_session()
-    entries, start_idx, end_idx = state_manager.get_unsummarized_entries(world, keep_recent=0)
+    previous = copy.deepcopy(world.get("campaign_chronicle"))
+    draft = safe_deepcopy_world(world)
+    entries, start_idx, end_idx = state_manager.get_unsummarized_entries(draft, keep_recent=0)
     if not entries:
         raise HTTPException(status_code=400, detail="ยังไม่มีข้อความใหม่ที่ต้องสรุปในบันทึก")
 
-    chron = state_manager.ensure_campaign_chronicle(world)
+    chron = state_manager.ensure_campaign_chronicle(draft)
     active_model = _get_active_model()
     try:
         res = llm_service.summarize_api_campaign_chapter(
             entries=entries,
             existing_grand_summary=str(chron.get("grand_summary") or ""),
             player_state=player,
-            world_state=world,
+            world_state=draft,
             model=active_model,
         )
         turn_start = max(1, (start_idx // 2) + 1)
         turn_end = max(turn_start, end_idx // 2)
         state_manager.append_chronicle_chapter(
-            world,
+            draft,
             res.get("summary", ""),
             res.get("key_facts", []),
             turn_start=turn_start,
             turn_end=turn_end,
             end_index=end_idx,
         )
-        if state_manager.should_compact_chapters(world):
+        if state_manager.should_compact_chapters(draft):
             batch = chron["chapters"][: state_manager.COMPACT_BATCH_SIZE]
             merged = llm_service.compact_api_campaign_chapters(
                 batch,
                 existing_grand_summary=str(chron.get("grand_summary") or ""),
                 model=active_model,
             )
-            state_manager.apply_compacted_grand_summary(world, merged, state_manager.COMPACT_BATCH_SIZE)
+            state_manager.apply_compacted_grand_summary(draft, merged, state_manager.COMPACT_BATCH_SIZE)
     except Exception as exc:
         err_msg = llm_handler._redact(str(exc))
         raise HTTPException(status_code=502, detail=err_msg or "สรุปเนื้อเรื่องไม่สำเร็จ") from exc
 
+    if (session_store.get_session()[2] is not world or world.get("campaign_chronicle") != previous
+            or draft.get("narrative_log") != world.get("narrative_log")):
+        raise HTTPException(409, "ข้อมูลเปลี่ยนระหว่างสรุป กรุณาเปิดบันทึกและลองอีกครั้ง")
+    world["campaign_chronicle"] = draft["campaign_chronicle"]
+    world["session_recap"] = draft.get("session_recap", "")
     state_manager.save_world(char_name, world)
     return DrawerActionResponse(
         ok=True,

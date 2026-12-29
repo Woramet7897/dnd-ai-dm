@@ -5,11 +5,23 @@ ui/combat_view.py — Combat HUD, BG3 Turn Action Economy (Action + Bonus Action
 from typing import Any, Dict, List, Optional, Tuple
 import streamlit as st
 
+from rules import bardic_die, spell_action_cost, spell_target_mode
 import combat_manager
 import dungeon_manager
 import llm_handler
 import state_manager
 from ui.session import auto_save, get_current_active_model, get_display_spell_catalog
+
+
+def _select_spell_ally(player_c, companions, key):
+    members = [player_c, *companions]
+    labels = []
+    for index, member in enumerate(members):
+        hp = member.get("hp") or {}
+        name = "ตัวเอง" if index == 0 else f"{index}. {member.get('name')}"
+        labels.append(f"{name} · HP {hp.get('current', 0)}/{hp.get('max', 0)}")
+    selected = st.selectbox("เลือกผู้รับเวท", labels, key=key)
+    return members[labels.index(selected)]
 
 
 def _select_enemy_target(living_enemies: List[Dict[str, Any]], label: str, key: str) -> Dict[str, Any]:
@@ -202,7 +214,7 @@ def _get_available_bonus_actions(player: Dict[str, Any], player_c: Dict[str, Any
             options.append({"id": "arcane_recovery", "label": "🔮 Arcane Recovery (ฟื้นฟูสล็อตเวท 1 ช่อง)", "kind": "class_action"})
     elif cls_id == "bard":
         if player.get("bardic_inspiration", {}).get("current", 0) > 0:
-            options.append({"id": "bardic_inspiration", "label": "🎵 Bardic Inspiration (บัฟ +1d6 การทอยโจมตี)", "kind": "class_action"})
+            options.append({"id": "bardic_inspiration", "label": f"🎵 Bardic Inspiration (บัฟ +{bardic_die(player)} การทอยโจมตี)", "kind": "class_action"})
     elif cls_id == "paladin":
         if sub_id == "oath_of_vengeance" and resources.get("channel_oath", {}).get("current", 0) > 0:
             options.append({"id": "vow_of_enmity", "label": "🔥 Vow of Enmity (ได้ Advantage โจมตี 3 เทิร์น)", "kind": "class_action"})
@@ -223,8 +235,10 @@ def _get_available_bonus_actions(player: Dict[str, Any], player_c: Dict[str, Any
             if s_cur > 0:
                 options.append({
                     "id": f"ba_spell_{sid}",
-                    "label": f"✨ ร่ายเวทเร็ว: {sdata.get('name', sid)} (Lv {slvl})",
+                    "label": f"✨ {sdata.get('name', sid)} (Lv {slvl} · {spell_action_cost(sdata)})",
+                    "reaction": spell_action_cost(sdata) == "reaction",
                     "kind": "spell",
+                    "target_mode": spell_target_mode(sdata),
                     "spell_id": sid,
                 })
 
@@ -339,25 +353,32 @@ def render_combat_panel(player: Dict[str, Any], world: Dict[str, Any], current_r
         used_ba = cs.get("bonus_actions_used", 0)
         rem_act = max(0, max_act - used_act)
         rem_ba = max(0, max_ba - used_ba)
+        rem_reaction = int(combat_manager.reaction_available(cs, player_c))
 
         st.markdown("##### 🎯 Turn Action Economy")
         st.markdown(
-            f"🟢 **Action:** `{rem_act}/{max_act}` &nbsp;&nbsp;|&nbsp;&nbsp; 🟠 **Bonus Action:** `{rem_ba}/{max_ba}`"
+            f"🟢 **Action:** `{rem_act}/{max_act}` &nbsp;&nbsp;|&nbsp;&nbsp; 🟠 **Bonus Action:** `{rem_ba}/{max_ba}` · Reaction `{rem_reaction}/1`"
         )
 
         btn_disabled = (cs.get("status") == "ended") or (cs.get("downed_outcome") is not None)
 
         # ── 1. BONUS ACTION BAR (Can be used BEFORE main Action in the same turn!) ──
-        if player_alive and rem_ba > 0 and living_enemies:
-            ba_options = _get_available_bonus_actions(player, player_c, world)
+        if player_alive and (rem_ba or rem_reaction) and living_enemies:
+            ba_options = [opt for opt in _get_available_bonus_actions(player, player_c, world)
+                          if (rem_reaction if opt.get("reaction") else rem_ba)]
             if ba_options:
-                with st.expander(f"🟠 ใช้ Bonus Action ก่อนจบเทิร์น ({rem_ba} คงเหลือ)", expanded=False):
+                with st.expander("🟠 Bonus Action / Reaction", expanded=False):
                     ba_map = {opt["label"]: opt for opt in ba_options}
-                    chosen_ba_lbl = st.selectbox("เลือก Bonus Action:", list(ba_map.keys()), key=f"ba_sel_{round_num}_{used_ba}")
+                    chosen_ba_lbl = st.selectbox("เลือก Bonus Action หรือ Reaction", list(ba_map.keys()), key=f"ba_sel_{round_num}_{used_ba}")
                     chosen_ba = ba_map[chosen_ba_lbl]
-                    ba_target = _select_enemy_target(living_enemies, "🎯 เป้าหมาย Bonus Action:", key=f"ba_tgt_{round_num}_{used_ba}")
+                    if chosen_ba.get("target_mode") == "self_or_ally":
+                        ba_target = _select_spell_ally(player_c, companions, f"ba_ally_{round_num}_{used_ba}")
+                    elif chosen_ba.get("target_mode") in ("self", "all_allies"):
+                        ba_target = player_c
+                    else:
+                        ba_target = _select_enemy_target(living_enemies, "🎯 เลือกเป้าหมาย", key=f"ba_tgt_{round_num}_{used_ba}")
 
-                    if st.button("🟠 กดใช้ Bonus Action ทันที", key=f"btn_exec_ba_{round_num}_{used_ba}", use_container_width=True):
+                    if st.button("🟠 ใช้ทันที", key=f"btn_exec_ba_{round_num}_{used_ba}", use_container_width=True):
                         ba_res = None
                         if chosen_ba["kind"] == "shove":
                             ba_res = combat_manager.resolve_shove(
@@ -388,7 +409,7 @@ def render_combat_panel(player: Dict[str, Any], world: Dict[str, Any], current_r
                             if ba_res.get("success") is False and ba_res.get("reason"):
                                 st.error(ba_res["reason"])
                             else:
-                                if chosen_ba.get("id") != "action_surge":
+                                if chosen_ba.get("id") != "action_surge" and not chosen_ba.get("reaction"):
                                     cs["bonus_actions_used"] = used_ba + 1
                                 cs.setdefault("pending_player_actions", []).append(ba_res)
                                 msg_toast = ba_res.get("narration") or f"ใช้ {chosen_ba['label']} สำเร็จ!"
@@ -419,8 +440,9 @@ def render_combat_panel(player: Dict[str, Any], world: Dict[str, Any], current_r
         selected_parley_speech = ""
         action_type = "⚔️ Weapon Attack"
 
-        known_spells = player.get("known_spells", [])
         sp_catalog = get_display_spell_catalog(world)
+        known_spells = [sid for sid in player.get("known_spells", [])
+                        if spell_action_cost(sp_catalog.get(sid, {})) != "reaction"]
         w_avail = player.get("weapon_actions_available", True) and player_c.get("weapon_actions_available", True)
 
         # Check main Action class abilities (Cleric Channel Divinity, Paladin Lay on Hands)
@@ -496,7 +518,7 @@ def render_combat_panel(player: Dict[str, Any], world: Dict[str, Any], current_r
                 if cls_id == "bard" and sub_id == "college_of_swords" and lvl >= 3:
                     bi_cur = player.get("bardic_inspiration", {}).get("current", 0)
                     if bi_cur > 0:
-                        use_flourish = st.checkbox(f"🗡️ Defensive Flourish (+1d6 ดาเมจ & +3 AC, คงเหลือ {bi_cur})", key=f"chk_flourish_{round_num}")
+                        use_flourish = st.checkbox(f"🗡️ Defensive Flourish (+{bardic_die(player)} ดาเมจ & +3 AC, คงเหลือ {bi_cur})", key=f"chk_flourish_{round_num}")
 
             elif action_type == "💥 Weapon Action" and living_enemies:
                 selected_target = _select_enemy_target(living_enemies, "🎯 Target Enemy", key=f"wact_target_sel_{round_num}")
@@ -545,7 +567,7 @@ def render_combat_panel(player: Dict[str, Any], world: Dict[str, Any], current_r
                 chosen_sp_label = st.selectbox("🪄 Select Spell", list(sp_map.keys()), key=f"spell_sel_{round_num}")
                 selected_spell_id = sp_map[chosen_sp_label]
                 chosen_sp_data = sp_catalog.get(selected_spell_id, {})
-                sp_type = chosen_sp_data.get("type", "attack_save")
+                target_mode = spell_target_mode(chosen_sp_data)
                 sp_lvl = chosen_sp_data.get("level", 0)
                 sp_eff = chosen_sp_data.get("effect", {})
                 sp_desc = chosen_sp_data.get("description", "")
@@ -582,12 +604,10 @@ def render_combat_panel(player: Dict[str, Any], world: Dict[str, Any], current_r
                         selected_upcast_lvl = avail_slot_lvls[0]
 
                 # Target selection based on spell type
-                if sp_type in ("heal", "buff"):
-                    heal_targets = {f"You ({player_c.get('name')}) [HP: {player_c.get('hp',{}).get('current')}/{player_c.get('hp',{}).get('max')}]": player_c}
-                    for comp in companions:
-                        heal_targets[f"🤝 {comp.get('name')} [HP: {comp.get('hp',{}).get('current')}/{comp.get('hp',{}).get('max')}]"] = comp
-                    chosen_ht = st.selectbox("🎯 Target (Self / Ally)", list(heal_targets.keys()), key=f"heal_target_sel_{round_num}")
-                    selected_target = heal_targets[chosen_ht]
+                if target_mode == "self_or_ally":
+                    selected_target = _select_spell_ally(player_c, companions, f"heal_target_sel_{round_num}")
+                elif target_mode in ("self", "all_allies"):
+                    selected_target = player_c
                 elif living_enemies:
                     selected_target = _select_enemy_target(living_enemies, "🎯 Target Enemy", key=f"spell_target_sel_{round_num}")
                 else:

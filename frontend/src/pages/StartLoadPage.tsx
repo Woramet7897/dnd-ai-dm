@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiClient, EngineStatusDTO, SaveSummaryDTO } from '../api/client';
+import { apiClient, CheckpointDTO, EngineStatusDTO, SaveSummaryDTO } from '../api/client';
+import { gameLabel } from '../gameLabels';
 import { ConfirmDialog } from '../components/shared/ConfirmDialog';
 import { useGame } from '../context/GameContext';
 
@@ -8,9 +9,25 @@ const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
 
 export function StartLoadPage() {
   const navigate = useNavigate();
-  const { setSession } = useGame();
+  const { setSession, setSceneState } = useGame();
 
   const [saves, setSaves] = useState<SaveSummaryDTO[]>([]);
+  const [backups, setBackups] = useState<CheckpointDTO[] | null>(null);
+  const [source, setSource] = useState('');
+  const [selected, setSelected] = useState<CheckpointDTO | null>(null);
+  const [reading, setReading] = useState(false);
+  const toggleBackups = async () => {
+    if (backups) { setBackups(null); return; }
+    setNotice(null);
+    setReading(true);
+    try {
+      const rows = await apiClient.listBackups();
+      setSource(rows[0]?.summary.name ?? '');
+      setBackups(rows);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'อ่านสำเนาไม่สำเร็จ');
+    } finally { setReading(false); }
+  };
   const [loadingSaves, setLoadingSaves] = useState(true);
   const [showAllSaves, setShowAllSaves] = useState(false);
   const [confirmDeleteName, setConfirmDeleteName] = useState<string | null>(null);
@@ -54,11 +71,12 @@ export function StartLoadPage() {
     void fetchInitialData();
   }, [fetchInitialData]);
 
-  const handleLoadSave = async (name: string) => {
+  const handleLoadSave = async (name: string, checkpoint?: CheckpointDTO) => {
     setBusyName(name);
     setNotice(null);
     try {
-      const sessionData = await apiClient.loadSave(name);
+      const sessionData = checkpoint ? await apiClient.restoreSave(checkpoint) : await apiClient.loadSave(name);
+      setSceneState(null);
       setSession(sessionData);
       navigate(
         sessionData.context_flags.is_combat_active
@@ -68,6 +86,7 @@ export function StartLoadPage() {
             : '/scene',
       );
     } catch (err) {
+      if (checkpoint) { setSelected(null); setBackups(null); }
       setNotice(err instanceof Error ? err.message : 'โหลดเซฟไม่สำเร็จ');
     } finally {
       setBusyName(null);
@@ -127,7 +146,34 @@ export function StartLoadPage() {
         )}
 
         <section className="start-page__section" aria-label="เล่นต่อ">
-          <div className="start-page__section-label">เล่นต่อ</div>
+          <div className="restore-header">
+            <div className="start-page__section-label">เล่นต่อ</div>
+            <button className="btn-ghost btn-sm" aria-expanded={backups !== null}
+              disabled={reading || !!busyName} onClick={() => void toggleBackups()}>
+              {reading ? 'กำลังอ่าน…' : backups ? 'ปิดรายการสำรอง' : 'กู้คืนเซฟย้อนหลัง'}
+            </button>
+          </div>
+          {backups && <div className="restore-list">
+            {backups.length ? <>
+              <label>เลือกเซฟต้นทาง
+                <select value={source} onChange={e => setSource(e.target.value)}>
+                  {Array.from(new Set(backups.map(b => b.summary.name))).map(name =>
+                    <option key={name}>{name}</option>)}
+                </select>
+              </label>
+              <small>เรียงจากใหม่ไปเก่า · กู้เป็นเซฟใหม่ โดยเก็บต้นฉบับไว้</small>
+              {backups.filter(b => b.summary.name === source).map(b => {
+                const s = b.summary;
+                return <button className="restore-point" key={b.index} disabled={!!busyName}
+                  onClick={() => setSelected(b)}>
+                  <strong>{new Date(s.saved_at_epoch * 1000).toLocaleString('th-TH')} · {b.status}</strong>
+                  <span>วันที่ {s.day} · {s.period_th} · {gameLabel(s.location_name)}</span>
+                  <span>ระดับ {s.level} · HP {s.hp_current}/{s.hp_max} · {s.currency.text}</span>
+                  {b.last_event && <small>{b.last_event}{b.last_event.length === 120 && '…'}</small>}
+                </button>;
+              })}
+            </> : <span>ยังไม่มีสำเนาที่อ่านได้ครบทั้งตัวละครและโลก</span>}
+          </div>}
 
           {loadingSaves ? (
             <div className="empty-saves-box">
@@ -283,6 +329,15 @@ export function StartLoadPage() {
           </span>
         </footer>
       </div>
+
+      <ConfirmDialog open={!!selected} title="กู้เป็นเซฟใหม่?"
+        description={selected ? selected.summary.name + ' · วันที่ ' + selected.summary.day + ' · ' +
+          new Date(selected.summary.saved_at_epoch * 1000).toLocaleString('th-TH') +
+          ' ระบบจะเปิดสำเนาใหม่และเก็บเซฟเดิมไว้' : ''}
+        confirmLabel="กู้คืนและเล่น" confirmVariant="gold" busy={!!busyName}
+        onCancel={() => setSelected(null)}
+        onConfirm={() => { if (selected) void handleLoadSave(selected.summary.name, selected); }}
+      />
 
       <ConfirmDialog
         open={resetDialogOpen}

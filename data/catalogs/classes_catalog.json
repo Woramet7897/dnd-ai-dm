@@ -336,7 +336,7 @@
         "ability_score_improvement"
       ]
     },
-    "level_1_feature": "Sneak Attack — สร้างความเสียหายพิเศษ +1d6 (เพิ่มเป็น 2d6 ที่ Lv.3, 3d6 ที่ Lv.5) เมื่อมี Advantage, ซ่อนตัว, หรือมีสหายร่วมรุม",
+    "level_1_feature": "Sneak Attack — สร้างความเสียหายพิเศษ +1d6 (เพิ่มเป็น 2d6 ที่ Lv.3, 3d6 ที่ Lv.5) ได้เทิร์นละครั้งเมื่อใช้อาวุธ Finesse หรืออาวุธยิง และมี Advantage หรือมีสหายที่ยังต่อสู้ได้อยู่ในระยะ 5 ฟุตจากเป้าหมาย โดยไม่มี Disadvantage",
     "level_5_feature_note": "Uncanny Dodge — ลดความเสียหายที่ได้รับลงครึ่งหนึ่ง"
   },
   "bard": {
@@ -409,7 +409,7 @@
       "college_of_swords": {
         "name": "College of Swords",
         "level_unlocked": 3,
-        "description": "กวีเพลงดาบ (Defensive Flourish: ใช้แต้ม Bardic Inspiration ฟันศัตรูพร้อมเพิ่มดาเมจ +1d6 และรับ +4 AC!)"
+        "description": "กวีเพลงดาบใช้ Defensive Flourish เพิ่มดาเมจตามเต๋า Bardic Inspiration และเพิ่ม AC 3 แต้ม"
       },
       "college_of_lore": {
         "name": "College of Lore",
@@ -471,7 +471,7 @@
         "ability_score_improvement"
       ]
     },
-    "level_1_feature": "Bardic Inspiration — ใช้ Bonus Action มอบโบนัสเต๋า +1d6 ให้ตนเองหรือสหายในการโจมตีและทอยเช็ค",
+    "level_1_feature": "Bardic Inspiration — ใช้ Bonus Action มอบโบนัสให้ตนเองหรือสหายในการโจมตีและทอยเช็ค เริ่มที่ 1d6 เพิ่มเป็น 1d8 ที่ Lv.5 และ 1d10 ที่ Lv.10",
     "level_5_feature_note": "Font of Inspiration — รีชาร์จแต้ม Bardic Inspiration ทุกครั้งที่พักสั้น (Short Rest)"
   },
   "cleric": {
